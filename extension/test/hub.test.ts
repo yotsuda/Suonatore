@@ -1,0 +1,163 @@
+import { describe, it } from 'node:test';
+import * as assert from 'node:assert/strict';
+import { Hub, pathKey, type Connection } from '../src/hub.ts';
+import type { LinkSong } from '../src/lily.ts';
+import type { Message } from '../src/protocol.ts';
+
+const TOKEN = '0123456789abcdef0123456789abcdef';
+
+function song(lead: number[], bpm = 120, extra: Partial<LinkSong> = {}): LinkSong {
+    const part = (Name: string, keys: number[], Muted = false) => ({
+        Name, Channel: 0, Program: 73, Sung: false, InScore: !Muted, Muted,
+        Notes: keys.map((Key, i) => ({ Q: i, Len: 1, Key, Vel: 90, Ch: 0, Bend: 0 })), Pedals: [],
+    });
+    return {
+        Parts: [part('lead', lead), part('spare', [60], true)],
+        Tempo: [{ Q: 0, Bpm: bpm }], Meters: [{ Q: 0, Num: 4, Den: 4 }], Markers: [{ Q: 0, Name: 'A' }, { Q: 8, Name: 'End' }],
+        End: 8, TempoKey: `key${bpm}`, Error: null, ...extra,
+    };
+}
+
+class Conn implements Connection {
+    sent: Message[] = [];
+    closed = false;
+    send(m: Message) { this.sent.push(m); }
+    close() { this.closed = true; }
+    take() { const s = this.sent; this.sent = []; return s; }
+}
+
+function setup(current: { song: LinkSong | Error }, calls: string[] = []) {
+    const hub = new Hub({
+        song: async (path, score) => {
+            calls.push(`${path}|${score}`);
+            await new Promise(r => setTimeout(r, 5));
+            if (current.song instanceof Error) { throw current.song; }
+            return current.song;
+        },
+    }, TOKEN);
+    return hub;
+}
+
+const hello = (part = 'lead', extra: object = {}) => ({ type: 'hello', protocol: 1, token: TOKEN, plugin: { name: 'test', version: '1' }, track: { path: 'C:\\songs\\book.lys', score: null, part }, ...extra });
+
+describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
+    it('answers a hello with welcome, the tempo map and the part', async () => {
+        const hub = setup({ song: song([60, 62]) }), c = new Conn();
+        hub.attach(c);
+        await hub.receive(c, hello());
+        const [welcome, tempo, part, ...rest] = c.take();
+        assert.equal(welcome.type, 'welcome');
+        assert.deepEqual(tempo, { type: 'tempo', key: 'key120', tempo: [[0, 120]], meters: [[0, 4, 4]], markers: [[0, 'A'], [8, 'End']], end: 8 });
+        assert.deepEqual(part, { type: 'part', version: 1, name: 'lead', channel: 0, program: 73, muted: false, inScore: true, notes: [[0, 1, 60, 90, 0, 0], [1, 1, 62, 90, 0, 0]], pedals: [] });
+        assert.deepEqual(rest, []);
+        assert.equal(hub.tracks().length, 1);
+    });
+
+    it('refuses a wrong token, another protocol, or a hello without its track — and closes', async () => {
+        for (const bad of [hello('lead', { token: 'f'.repeat(32) }), hello('lead', { protocol: 2 }), { ...hello(), track: { path: 'x.lys' } }]) {
+            const hub = setup({ song: song([60]) }), c = new Conn();
+            hub.attach(c);
+            await hub.receive(c, bad);
+            assert.equal(c.sent.length, 1);
+            assert.equal(c.sent[0].type, 'error');
+            assert.ok(c.closed);
+            assert.equal(hub.tracks().length, 0);
+        }
+        const hub = setup({ song: song([60]) }), c = new Conn();
+        hub.attach(c);
+        await hub.receive(c, { type: 'transport', playing: true, q: 0, bpm: 120, num: 4, den: 4 });
+        assert.equal(c.sent[0].type, 'error');
+    });
+
+    it('tells a part again only when its notes changed, the map only when it did', async () => {
+        const current = { song: song([60, 62]) };
+        const hub = setup(current), c = new Conn();
+        hub.attach(c);
+        await hub.receive(c, hello());
+        c.take();
+        await hub.songChanged('c:/songs/BOOK.lys');           // the same file, spelt otherwise (Windows)
+        assert.deepEqual(c.take(), [], 'nothing changed');
+        current.song = song([60, 64]);
+        await hub.songChanged('C:\\songs\\book.lys');
+        const sent = c.take();
+        assert.deepEqual(sent.map(m => m.type), ['part']);
+        assert.equal(sent[0].version, 2);
+        current.song = song([60, 64], 90);
+        await hub.songChanged('C:\\songs\\book.lys');
+        assert.deepEqual(c.take().map(m => m.type), ['tempo']);
+        await hub.songChanged('C:\\songs\\other.lys');
+        assert.deepEqual(c.take(), []);
+    });
+
+    it('says when the part is gone or the score has errors, keeps quiet then, and says ok when it is back', async () => {
+        const current: { song: LinkSong | Error } = { song: song([60]) };
+        const hub = setup(current), c = new Conn();
+        hub.attach(c);
+        await hub.receive(c, hello());
+        c.take();
+        current.song = { ...song([60]), Error: 'Line 3, Col 1: unexpected }' };
+        await hub.songChanged('C:\\songs\\book.lys');
+        assert.deepEqual(c.take(), [{ type: 'status', state: 'error', message: 'Line 3, Col 1: unexpected }' }]);
+        await hub.songChanged('C:\\songs\\book.lys');
+        assert.deepEqual(c.take(), [], 'said once');
+        current.song = new Error('the language server is not running');
+        await hub.songChanged('C:\\songs\\book.lys');
+        assert.deepEqual(c.take(), [{ type: 'status', state: 'error', message: 'the language server is not running' }]);
+        current.song = { ...song([60]), Parts: song([60]).Parts.filter(p => p.Name !== 'lead') };
+        await hub.songChanged('C:\\songs\\book.lys');
+        const gone = c.take();
+        assert.equal(gone.length, 1);
+        assert.equal(gone[0].state, 'noPart');
+        current.song = song([60]);
+        await hub.songChanged('C:\\songs\\book.lys');
+        assert.deepEqual(c.take(), [{ type: 'status', state: 'ok', message: '' }], 'the same notes as before: no part, only ok');
+    });
+
+    it('gives each track its own part and default mute; one song fetched for them all', async () => {
+        const calls: string[] = [];
+        const hub = setup({ song: song([60]) }, calls), a = new Conn(), b = new Conn();
+        hub.attach(a); hub.attach(b);
+        await Promise.all([hub.receive(a, hello('lead')), hub.receive(b, hello('spare'))]);
+        assert.equal(a.sent.find(m => m.type === 'part')!.muted, false);
+        assert.equal(b.sent.find(m => m.type === 'part')!.muted, true);
+        calls.length = 0;
+        await hub.songChanged('C:\\songs\\book.lys');
+        assert.deepEqual(calls, ['C:\\songs\\book.lys|null']);
+    });
+
+    it('fetches once more when the song changes while it is being fetched, and tells the latest', async () => {
+        const current = { song: song([60]) }, calls: string[] = [];
+        const hub = setup(current, calls), c = new Conn();
+        hub.attach(c);
+        await hub.receive(c, hello());
+        c.take(); calls.length = 0;
+        current.song = song([61]);
+        const first = hub.songChanged('C:\\songs\\book.lys');
+        current.song = song([62]);
+        const second = hub.songChanged('C:\\songs\\book.lys');
+        const third = hub.songChanged('C:\\songs\\book.lys');
+        await Promise.all([first, second, third]);
+        assert.ok(calls.length <= 2, `${calls.length} fetches`);
+        const parts = c.take().filter(m => m.type === 'part');
+        assert.deepEqual((parts.at(-1)!.notes as number[][])[0][2], 62);
+    });
+
+    it('keeps a transport, and a track gone is gone', async () => {
+        const hub = setup({ song: song([60]) }), c = new Conn();
+        const heard: number[] = [];
+        hub.onTransport = (_t, t) => heard.push(t.q);
+        hub.attach(c);
+        await hub.receive(c, hello());
+        await hub.receive(c, { type: 'transport', playing: true, q: 4.5, bpm: 120, num: 4, den: 4 });
+        await hub.receive(c, { type: 'transport', playing: 'yes', q: 5 });
+        assert.deepEqual(heard, [4.5]);
+        assert.equal(hub.tracks()[0].transport?.q, 4.5);
+        hub.detach(c);
+        assert.equal(hub.tracks().length, 0);
+    });
+
+    it('reads a path the same whatever its spelling', () => {
+        assert.equal(pathKey('C:\\Songs\\Book.lys', 'win32'), pathKey('c:/songs/book.lys', 'win32'));
+        assert.notEqual(pathKey('/songs/Book.lys', 'linux'), pathKey('/songs/book.lys', 'linux'));
+    });
+});

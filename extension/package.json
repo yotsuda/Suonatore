@@ -1,0 +1,43 @@
+{
+  "name": "suonatore",
+  "displayName": "Suonatore",
+  "description": "Lily# for your DAW: each track plays its part of the score, and an edit is heard at once.",
+  "version": "0.0.1",
+  "publisher": "yotsuda",
+  "author": "Yoshifumi Tsuda",
+  "private": true,
+  "type": "module",
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionDependencies": [
+    "yotsuda.lilysharp"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "suonatore.showTracks",
+        "title": "Suonatore: Show the DAW's Tracks"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --test --no-warnings test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "20.14.0",
+    "@types/vscode": "1.95.0",
+    "esbuild": "0.21.5",
+    "typescript": "5.4.5"
+  }
+}

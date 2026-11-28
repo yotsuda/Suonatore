@@ -1,0 +1,205 @@
+// The tracks of the DAW and what each is told (docs/DESIGN.md §2.3–2.4): a plugin says hello with the
+// session's token and its track (a .lys, a score, a part); the hub answers with the tempo map and the part,
+// and again whenever the song changes — a part only when its notes did, the map only when it did.
+// No sockets and no VS Code here: a connection is what can send and close.
+
+import { timingSafeEqual } from 'node:crypto';
+import type { LinkPart, LinkSong, SongSource } from './lily.ts';
+import { PROTOCOL, type Message } from './protocol.ts';
+
+export const SERVER = { name: 'Suonatore', version: '0.0.1' };
+
+export interface Connection {
+    send(message: Message): void;
+    close(): void;
+}
+
+export interface Track { path: string; score: string | null; part: string }
+export interface Transport { playing: boolean; q: number; bpm: number; num: number; den: number }
+
+interface Peer {
+    conn: Connection;
+    track?: Track;
+    plugin?: { name: string; version: string };
+    version: number;
+    lastPart?: string;
+    lastTempo?: string;
+    lastStatus?: string;
+    transport?: Transport;
+}
+
+/** The same file whatever the spelling: separators, and on Windows and macOS the case. */
+export function pathKey(path: string, platform: string = process.platform): string {
+    const p = path.replace(/\\/g, '/').replace(/\/+$/, '');
+    return platform === 'win32' || platform === 'darwin' ? p.toLowerCase() : p;
+}
+
+const songKey = (t: Track) => `${pathKey(t.path)}\n${t.score ?? ''}`;
+
+export class Hub {
+    private readonly peers = new Set<Peer>();
+    private readonly byConn = new Map<Connection, Peer>();
+    /** A song being fetched, and whether another change came meanwhile (fetch once more, latest wins). */
+    private readonly fetching = new Map<string, { again: boolean }>();
+    /** Told when the tracks or what they play change (the status bar); and a transport (L3: the score follows). */
+    onTracksChanged: () => void = () => { };
+    onTransport: (track: Track, t: Transport) => void = () => { };
+
+    private readonly songs: SongSource;
+    private readonly token: string;
+    private readonly log: (s: string) => void;
+
+    constructor(songs: SongSource, token: string, log: (s: string) => void = () => { }) {
+        this.songs = songs;
+        this.token = token;
+        this.log = log;
+    }
+
+    attach(conn: Connection): void {
+        const peer: Peer = { conn, version: 0 };
+        this.peers.add(peer);
+        this.byConn.set(conn, peer);
+    }
+
+    detach(conn: Connection): void {
+        const peer = this.byConn.get(conn);
+        if (!peer) { return; }
+        this.byConn.delete(conn);
+        this.peers.delete(peer);
+        if (peer.track) { this.onTracksChanged(); }
+    }
+
+    tracks(): { track: Track; plugin?: { name: string; version: string }; status?: string; transport?: Transport }[] {
+        return [...this.peers].filter(p => p.track).map(p => ({ track: p.track!, plugin: p.plugin, status: p.lastStatus, transport: p.transport }));
+    }
+
+    async receive(conn: Connection, message: Message): Promise<void> {
+        const peer = this.byConn.get(conn);
+        if (!peer) { return; }
+        if (message.type === 'hello') { return this.hello(peer, message); }
+        if (!peer.track) { return this.refuse(peer, `the first message must be a hello, not ${message.type}`); }
+        if (message.type === 'transport') {
+            const t = transportOf(message);
+            if (t) { peer.transport = t; this.onTransport(peer.track, t); }
+            return;
+        }
+        this.log(`a message of an unknown type: ${message.type}`);
+    }
+
+    /** A song may have changed (Lily#'s onDidChangeSong): every track on that file hears what changed. */
+    async songChanged(path: string): Promise<void> {
+        const key = pathKey(path);
+        const keys = new Set([...this.peers].filter(p => p.track && pathKey(p.track.path) === key).map(p => songKey(p.track!)));
+        await Promise.all([...keys].map(k => this.refresh(k)));
+    }
+
+    private async hello(peer: Peer, m: Message): Promise<void> {
+        if (m.protocol !== PROTOCOL) { return this.refuse(peer, `protocol ${String(m.protocol)} — this Suonatore speaks ${PROTOCOL}`); }
+        if (typeof m.token !== 'string' || !sameToken(m.token, this.token)) { return this.refuse(peer, 'the token is not this session\'s'); }
+        const t = m.track as Partial<Track> | undefined;
+        if (!t || typeof t.path !== 'string' || !t.path || typeof t.part !== 'string' || !t.part || (t.score != null && typeof t.score !== 'string')) {
+            return this.refuse(peer, 'a hello without its track: { path, score, part }');
+        }
+        const p = m.plugin as { name?: unknown; version?: unknown } | undefined;
+        const first = !peer.track;
+        peer.track = { path: t.path, score: t.score ?? null, part: t.part };
+        peer.plugin = { name: String(p?.name ?? ''), version: String(p?.version ?? '') };
+        // A new track: what it was told of the old one says nothing.
+        peer.lastPart = peer.lastTempo = peer.lastStatus = undefined;
+        if (first) { peer.conn.send({ type: 'welcome', protocol: PROTOCOL, server: SERVER }); }
+        this.onTracksChanged();
+        await this.refresh(songKey(peer.track));
+    }
+
+    private refuse(peer: Peer, message: string): void {
+        this.log(`refused: ${message}`);
+        peer.conn.send({ type: 'error', message });
+        peer.conn.close();
+        this.detach(peer.conn);
+    }
+
+    private async refresh(key: string): Promise<void> {
+        const busy = this.fetching.get(key);
+        if (busy) { busy.again = true; return; }
+        const state = { again: false };
+        this.fetching.set(key, state);
+        try {
+            do {
+                state.again = false;
+                const peers = [...this.peers].filter(p => p.track && songKey(p.track) === key);
+                if (peers.length === 0) { return; }
+                const { path, score } = peers[0].track!;
+                let song: LinkSong;
+                try {
+                    song = await this.songs.song(path, score);
+                } catch (e) {
+                    song = { Error: e instanceof Error ? e.message : String(e) } as LinkSong;
+                }
+                // The tracks as they are now: one may have gone, or said hello for another file, meanwhile.
+                for (const peer of [...this.peers].filter(p => p.track && songKey(p.track) === key)) { this.tell(peer, song); }
+            } while (state.again);
+        } finally {
+            this.fetching.delete(key);
+        }
+    }
+
+    private tell(peer: Peer, song: LinkSong): void {
+        if (song.Error) { this.status(peer, 'error', song.Error); return; }
+        const tempo = tempoMessage(song), tempoText = JSON.stringify(tempo);
+        if (tempoText !== peer.lastTempo) { peer.conn.send(tempo); peer.lastTempo = tempoText; }
+        const part = song.Parts.find(p => p.Name === peer.track!.part);
+        if (!part) {
+            this.status(peer, 'noPart', `${peer.track!.part}: no such part in this song (${song.Parts.map(p => p.Name).join(', ') || 'none'})`);
+            return;
+        }
+        const body = partBody(part), text = JSON.stringify(body);
+        if (text !== peer.lastPart) {
+            peer.conn.send({ type: 'part', version: ++peer.version, ...body });
+            peer.lastPart = text;
+        }
+        this.status(peer, 'ok', '');
+    }
+
+    private status(peer: Peer, state: string, message: string): void {
+        const text = `${state}\n${message}`;
+        if (text === peer.lastStatus) { return; }
+        // Nothing to say of a track that has been fine from the start.
+        if (!(state === 'ok' && peer.lastStatus === undefined)) { peer.conn.send({ type: 'status', state, message }); }
+        peer.lastStatus = text;
+        this.onTracksChanged();
+    }
+}
+
+export function tempoMessage(song: LinkSong): Message {
+    return {
+        type: 'tempo',
+        key: song.TempoKey,
+        tempo: song.Tempo.map(t => [t.Q, t.Bpm]),
+        meters: song.Meters.map(m => [m.Q, m.Num, m.Den]),
+        markers: song.Markers.map(m => [m.Q, m.Name]),
+        end: song.End,
+    };
+}
+
+function partBody(p: LinkPart) {
+    return {
+        name: p.Name,
+        channel: p.Channel,
+        program: p.Program,
+        muted: p.Muted,
+        inScore: p.InScore,
+        notes: p.Notes.map(n => [n.Q, n.Len, n.Key, n.Vel, n.Ch, n.Bend]),
+        pedals: p.Pedals.map(d => [d.Q, d.Down]),
+    };
+}
+
+function transportOf(m: Message): Transport | undefined {
+    const n = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+    if (typeof m.playing !== 'boolean' || !n(m.q) || !n(m.bpm) || !n(m.num) || !n(m.den)) { return undefined; }
+    return { playing: m.playing, q: m.q as number, bpm: m.bpm as number, num: m.num as number, den: m.den as number };
+}
+
+function sameToken(a: string, b: string): boolean {
+    const x = Buffer.from(a), y = Buffer.from(b);
+    return x.length === y.length && timingSafeEqual(x, y);
+}
