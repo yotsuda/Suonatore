@@ -1,0 +1,41 @@
+import { describe, it } from 'node:test';
+import * as assert from 'node:assert/strict';
+import type { LinkSong } from '../src/lily.ts';
+import { DEFAULT_INSTRUMENT, lua, reaperSetupScript, stateJson } from '../src/reaper.ts';
+
+const part = (Name: string, Muted = false) => ({ Name, Channel: 0, Program: 0, Sung: false, InScore: !Muted, Muted, Notes: [], Pedals: [] });
+const SONG: LinkSong = {
+    Parts: [part('melody'), part('bass'), part('extra', true)],
+    Tempo: [{ Q: 0, Bpm: 120 }, { Q: 3, Bpm: 80 }, { Q: 4, Bpm: 120 }],
+    Meters: [{ Q: 0, Num: 4, Den: 4 }, { Q: 8, Num: 3, Den: 4 }],
+    Markers: [{ Q: 0, Name: 'A' }, { Q: 8, Name: 'B "two"' }],
+    End: 11, TempoKey: 'k', Error: null,
+};
+
+describe('the REAPER set-up script (Lily# docs/daw-link-design.md §8)', () => {
+    const script = reaperSetupScript({ path: 'C:\\songs\\book.lys', score: null, song: SONG, instrument: DEFAULT_INSTRUMENT, title: 'book' });
+
+    it('gives each part a track with its state and its default mute', () => {
+        assert.match(script, /\{ name = "melody", muted = false, state = "\{\\"suonatore\\":1,\\"path\\":\\"C:\\\\\\\\songs\\\\\\\\book\.lys\\",\\"score\\":\\"\\",\\"part\\":\\"melody\\",\\"snapshot\\":null\}" \},/);
+        assert.match(script, /\{ name = "extra", muted = true, /);
+        assert.match(script, /local INSTRUMENT = "VSTi: ReaSynth \(Cockos\)"/);
+        assert.match(script, /reaper\.SetMediaTrackInfo_Value\(track, "B_MUTE", p\.muted and 1 or 0\)/);
+        assert.match(script, /TrackFX_SetNamedConfigParm\(track, fx, "vst_chunk", chunkOf\(p\.state\)\)/);
+    });
+
+    it('writes the tempo and the meters in one list by place, 0 where a row does not change one', () => {
+        assert.match(script, /\{ 0, 120, 4, 4 \},\n  \{ 3, 80, 0, 0 \},\n  \{ 4, 120, 0, 0 \},\n  \{ 8, 0, 3, 4 \},/);
+        assert.match(script, /\{ 8, "B \\"two\\"" \},/);
+    });
+
+    it('is one undo step, and says what it did', () => {
+        assert.match(script, /reaper\.Undo_BeginBlock\(\)/);
+        assert.match(script, /reaper\.Undo_EndBlock\("Suonatore: ready for book", -1\)/);
+        assert.match(script, /reaper\.ShowConsoleMsg\(msg\)/);
+    });
+
+    it('quotes any text as Lua reads it back', () => {
+        assert.equal(lua('a"b\\c\nü'), '"a\\"b\\\\c\\010\\195\\188"');
+        assert.equal(stateJson('x.lys', 'Full', 'p'), '{"suonatore":1,"path":"x.lys","score":"Full","part":"p","snapshot":null}');
+    });
+});

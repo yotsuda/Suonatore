@@ -24,8 +24,29 @@
   "contributes": {
     "commands": [
       {
+        "command": "suonatore.setUpReaper",
+        "title": "Suonatore: Set Up REAPER for This Score"
+      },
+      {
         "command": "suonatore.showTracks",
         "title": "Suonatore: Show the DAW's Tracks"
+      }
+    ],
+    "configuration": [
+      {
+        "title": "Suonatore",
+        "properties": {
+          "suonatore.reaper.program": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "REAPER's program (`reaper.exe`). Empty: where REAPER installs itself."
+          },
+          "suonatore.reaper.instrument": {
+            "type": "string",
+            "default": "VSTi: ReaSynth (Cockos)",
+            "markdownDescription": "The instrument put after Suonatore on each new track, as REAPER's FX list names it (for example `VST3i: Spitfire Audio LABS (Spitfire Audio)`). Change it in REAPER afterwards as you like: running the set-up again keeps a track's instrument."
+          }
+        }
       }
     ]
   },
