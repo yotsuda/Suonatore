@@ -4,3 +4,4 @@ dist/
 scratch/
 plugin/external/
 plugin/build/
+out/

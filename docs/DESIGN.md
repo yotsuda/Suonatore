@@ -139,3 +139,14 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   もう一度でトラックは 3 のまま地図が戻り知らせも消える＝7/7）・`sessions/p1426/suonatore-follow`（CDP でプレビューを読む: REAPER が
   6 秒鳴らす間 0.45→11.75 拍を追い、9 つの音符を順に光らせ、止めると離した）。
 - 網 22（拡張）。
+
+### 3.5 パッケージとこの PC への配置（2026-11-29）
+
+- `tools/pack-extension.ps1`: プラグイン（SDK を取る・CMake は PATH に無ければ Visual Studio 同梱のもの・ビルドの validator・
+  `suonatore-tests`）→ 拡張（`npm ci`・網・型検査・esbuild）→ `out/extension/stage` に実行に要るものだけ（`package.json`・`dist`・アイコン・
+  README・THIRD-PARTY-NOTICES・`plugin/Suonatore.vst3`・VST3 SDK の LICENSE）→ `vsce package --target win32-x64`（約 0.6 MB）。公開しない。
+- `tools/deploy-extension.ps1`: 上でパックして（`-NoPack` で省く）この PC の VS Code に入れる・プラグインもすぐユーザーの VST3 フォルダへ・
+  拡張の作者名を「Yoshifumi Tsuda」と出す（Orecchiante の deploy と同じ）。
+- 拡張は起動のたびに、同梱のプラグインと VST3 フォルダのものを比べ（ファイル名と中身のハッシュ）、違えば入れ替える（`src/plugin.ts`）。
+  DAW が読み込んでいて替えられないときは、DAW を閉じて窓を再読み込みするよう言う。
+- Suonatore は Lily# の `linkVersion` 1（`follow` つき）を要る＝Lily# も L3 以降のものを入れておく。

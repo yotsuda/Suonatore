@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
+import { installPlugin } from './plugin.ts';
 import { DEFAULT_INSTRUMENT, reaperSetupScript } from './reaper.ts';
 import { Session } from './server.ts';
 import { tempoDifference } from './tempoCheck.ts';
@@ -34,6 +35,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const out = vscode.window.createOutputChannel('Suonatore');
     context.subscriptions.push(out);
     const log = (s: string) => out.appendLine(s);
+
+    // The plugin the package carries, into the user's VST3 folder (a build of the repository carries none).
+    const plugin = installPlugin(path.join(context.extensionPath, 'plugin', 'Suonatore.vst3'));
+    if (plugin.state === 'installed') {
+        log(`the plugin is installed: ${plugin.at}`);
+        void vscode.window.showInformationMessage('Suonatore: the plugin is installed. A DAW that was open finds it when it scans its plugins again (or next time it starts).');
+    } else if (plugin.state === 'busy') {
+        log(`the plugin could not be replaced (${plugin.error}): ${plugin.at}`);
+        void vscode.window.showWarningMessage('Suonatore: a DAW holds the old plugin. Close the DAW, then reload this window to put the new one in.');
+    }
 
     const lily = vscode.extensions.getExtension<LilySharpLink>('yotsuda.lilysharp');
     const api = lily && (lily.isActive ? lily.exports : await lily.activate());
