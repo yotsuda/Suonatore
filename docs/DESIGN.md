@@ -80,3 +80,9 @@ TCP の上に、**4 バイトの長さ（リトルエンディアンの符号な
   `.lys`・試験用のクライアントが welcome・tempo・part を受ける・エディタで 1 音直すと約 0.36 秒で part の版 2 が届く・tempo は送り直さない・
   score に無いパートはミュートで届く・無い名前は noPart。
 - 試験用のクライアントは Node 24 で `node tools/fake-plugin.ts <file.lys> <part>`。
+
+### 3.2 C++ の道具（2026-11-29 に確かめた）
+
+入れる必要はなかった（Visual Studio Community 2026 に揃っていた）: MSVC 14.51（C++20 可）・CMake 4.3.1（VS 同梱
+`Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`）・Windows SDK 10.0.26100・ジェネレーター
+`Visual Studio 18 2026`。小さなプログラムで構成・ビルド・実行まで確かめた。CMake は PATH に無いので、フルパスか Developer PowerShell で。
