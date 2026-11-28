@@ -1,0 +1,242 @@
+// The plugin's tests that need no DAW: the JSON reader, the snapshot of a part, the player block by block,
+// the frames and the sessions' files. A plain program: it prints each failure and returns how many.
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "json.h"
+#include "link.h"
+#include "player.h"
+
+using namespace suonatore;
+
+static int failures = 0, checks = 0;
+#define CHECK(cond)                                                              \
+	do {                                                                         \
+		++checks;                                                                \
+		if (!(cond)) {                                                           \
+			++failures;                                                          \
+			std::printf ("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);         \
+		}                                                                        \
+	} while (0)
+
+static Snapshot part (const std::string& notes, const std::string& pedals = "[]")
+{
+	const std::string text = "{\"type\":\"part\",\"version\":1,\"name\":\"lead\",\"channel\":2,\"program\":0,\"muted\":false,\"inScore\":true,\"notes\":" + notes + ",\"pedals\":" + pedals + "}";
+	json::Value v;
+	Snapshot s;
+	CHECK (json::parse (text, v));
+	CHECK (snapshotOf (v, text, s));
+	return s;
+}
+
+static void testJson ()
+{
+	json::Value v;
+	CHECK (json::parse (R"({"a":[1,-2.5e1,true,null],"s":"x\"\u00fc\ud83c\udfb5","o":{}})", v));
+	CHECK (v["a"].at (1).num () == -25);
+	CHECK (v["a"].at (2).boolean);
+	CHECK (v["a"].at (3).isNull ());
+	CHECK (v["s"].str () == "x\"\xC3\xBC\xF0\x9F\x8E\xB5");
+	CHECK (v["o"].isObject () && v["missing"].isNull ());
+	std::string error;
+	CHECK (!json::parse ("{\"a\":1,}", v, &error) && !error.empty ());
+	CHECK (!json::parse ("[1] 2", v));
+	CHECK (json::quote ("a\"b\\c\n\x01") == "\"a\\\"b\\\\c\\n\\u0001\"");
+	json::Value back;
+	CHECK (json::parse (json::quote ("ドレミ\t\""), back) && back.str () == "ドレミ\t\"");
+}
+
+static void testSnapshot ()
+{
+	Snapshot s = part ("[[2,1,64,80,2,0],[0,1,60,90,2,0],[1,0.5,62,200,5,0]]", "[[0,true],[4,false]]");
+	CHECK (s.notes.size () == 3);
+	CHECK (s.notes[0].key == 60 && s.notes[1].key == 62 && s.notes[2].key == 64); // put in place order
+	CHECK (s.notes[1].vel == 127 && s.notes[1].ch == 5);                            // clamped; its own channel
+	CHECK (s.pedals.size () == 2 && s.pedals[0].down && !s.pedals[1].down && s.pedals[0].ch == 2);
+	CHECK (s.channel == 2 && s.name == "lead");
+	json::Value v;
+	Snapshot t;
+	CHECK (json::parse ("{\"type\":\"tempo\"}", v) && !snapshotOf (v, "", t));
+}
+
+static std::vector<MidiOut> run (Player& p, const Snapshot* s, bool playing, double q, double qps, int samples)
+{
+	std::vector<MidiOut> out;
+	out.reserve (Player::MaxOut);
+	p.block (s, playing, q, qps, samples, out);
+	return out;
+}
+
+static void testPlayer ()
+{
+	// 120 bpm at 48 kHz: a quarter is 24000 samples; blocks of 4800 samples are a fifth of a quarter.
+	const double qps = 120.0 / 60.0 / 48000.0;
+	const int block = 4800;
+	Snapshot s = part ("[[0,1,60,90,2,0],[1,0.5,62,90,2,0],[1,1,67,90,2,0]]", "[[0.5,true]]");
+	Player p;
+	int ons = 0, offs = 0, pedals = 0;
+	std::vector<std::pair<double, MidiOut>> all;
+	for (int b = 0; b < 15; ++b)
+	{
+		const double q = b * block * qps;
+		for (auto& e : run (p, &s, true, q, qps, block))
+		{
+			all.push_back ({q + e.offset * qps, e});
+			ons += e.kind == MidiOut::Kind::On;
+			offs += e.kind == MidiOut::Kind::Off;
+			pedals += e.kind == MidiOut::Kind::Pedal;
+		}
+	}
+	CHECK (ons == 3 && offs == 3 && pedals == 1);
+	auto at = [&] (MidiOut::Kind k, int key) {
+		for (auto& [q, e] : all)
+			if (e.kind == k && e.key == key)
+				return q;
+		return -1.0;
+	};
+	CHECK (std::abs (at (MidiOut::Kind::On, 60) - 0) < 1e-6);
+	CHECK (std::abs (at (MidiOut::Kind::Off, 60) - 1) < 1e-4);
+	CHECK (std::abs (at (MidiOut::Kind::On, 62) - 1) < 1e-4);
+	CHECK (std::abs (at (MidiOut::Kind::Off, 62) - 1.5) < 1e-4);
+	CHECK (std::abs (at (MidiOut::Kind::Off, 67) - 2) < 1e-4);
+	CHECK (std::abs (at (MidiOut::Kind::Pedal, 64) - 0.5) < 1e-4);
+	// At q 1 the off of 60 comes before the ons.
+	size_t off60 = 0, on62 = 0;
+	for (size_t i = 0; i < all.size (); ++i)
+	{
+		if (all[i].second.kind == MidiOut::Kind::Off && all[i].second.key == 60) off60 = i;
+		if (all[i].second.kind == MidiOut::Kind::On && all[i].second.key == 62) on62 = i;
+	}
+	CHECK (off60 < on62);
+	CHECK (p.sounding () == 0);
+
+	// Stopped while a note sounds: it goes off, and the pedal goes up.
+	Player p2;
+	run (p2, &s, true, 0, qps, block);
+	run (p2, &s, true, block * qps, qps, block);
+	run (p2, &s, true, block * qps * 2, qps, block); // q 0.4–0.6: the pedal comes down at 0.5
+	auto stop = run (p2, &s, false, 0, qps, block);
+	bool off = false, up = false;
+	for (auto& e : stop)
+	{
+		off = off || (e.kind == MidiOut::Kind::Off && e.key == 60);
+		up = up || (e.kind == MidiOut::Kind::Pedal && e.vel == 0);
+	}
+	CHECK (off && up && p2.sounding () == 0);
+	CHECK (run (p2, &s, false, 0, qps, block).empty ());
+
+	// A jump (a loop back to 0): what sounded is let go, and the note at 0 sounds again.
+	Player p3;
+	run (p3, &s, true, 0, qps, block);
+	auto jump = run (p3, &s, true, 0, qps, block);
+	CHECK (jump.size () >= 2 && jump[0].kind == MidiOut::Kind::Off && jump[0].key == 60);
+	bool again = false;
+	for (auto& e : jump) again = again || (e.kind == MidiOut::Kind::On && e.key == 60);
+	CHECK (again);
+
+	// A new snapshot while 60 sounds: it ends where it was to end (q 1), though the new 60 is shorter;
+	// the next note comes from the new snapshot.
+	Snapshot t = part ("[[0,0.25,60,90,2,0],[1,1,72,90,2,0]]");
+	Player p4;
+	run (p4, &s, true, 0, qps, block);
+	std::vector<std::pair<double, MidiOut>> rest;
+	for (int b = 1; b < 10; ++b)
+		for (auto& e : run (p4, &t, true, b * block * qps, qps, block))
+			rest.push_back ({b * block * qps + e.offset * qps, e});
+	CHECK (!rest.empty () && rest[0].second.kind == MidiOut::Kind::Off && rest[0].second.key == 60 && std::abs (rest[0].first - 1) < 1e-4);
+	bool on72 = false, on62b = false;
+	for (auto& [q, e] : rest)
+	{
+		on72 = on72 || (e.kind == MidiOut::Kind::On && e.key == 72);
+		on62b = on62b || (e.kind == MidiOut::Kind::On && e.key == 62);
+	}
+	CHECK (on72 && !on62b);
+
+	// A note within one block: on and off in it, in order.
+	Snapshot u = part ("[[0.05,0.05,70,90,0,0]]");
+	Player p5;
+	auto short1 = run (p5, &u, true, 0, qps, block);
+	CHECK (short1.size () == 2 && short1[0].kind == MidiOut::Kind::On && short1[1].kind == MidiOut::Kind::Off && short1[0].offset < short1[1].offset);
+
+	// A repeated key while it still sounds: off, then on, at the same sample.
+	Snapshot r = part ("[[0,2,60,90,0,0],[1,1,60,90,0,0]]");
+	Player p6;
+	std::vector<MidiOut> seq;
+	for (int b = 0; b < 15; ++b)
+		for (auto& e : run (p6, &r, true, b * block * qps, qps, block))
+			seq.push_back (e);
+	int on = 0, of = 0;
+	for (auto& e : seq) { on += e.kind == MidiOut::Kind::On; of += e.kind == MidiOut::Kind::Off; }
+	CHECK (on == 2 && of == 2);
+
+	// No snapshot yet: nothing, and nothing breaks.
+	Player p7;
+	CHECK (run (p7, nullptr, true, 0, qps, block).empty ());
+}
+
+static void testSlot ()
+{
+	SnapshotSlot slot;
+	CHECK (slot.load () == nullptr);
+	auto a = std::make_unique<Snapshot> ();
+	a->version = 1;
+	slot.publish (std::move (a));
+	CHECK (slot.load () && slot.load ()->version == 1);
+	auto b = std::make_unique<Snapshot> ();
+	b->version = 2;
+	slot.publish (std::move (b));
+	CHECK (slot.load ()->version == 2);
+}
+
+static void testFrames ()
+{
+	std::string bytes = frame ("{\"type\":\"a\"}") + frame ("{\"type\":\"b\",\"s\":\"\xE3\x83\x89\"}");
+	for (size_t step : {size_t (1), size_t (3), bytes.size ()})
+	{
+		FrameReader r;
+		std::vector<std::string> got;
+		for (size_t i = 0; i < bytes.size (); i += step)
+			CHECK (r.push (bytes.data () + i, std::min (step, bytes.size () - i), got));
+		CHECK (got.size () == 2 && got[0] == "{\"type\":\"a\"}" && got[1].find ("\xE3\x83\x89") != std::string::npos);
+	}
+	FrameReader big;
+	std::vector<std::string> none;
+	const char huge[4] = {0, 0, 0, 0x7F};
+	CHECK (!big.push (huge, 4, none));
+}
+
+static void testSessions ()
+{
+	namespace fs = std::filesystem;
+	const fs::path dir = fs::temp_directory_path () / "suonatore-tests-sessions";
+	fs::remove_all (dir);
+	fs::create_directories (dir);
+	std::ofstream (dir / "1.json") << R"({"protocol":1,"port":1001,"token":"aa","pid":1,"documents":["C:\\songs\\other.lys"]})";
+	std::ofstream (dir / "2.json") << R"({"protocol":1,"port":1002,"token":"bb","pid":2,"documents":["C:\\songs\\Book.lys"]})";
+	std::ofstream (dir / "3.json") << R"({"protocol":2,"port":1003,"token":"cc","pid":3,"documents":[]})";
+	std::ofstream (dir / "4.json") << "not json";
+	auto s = findSessions (dir.string (), "c:/songs/book.lys");
+	CHECK (s.size () == 2);
+	CHECK (!s.empty () && s[0].port == 1002 && s[0].token == "bb");
+	fs::remove_all (dir);
+#ifdef _WIN32
+	CHECK (pathKey ("C:\\Songs\\Book.lys\\") == pathKey ("c:/songs/book.lys"));
+#endif
+	CHECK (!sessionsFolder ().empty ());
+}
+
+int main ()
+{
+	testJson ();
+	testSnapshot ();
+	testPlayer ();
+	testSlot ();
+	testFrames ();
+	testSessions ();
+	std::printf ("%d checks, %d failed\n", checks, failures);
+	return failures;
+}

@@ -62,7 +62,7 @@ TCP の上に、**4 バイトの長さ（リトルエンディアンの符号な
 | 段 | 中身 | 状態 |
 |---|---|---|
 | L1 ✅ | 拡張の骨組み・§2 の通信・試験用のクライアント | 2026-11-29（下） |
-| L2 | プラグイン（VST3・Windows） | |
+| L2 ✅ | プラグイン（VST3・Windows） | 2026-11-29（§3.3） |
 | L3 | REAPER の準備のスクリプト・楽譜が付いて来る・テンポの照合 | |
 | L4 | Cubase の体験版で確かめる | |
 
@@ -86,3 +86,32 @@ TCP の上に、**4 バイトの長さ（リトルエンディアンの符号な
 入れる必要はなかった（Visual Studio Community 2026 に揃っていた）: MSVC 14.51（C++20 可）・CMake 4.3.1（VS 同梱
 `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`）・Windows SDK 10.0.26100・ジェネレーター
 `Visual Studio 18 2026`。小さなプログラムで構成・ビルド・実行まで確かめた。CMake は PATH に無いので、フルパスか Developer PowerShell で。
+
+### 3.3 L2: プラグイン（2026-11-29）
+
+**作り方**: `plugin/tools/get-vst3sdk.ps1`（SDK v3.8.1_build_84 を `plugin/external/` へ。git に入れない）→
+`cmake -S plugin -B plugin/build -G "Visual Studio 18 2026" -A x64` → `cmake --build plugin/build --config Release`
+（ビルドの最後に SDK の validator が走る: 47 合格）→ `plugin/build/bin/Release/suonatore-tests.exe`（112 の確かめ）→
+`plugin/tools/install.ps1`（`%LOCALAPPDATA%\Programs\Common\VST3`＝ユーザーの VST3 フォルダ。管理者は要らない。REAPER は既定でここを探す）。
+
+**中身**（`plugin/source/`）:
+- `plugin.cpp` — 1 つの部品（処理とコントローラーが一体: `SingleComponentEffect`）・種類は Instrument。音は出さない（無音のステレオ出力は
+  DAW が楽器に求めるから）・イベント出力にパートの MIDI。DAW の位置（`ProcessContext.projectTimeMusic`＝四分音符）とテンポで、1 ブロック分の
+  音を出す。状態（`getState`）は JSON: トラック（`path`・`score`・`part`）と最後に受けた `part` のメッセージ＝VS Code が無くても鳴る。
+  **パートの名前は、状態が名指ししなければ DAW のトラック名**（`IInfoListener`・REAPER で働いた）＝トラックに「melody」と名付けるだけでよい。
+  `.lys` は、状態が名指ししなければセッションが開いているもの。
+- `player.cpp` — 写し（`Snapshot`）と、1 ブロックずつ note on／off を出す `Player`。音声のスレッドは何も確保しない（並べ替えも挿入ソート）。
+  写しの入れ替えは `SnapshotSlot`（ポインタの差し替え・古いものは 5 秒後に解放）。鳴っている音は自分の終わりまで、まだの音は新しい写しから。
+  位置が飛んだ（ループ・シーク）・止まった: 鳴っている音を離し、ペダルを上げる。同じ鍵盤が鳴っている上の同じ音: 離してから鳴らす。
+- `link.cpp` — 通信のスレッド（§2）: 見つけ方のファイル → 接続 → hello → `part` を写しにして差し替え・`tempo` を取っておく（L3）・
+  `transport` を毎秒 30 回まで送る。切れたら探し直す。ログは `%LOCALAPPDATA%\Suonatore\logs\plugin.log`（音声のスレッドからは書かない）。
+- `json.cpp` — 小さな JSON の読み書き（ライブラリを使わない）。
+
+**REAPER で確かめた**（Lily# の Lab `sessions/p1426/suonatore-reaper`、全部スクリプトで自動）: REAPER が「VST3i: Suonatore」と認める →
+新しいプロジェクトに「melody」というトラック・Suonatore・ReaSynth（REAPER は前の FX の MIDI 出力を次の FX に渡す＝配線は要らない）→
+120 bpm で 0〜5 秒を書き出し → 音の高さを読むと 60 62 64 65 67 69 71 72（楽譜どおり）→ VS Code で最初の音を e' に直す（保存しない）→
+書き出し直すと 64 62 64 …（直したとおり）→ プロジェクトを保存（4 KB）→ VS Code を閉じたまま開いて書き出すと 64 62 64 …（状態の写しで鳴る）。
+
+**まだのこと**: `bend`（四分音）は鳴らさない・再生を曲の途中から始めたとき、そこにかかっている音は鳴らない（追いかけない）・画面（エディタ）が無い
+（パートはトラック名か状態で決まる。L3 の準備のスクリプトが状態を書く）・`muted` はトラックに伝えない（L3 のスクリプトがトラックをミュートする）・
+macOS と Linux はまだビルドしていない（通信は POSIX のソケットでも書いてある）。

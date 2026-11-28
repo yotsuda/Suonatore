@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.vsix
 scratch/
+plugin/external/
+plugin/build/

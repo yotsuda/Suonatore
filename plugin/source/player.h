@@ -1,0 +1,108 @@
+// What a track plays (Lily# docs/daw-link-design.md §3): the notes of its part at their places in quarter
+// notes — a snapshot the audio thread reads and never waits for — and the player that, block by block,
+// turns the DAW's place into note-ons and note-offs. A note sounding when a new snapshot comes keeps its
+// own end; what is not yet sounding comes from the new one. No VST3 here: the tests drive it directly.
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "json.h"
+
+namespace suonatore {
+
+struct Note
+{
+	double q = 0, len = 0;
+	uint8_t key = 60, vel = 90, ch = 0;
+};
+
+struct Pedal
+{
+	double q = 0;
+	bool down = false;
+	uint8_t ch = 0;
+};
+
+struct Snapshot
+{
+	int version = 0;
+	std::string name;
+	int channel = 0;
+	bool muted = false;
+	std::vector<Note> notes;   // by place
+	std::vector<Pedal> pedals; // by place
+	/** The part message as it came (docs/DESIGN.md §2.4): kept in the plugin's state. */
+	std::string message;
+};
+
+/** The snapshot of a `part` message; false when it is not one. */
+bool snapshotOf (const json::Value& part, std::string message, Snapshot& out);
+
+/** The snapshot the audio thread plays: published from another thread, read without a lock. An old one
+ *  is kept a while before it is freed, so a block still reading it finishes first. */
+class SnapshotSlot
+{
+public:
+	~SnapshotSlot ();
+	/** The audio thread's read. */
+	const Snapshot* load () const { return current.load (std::memory_order_acquire); }
+	/** Another thread's write; frees what was retired long enough ago. */
+	void publish (std::unique_ptr<Snapshot> next);
+
+private:
+	std::atomic<Snapshot*> current {nullptr};
+	std::mutex retiredLock;
+	std::vector<std::pair<std::chrono::steady_clock::time_point, Snapshot*>> retired;
+};
+
+struct MidiOut
+{
+	enum class Kind : uint8_t { Off = 0, On = 1, Pedal = 2 };
+	int offset = 0; // the sample in the block
+	Kind kind = Kind::On;
+	uint8_t ch = 0, key = 0, vel = 0; // a pedal: key 64, vel its value
+};
+
+class Player
+{
+public:
+	static constexpr size_t MaxSounding = 256;
+	static constexpr size_t MaxOut = 1024;
+
+	/** One block: the DAW's place at its start, how far a sample goes (quarters), how many samples. The
+	 *  events land in `out` in order (allocates nothing: `out` has MaxOut room from the start). */
+	void block (const Snapshot* snapshot, bool playing, double qStart, double quartersPerSample, int samples, std::vector<MidiOut>& out);
+	/** Every sounding note off, and the pedals up (stopped, moved, or bypassed). */
+	void silence (std::vector<MidiOut>& out, int offset = 0);
+	size_t sounding () const { return count; }
+
+	/** A place further than this from where the last block ended is a jump (a loop, a seek). */
+	static constexpr double JumpTolerance = 0.02;
+
+private:
+	struct Sounding
+	{
+		double end;
+		uint8_t key, ch;
+	};
+	std::array<Sounding, MaxSounding> active {};
+	size_t count = 0;
+	std::array<bool, 16> pedalDown {};
+	bool wasPlaying = false;
+	double lastEnd = 0;
+
+	void emit (std::vector<MidiOut>& out, MidiOut e) const
+	{
+		if (out.size () < out.capacity ())
+			out.push_back (e);
+	}
+};
+
+} // namespace suonatore
