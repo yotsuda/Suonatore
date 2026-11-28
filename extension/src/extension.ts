@@ -23,6 +23,9 @@ interface LilySharpLink {
     linkVersion: number;
     song(lys: vscode.Uri, options?: { score?: string }): Promise<LinkSong>;
     onDidChangeSong: vscode.Event<vscode.Uri>;
+    /** The preview lights the notes where the DAW plays (Lily# docs/daw-link-design.md §6); a Lily#
+     *  before it has none. */
+    follow?(lys: vscode.Uri, at: { playing: boolean; q: number; bpm: number } | null): void;
 }
 
 let session: Session | undefined;
@@ -89,8 +92,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push(vscode.commands.registerCommand('suonatore._state', () => ({
         tracks: session?.hub.tracks() ?? [], tempo: lastTempo, tempoShown: tempoBar.text && differs >= 2 ? tempoBar.tooltip : null,
     })));
+    // The preview follows the DAW: its place, ten times a second (the preview runs on between); a stop at once.
+    let lastFollow = 0;
     session.hub.onTransport = (track, t) => {
         const now = Date.now();
+        if (api.follow && (!t.playing || now - lastFollow >= 100)) {
+            lastFollow = now;
+            api.follow(vscode.Uri.file(track.path), t.playing ? t : null);
+        }
         if (now - lastCheck < 250) { return; }
         lastCheck = now;
         const song = songs.get(`${pathKey(track.path)}\n${track.score ?? ''}`);
