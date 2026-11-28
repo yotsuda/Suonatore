@@ -1,7 +1,7 @@
 {
   "name": "suonatore",
-  "displayName": "Suonatore",
-  "description": "Lily# for your DAW: each track plays its part of the score, and an edit is heard at once.",
+  "displayName": "Suonatore DAW Player",
+  "description": "Plays a Lily# score in your DAW: a VST3 plugin on each track plays its part through the instrument you choose, and an edit in VS Code is heard at once. Sets REAPER up in one command (tracks, tempo map, markers); the preview follows the DAW. Runs locally on Windows.",
   "version": "0.0.1",
   "publisher": "yotsuda",
   "author": "Yoshifumi Tsuda",

@@ -1,4 +1,4 @@
-# Suonatore — Lily# for your DAW
+# Suonatore DAW Player — Lily# for your DAW
 
 *Suonatore* is Italian for a player, one who sounds an instrument. In each track of your DAW, a
 Suonatore reads its part of a [Lily#](https://yotsuda.github.io/LilySharp/) score and plays it through
