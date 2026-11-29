@@ -59,6 +59,8 @@ describe('the DAWs (one button for them all)', () => {
         const md = cubaseGuide('book', song, 'C:\\x\\book.tempo.mid');
         assert.match(md, /\| melody \| yes \(its voice sings it\) \|\n\| melody \(voice\) \| no \|\n\| bass \| no \|\n\| extra \| yes \(the score does not sound it\) \|/);
         assert.match(md, /Project > Add Track > Instrument/);
+        // A part is found by its name exactly (the hub compares it as it is): the steps say so.
+        assert.match(md, /capitals and small letters differ \(`Melody` is not `melody`\)/);
         assert.match(md, /`C:\\x\\book\.tempo\.mid`/);
     });
 

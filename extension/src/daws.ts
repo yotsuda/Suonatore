@@ -120,7 +120,7 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string): s
         'Cubase cannot be set up from outside, so these steps are done by hand once. Afterwards the tracks play the score, and an edit in VS Code is heard at once.',
         '',
         '1. In Cubase, make a new empty project.',
-        '2. For each row below: **Project > Add Track > Instrument**, choose **Suonatore** as the instrument, and give the track the name in the row — Suonatore plays the part of that name. Mute the tracks the row says.',
+        '2. For each row below: **Project > Add Track > Instrument**, choose **Suonatore** as the instrument, and give the track the name in the row — Suonatore plays the part of that name. Mute the tracks the row says. The name must be the row\'s exactly — capitals and small letters differ (`Melody` is not `melody`).',
         '',
         '| Track name | Muted |',
         '|---|---|',
