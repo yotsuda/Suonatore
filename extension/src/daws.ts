@@ -109,8 +109,10 @@ function reaperWatch(until: number | null, repeat: boolean): string[] {
         'local function watch()',
         '  if reaper.GetExtState("Suonatore", "play") ~= id then return end',
         '  waits = waits + 1',
-        '  if waits > 6 then',
-        '    if reaper.GetPlayState() & 1 ~= 1 then return end',
+        // (paused, it waits: on again from the pause, it still stops at B — the preview's Pause)
+        '  local state = reaper.GetPlayState()',
+        '  if waits > 6 and state == 0 then return end',
+        '  if waits > 6 and state & 1 == 1 then',
         '    local pos = reaper.GetPlayPosition()',
         // (50 ms early: a look comes every ~33 ms, and the next bar's first note sounded a little — owner's report 2026-11-29;
         // a guess at the next look did no better, and was let go)
@@ -122,6 +124,11 @@ function reaperWatch(until: number | null, repeat: boolean): string[] {
         'reaper.defer(watch)',
     ] : [];
 }
+/** The preview's Pause: REAPER paused there, or on again from there (its watcher, if any, waits through the pause). */
+export function reaperPauseScript(): string {
+    return ['-- Suonatore: the Lily# preview\'s Pause', 'reaper.OnPauseButton()', ''].join('\n');
+}
+
 /** …and its Stop (an older Play's watcher lets go). */
 export function reaperStopScript(): string {
     return ['-- Suonatore: the Lily# preview\'s Stop', 'reaper.SetExtState("Suonatore", "play", tostring(reaper.time_precise()), false)', 'reaper.OnStopButton()', ''].join('\n');

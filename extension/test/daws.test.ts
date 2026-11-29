@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw, reaperLoopScript, reaperPlayScript, reaperStopScript } from '../src/daws.ts';
+import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript } from '../src/daws.ts';
 
 describe('the DAWs (one button for them all)', () => {
     const env = { ProgramFiles: 'C:\\Program Files' };
@@ -129,6 +129,9 @@ describe('the DAWs (one button for them all)', () => {
         assert.match(off, /reaper\.SetExtState\("Suonatore", "play", id, false\)[\s\S]*reaper\.GetSetRepeat\(0\)[\s\S]*local stopAt = reaper\.TimeMap2_QNToTime\(0, 16\)/);
         assert.match(reaperLoopScript(8, 16, true), /reaper\.GetSet_LoopTimeRange\(true, true, at, reaper\.TimeMap2_QNToTime\(0, 16\), false\)\nreaper\.GetSetRepeat\(1\)\n\n?$/);
         assert.match(reaperLoopScript(8, null, false), /reaper\.GetSetRepeat\(0\)\n$/);
+        // Pause: paused, or on again; the watcher waits through it (it lets go only when REAPER stops).
+        assert.equal(reaperPauseScript(), "-- Suonatore: the Lily# preview's Pause\nreaper.OnPauseButton()\n");
+        assert.match(once, /local state = reaper\.GetPlayState\(\)\n  if waits > 6 and state == 0 then return end\n  if waits > 6 and state & 1 == 1 then/);
         assert.match(reaperStopScript(), /^-- Suonatore[^\n]*\nreaper\.SetExtState\("Suonatore", "play", tostring\(reaper\.time_precise\(\)\), false\)\nreaper\.OnStopButton\(\)\n$/);
     });
 });
