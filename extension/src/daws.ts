@@ -25,6 +25,8 @@ export interface SetUpRequest {
     guide: (markdown: string) => Promise<void>;
     /** The tracks of this file whose plugins are connected now (their part names): the tracks are made. */
     connected: string[];
+    /** Puts text on the clipboard (a file's path, to paste into the DAW's file dialog). */
+    copy: (text: string) => Promise<void>;
 }
 
 export interface Daw {
@@ -95,6 +97,8 @@ export const CUBASE: Daw = {
         await fs.promises.mkdir(folder, { recursive: true });
         const file = path.join(folder, `${r.title}.tempo.mid`);
         await fs.promises.writeFile(file, tempoMidi(r.song));
+        // Its full path on the clipboard, to paste into Cubase's Import dialog (owner's request 2026-11-29).
+        await r.copy(file);
         // Its tracks already playing (the tempo changed in the score, say): only the tempo map to import again.
         const tracks = r.song.Parts.flatMap(p => (p.Sung ? [p.Name, p.Name + VOICE_SUFFIX] : [p.Name]));
         const made = tracks.length > 0 && tracks.filter(t => !r.song.Parts.find(p => p.Name === t)?.Muted).every(t => r.connected.includes(t));
@@ -122,7 +126,7 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string): s
         '|---|---|',
         ...rows,
         '',
-        `3. The tempo map: **File > Import > MIDI File…**, choose the file below, and let Cubase import its tempo track (it carries the score's tempos, meters and section markers; the import makes no notes).`,
+        `3. The tempo map: **File > Import > MIDI File…**, paste the file's path below into the dialog (it is on the clipboard), and let Cubase import its tempo track (it carries the score's tempos, meters and section markers; the import makes no notes).`,
         '',
         `   \`${tempoFile}\``,
         '',
@@ -139,7 +143,7 @@ export function cubaseTempoGuide(title: string, tempoFile: string): string {
         '',
         'The score\'s tempo map has changed (its tempos, meters or sections). Cubase cannot be told from outside, so import it again:',
         '',
-        '**File > Import > MIDI File…**, choose the file below, and let Cubase import its tempo track (it replaces the tempo track; the import makes no notes).',
+        '**File > Import > MIDI File…**, paste the file\'s path below into the dialog (it is on the clipboard), and let Cubase import its tempo track (it replaces the tempo track; the import makes no notes).',
         '',
         `\`${tempoFile}\``,
         '',

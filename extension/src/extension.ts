@@ -227,6 +227,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             log(await chosen.daw.setUp(chosen.program, {
                 lys: doc.uri.fsPath, score: null, song, title, setting: key => setting(chosen.daw, key), storage: context.globalStorageUri.fsPath,
                 connected: (session?.hub.tracks() ?? []).filter(t => pathKey(t.track.path) === pathKey(doc.uri.fsPath)).map(t => t.track.part),
+                copy: async text => {
+                    await vscode.env.clipboard.writeText(text);
+                    void vscode.window.showInformationMessage(`Suonatore: copied ${path.basename(text)}'s full path — paste it into ${chosen.daw.name}'s file dialog.`);
+                },
                 guide: async markdown => {
                     const page = await vscode.workspace.openTextDocument({ language: 'markdown', content: markdown });
                     await vscode.commands.executeCommand('markdown.showPreview', page.uri);

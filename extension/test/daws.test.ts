@@ -67,12 +67,15 @@ describe('the DAWs (one button for them all)', () => {
         const song = { Parts: [part('melody'), part('bass'), part('extra', true)], Tempo: [{ Q: 0, Bpm: 90 }], Meters: [], Markers: [], End: 4, TempoKey: '', Error: null };
         const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'suonatore-cubase-'));
         const shown: string[] = [];
-        const request = (connected: string[]) => ({ lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected });
+        const copied: string[] = [];
+        const request = (connected: string[]) => ({ lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected, copy: async (t: string) => { copied.push(t); } });
         await CUBASE.setUp('Cubase.exe', request(['melody']));
         await CUBASE.setUp('Cubase.exe', request(['melody', 'bass']));   // (the muted extra need not be made)
         assert.match(shown[0], /^# Cubase for book/);
         assert.match(shown[1], /^# Cubase: the tempo map of book, again/);
         assert.ok(fs.existsSync(path.join(storage, 'cubase', 'book.tempo.mid')));
+        // The file's full path on the clipboard each time, to paste into Cubase's Import dialog.
+        assert.deepEqual(copied, [path.join(storage, 'cubase', 'book.tempo.mid'), path.join(storage, 'cubase', 'book.tempo.mid')]);
         fs.rmSync(storage, { recursive: true, force: true });
     });
 
