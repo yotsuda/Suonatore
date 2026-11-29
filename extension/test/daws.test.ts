@@ -81,8 +81,11 @@ describe('the DAWs (one button for them all)', () => {
         assert.match(shown[0], /^# Cubase for book/);
         assert.match(shown[1], /^# Cubase: the tempo map of book, again/);
         assert.ok(fs.existsSync(path.join(storage, 'cubase', 'book.tempo.mid')));
-        // The file's full path on the clipboard each time, to paste into Cubase's Import dialog.
-        assert.deepEqual(copied, [path.join(storage, 'cubase', 'book.tempo.mid'), path.join(storage, 'cubase', 'book.tempo.mid')]);
+        assert.ok(fs.existsSync(path.join(storage, 'cubase', 'book.dawproject')));
+        // A path on the clipboard each time, to paste into Cubase's Import dialog: the DAWproject's for a first set-up,
+        // the tempo map's to import again.
+        assert.deepEqual(copied, [path.join(storage, 'cubase', 'book.dawproject'), path.join(storage, 'cubase', 'book.tempo.mid')]);
+        assert.match(shown[0], /## Cubase Pro or Artist \(14\.0\.20 and later\): one import[\s\S]*book\.dawproject[\s\S]*## Cubase LE or Elements: by hand/);
         fs.rmSync(storage, { recursive: true, force: true });
     });
 

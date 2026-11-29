@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { LinkSong } from './lily.ts';
 import { VOICE_SUFFIX } from './hub.ts';
+import { dawProject } from './dawproject.ts';
 import { DEFAULT_INSTRUMENT, reaperSetupScript } from './reaper.ts';
 import { tempoMidi } from './tempoMidi.ts';
 
@@ -99,13 +100,17 @@ export const CUBASE: Daw = {
         await fs.promises.mkdir(folder, { recursive: true });
         const file = path.join(folder, `${r.title}.tempo.mid`);
         await fs.promises.writeFile(file, tempoMidi(r.song));
-        // Its full path on the clipboard, to paste into Cubase's Import dialog (owner's request 2026-11-29).
-        await r.copy(file);
+        // And the whole set-up as a DAWproject, for Cubase Pro and Artist (14.0.20 on): one import.
+        const project = path.join(folder, `${r.title}.dawproject`);
+        await fs.promises.writeFile(project, dawProject(r.lys, r.score, r.song, r.title));
         // Its tracks already playing (the tempo changed in the score, say): only the tempo map to import again.
         const tracks = r.song.Parts.flatMap(p => (p.Sung ? [p.Name, p.Name + VOICE_SUFFIX] : [p.Name]));
         const made = tracks.length > 0 && tracks.filter(t => !r.song.Parts.find(p => p.Name === t)?.Muted).every(t => r.connected.includes(t));
-        await r.guide(made ? cubaseTempoGuide(r.title, file) : cubaseGuide(r.title, r.song, file));
-        return `Cubase: the tempo map of ${r.title} is ${file}; the steps are shown`;
+        // The full path on the clipboard, to paste into Cubase's Import dialog (owner's request 2026-11-29): the tempo
+        // map's to import again; the DAWproject's for a first set-up.
+        await r.copy(made ? file : project);
+        await r.guide(made ? cubaseTempoGuide(r.title, file) : cubaseGuide(r.title, r.song, file, project));
+        return `Cubase: ${r.title}'s tempo map ${file} and DAWproject ${project}; the steps are shown`;
     },
     recognizes: host => /^cubase\b/i.test(host.name) || /^cubase/i.test(baseName(host.program)),
 };
@@ -114,7 +119,7 @@ export const CUBASE: Daw = {
 export const CUBASE_LE_INSTRUMENT_TRACKS = 8;
 
 /** The steps for Cubase, for the score's parts. */
-export function cubaseGuide(title: string, song: LinkSong, tempoFile: string): string {
+export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, projectFile?: string): string {
     const rows = song.Parts.flatMap(p => [
         `| ${p.Name} | ${p.Muted ? 'yes (the score does not sound it)' : p.Sung ? 'yes (its voice sings it)' : 'no'} |`,
         ...(p.Sung ? [`| ${p.Name}${VOICE_SUFFIX} | ${p.Muted ? 'yes' : 'no'} |`] : []),
@@ -122,6 +127,16 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string): s
     return [
         `# Cubase for ${title}`,
         '',
+        ...(projectFile ? [
+            '## Cubase Pro or Artist (14.0.20 and later): one import',
+            '',
+            '**File > Import > DAWproject…** (ファイル > 読み込み > DAWproject…), and paste the path below into the dialog (it is on the clipboard). It makes the tracks with Suonatore on them, each told its part, mutes them as the score has it, and brings the tempo map and the section markers.',
+            '',
+            `\`${projectFile}\``,
+            '',
+            '## Cubase LE or Elements: by hand',
+            '',
+        ] : []),
         'Cubase cannot be set up from outside, so these steps are done by hand once. Afterwards the tracks play the score, and an edit in VS Code is heard at once.',
         '',
         '1. In Cubase, make a new empty project.',
