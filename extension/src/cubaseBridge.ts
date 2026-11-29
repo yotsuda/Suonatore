@@ -2,6 +2,7 @@
 // Control as set up; a MIDI Remote script of ours does — it takes MIDI on a virtual port (loopMIDI) and plays, stops,
 // sets the project cursor and the cycle (tried in Cubase Pro 16, Lab p1426/cubase-mmc: all four took). Suonatore puts the
 // script where Cubase looks for a user's, sends to the port (midiOut.ts), and is the player Lily#'s setDawPlayer takes.
+// The port is one of its own, "Suonatore" (made in loopMIDI by the user; the setting suonatore.cubase.midiPort).
 // Cubase cannot be told to stop at a place: A-B played once is stopped by Suonatore when the place heard reaches B.
 
 import * as fs from 'node:fs';
@@ -12,7 +13,12 @@ import type { LinkSong } from './lily.ts';
  *  what (1 the project cursor, 2 the left locator, 3 the right) to a time as the primary display writes it. */
 export const BRIDGE = { play: 20, stop: 21, cycle: 22 } as const;
 
-export const BRIDGE_SCRIPT = `// Suonatore Bridge: the Lily# preview's Play, Stop and A-B in Cubase, through a virtual MIDI port (written by
+/** The virtual port's name by default: a port of its own, named for us (owner's request 2026-11-30 — one named "loopMIDI"
+ *  took any loopMIDI port, and with it MIDI meant for something else). */
+export const DEFAULT_PORT = 'Suonatore';
+
+/** The script, finding its port by (part of) its name. */
+export const bridgeScript = (port: string): string => `// Suonatore Bridge: the Lily# preview's Play, Stop and A-B in Cubase, through a virtual MIDI port (written by
 // Suonatore DAW Bridge; written again when it changes — edits here are lost).
 //   CC 20 (channel 16) 127: Play   CC 21: Stop   CC 22 127/0: Cycle on/off
 //   SysEx F0 7D 53 <what> <display> <ASCII time> F7 — what 1: the project cursor, 2: the left locator, 3: the right
@@ -22,8 +28,8 @@ var deviceDriver = midiremote_api.makeDeviceDriver('Suonatore', 'Bridge', 'Yoshi
 var midiInput = deviceDriver.mPorts.makeMidiInput();
 var midiOutput = deviceDriver.mPorts.makeMidiOutput();
 deviceDriver.makeDetectionUnit().detectPortPair(midiInput, midiOutput)
-    .expectInputNameContains('loopMIDI')
-    .expectOutputNameContains('loopMIDI');
+    .expectInputNameContains(${JSON.stringify(port)})
+    .expectOutputNameContains(${JSON.stringify(port)});
 
 var surface = deviceDriver.mSurface;
 function button(x, cc) {
@@ -68,12 +74,13 @@ export function bridgeFile(documents: string): string {
 }
 
 /** Puts the script there unless it is there as it is; whether it was written. */
-export function installBridge(documents: string): boolean {
+export function installBridge(documents: string, port: string = DEFAULT_PORT): boolean {
     const file = bridgeFile(documents);
+    const script = bridgeScript(port);
     try {
-        if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === BRIDGE_SCRIPT) { return false; }
+        if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === script) { return false; }
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, BRIDGE_SCRIPT, 'utf8');
+        fs.writeFileSync(file, script, 'utf8');
         return true;
     } catch {
         return false;

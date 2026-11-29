@@ -16,7 +16,7 @@
   オン（オーナーが鳴らせた）。**プレビューの ▶ で Cubase が鳴る**（2026-11-30、オーナーが確かめた）: MMC は Cubase 16 で効かず、
   自作の MIDI Remote スクリプト（`cubaseBridge.ts`、起動時に Documents の MIDI Remote に置く＝書き換えたら Cubase を開き直す）へ
   loopMIDI 経由で CC と SysEx（`midiOut.ts`＝PowerShell の常駐）。A-B だけ＝聞こえる位置が B に来たら停止を送る・繰り返し＝Cubase の
-  サイクル・一時停止＝停止して位置を覚え、もう一度でそこから（Cubase は停止で開始位置へ戻ることがある）。前提: loopMIDI と、
+  サイクル・一時停止＝停止して位置を覚え、もう一度でそこから（Cubase は停止で開始位置へ戻ることがある）。前提: loopMIDI に専用のポート「Suonatore」と、
   スタジオ > MIDI Remote で「Suonatore - Bridge」が見えること。▶ のツールチップが「Play in Cubase」ならつながっている。
 - **プラグイン**: サウンドフォント・16 bit・-10 dB・歌声のトラック。ループの終わりのブロックを分ける（`cycleSplit`）・巻き戻りで 1 ブロック
   前の音符も鳴らす・半拍以内の前への小さな飛びはシークにしない（`CatchUp`）・長さ 0 のブロックは何もしない・巻き戻りと停止で音源の
@@ -43,8 +43,7 @@
 
 ## まだのこと（候補）
 
-- Cubase の Bridge スクリプトは名前に「loopMIDI」を含むポートにつながる＝ほかの用途の loopMIDI の MIDI も届く。専用のポート名にする案。
-  手で送る道具は Lab `sessions/p1426/cubase-mmc/mmc.ps1`（`-Do cc`・`-Do set`）。
+- Cubase の手で送る道具は Lab `sessions/p1426/cubase-mmc/mmc.ps1`（`-Do cc`・`-Do set`）。
 - 確認済み（2026-11-30、オーナー）: Cubase の `.smt` の読み込み・REAPER のループだけのボタン・曲の途中のループでの歌声。
 - Cubase の音源の音で MP4: Cubase でミックスダウン → Lily# の録音として付ける。小節の対応は楽譜のテンポから計算できる＝Suonatore が
   書き出す案（未決定）。

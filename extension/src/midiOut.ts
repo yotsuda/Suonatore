@@ -1,6 +1,6 @@
 // MIDI to a port by its name (Windows: winmm), for Cubase's MIDI Remote (cubaseBridge.ts): Node has no MIDI, so a
 // helper PowerShell keeps the port open and sends what it is given, a line of hex bytes each — a SysEx (F0 … F7) or a
-// short message. Started at the first message; a message to a port not there is said once in the log.
+// short message. Started at the first message; a port not there is said once (and opened at a later message once it is).
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -28,7 +28,9 @@ public static class Out {
     [DllImport("winmm.dll")] static extern uint midiOutUnprepareHeader(IntPtr h, IntPtr hdr, uint size);
     [DllImport("winmm.dll")] static extern uint midiOutLongMsg(IntPtr h, IntPtr hdr, uint size);
     static IntPtr handle = IntPtr.Zero;
+    static string wanted = "";
     public static string Open(string like) {
+        wanted = like;
         var n = midiOutGetNumDevs();
         for (uint i = 0; i < n; i++) {
             CAPS c; midiOutGetDevCaps((UIntPtr)i, out c, (uint)Marshal.SizeOf(typeof(CAPS)));
@@ -40,7 +42,7 @@ public static class Out {
         return "error: no MIDI output like " + like;
     }
     public static string Send(byte[] b) {
-        if (handle == IntPtr.Zero) return "error: not open";
+        if (handle == IntPtr.Zero) { var o = Open(wanted); if (handle == IntPtr.Zero) return o; }   // (the port made since)
         if (b.Length > 0 && b[0] == 0xF0) {
             var buf = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, buf, b.Length);
             var hdr = new HDR { lpData = buf, dwBufferLength = (uint)b.Length, dwBytesRecorded = (uint)b.Length, dwReserved = new IntPtr[8] };
@@ -79,10 +81,14 @@ export class MidiOut {
     private readonly port: () => string;
     private readonly log: (text: string) => void;
 
-    constructor(storage: string, port: () => string, log: (text: string) => void) {
+    private readonly missing: (port: string) => void;
+
+    /** `missing`: told once when the port is not there (it is tried again at each message). */
+    constructor(storage: string, port: () => string, log: (text: string) => void, missing: (port: string) => void = () => undefined) {
         this.storage = storage;
         this.port = port;
         this.log = log;
+        this.missing = missing;
     }
 
     send(...messages: number[][]): void {
@@ -113,6 +119,7 @@ export class MidiOut {
 
     private say(text: string): void {
         if (text === this.said) { return; }
+        if (text.includes('error: no MIDI output like')) { this.missing(this.port()); }
         this.said = text;
         this.log(text);
     }

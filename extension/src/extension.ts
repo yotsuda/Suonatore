@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AutoTempo } from './autoTempo.ts';
-import { BRIDGE, barsBeats, bridgeFile, documentsFolders, installBridge, playMessages, press, setTime } from './cubaseBridge.ts';
+import { BRIDGE, DEFAULT_PORT, barsBeats, bridgeFile, documentsFolders, installBridge, playMessages, press, setTime } from './cubaseBridge.ts';
 import { MidiOut } from './midiOut.ts';
 import { CUBASE, DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
@@ -142,10 +142,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const players = new Map<string, { uri: vscode.Uri; daw: Daw }>();
     // Cubase (cubaseBridge.ts): our MIDI Remote script, put where Cubase looks (every Documents folder Cubase has made its
     // own in), and the MIDI to it. A-B played once is stopped here when the place heard reaches B (stopAt, by file).
-    const midi = new MidiOut(path.join(context.globalStorageUri.fsPath, 'cubase'),
-        () => vscode.workspace.getConfiguration('suonatore.cubase').get<string>('midiPort') || 'loopMIDI', log);
-    context.subscriptions.push({ dispose: () => midi.dispose() });
-    for (const docs of documentsFolders()) { if (installBridge(docs)) { log(`Cubase: the Suonatore Bridge script written to ${bridgeFile(docs)} (Cubase takes it at its next start)`); } }
+    const midiPort = () => vscode.workspace.getConfiguration('suonatore.cubase').get<string>('midiPort')?.trim() || DEFAULT_PORT;
+    const midi = new MidiOut(path.join(context.globalStorageUri.fsPath, 'cubase'), midiPort, log, port => {
+        void vscode.window.showWarningMessage(`Suonatore: no MIDI port named "${port}" for Cubase. In loopMIDI, type ${port} as the new port's name and press +, then restart Cubase.`);
+    });
+    const putBridge = () => {
+        for (const docs of documentsFolders()) { if (installBridge(docs, midiPort())) { log(`Cubase: the Suonatore Bridge script (port "${midiPort()}") written to ${bridgeFile(docs)} (Cubase takes it at its next start)`); } }
+    };
+    putBridge();
+    context.subscriptions.push({ dispose: () => midi.dispose() }, vscode.workspace.onDidChangeConfiguration(e => {
+        if (e.affectsConfiguration('suonatore.cubase.midiPort')) { midi.dispose(); putBridge(); }
+    }));
     const stopAt = new Map<string, number>();
     const pausedAt = new Map<string, number>();
     const songOf = async (uri: vscode.Uri) => api.song(uri);

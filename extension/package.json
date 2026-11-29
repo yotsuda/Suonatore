@@ -64,8 +64,8 @@
           },
           "suonatore.cubase.midiPort": {
             "type": "string",
-            "default": "loopMIDI",
-            "markdownDescription": "The virtual MIDI port the preview's Play, Stop and A-B go to Cubase through (part of its name; a loopMIDI port by default). Suonatore puts a MIDI Remote script, Suonatore Bridge, where Cubase looks for one; Cubase takes it at its next start."
+            "default": "Suonatore",
+            "markdownDescription": "The virtual MIDI port the preview's Play, Stop and A-B go to Cubase through (part of its name): a port of its own, made in loopMIDI (type `Suonatore` as the new port's name and press +). Suonatore puts a MIDI Remote script, Suonatore Bridge, where Cubase looks for one; Cubase takes it at its next start."
           },
           "suonatore.reaper.autoTempo": {
             "type": "boolean",
