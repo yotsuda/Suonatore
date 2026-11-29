@@ -265,11 +265,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                 // owner's report 2026-11-29: Cubase closed, its first steps were not shown)
                 connected: (session?.hub.tracks() ?? []).filter(t => pathKey(t.track.path) === pathKey(doc.uri.fsPath) && t.plugin && dawOfHost(t.plugin.host)?.daw === chosen.daw).map(t => t.track.part),
                 tempoAgain: how?.tempoAgain === true,
-                hosts: [...new Set((session?.hub.tracks() ?? []).filter(t => pathKey(t.track.path) === pathKey(doc.uri.fsPath)).map(t => t.plugin?.host.name ?? '').filter(Boolean))],
-                copy: async text => {
-                    await vscode.env.clipboard.writeText(text);
-                    void vscode.window.showInformationMessage(`Suonatore: copied ${path.basename(text)}'s full path — paste it into ${chosen.daw.name}'s file dialog.`);
-                },
                 // The steps in a panel of their own, a Copy button beside each path (guidePanel.ts).
                 guide: markdown => showGuide(`${chosen.daw.name} steps for ${title}`, markdown),
             }));
@@ -301,7 +296,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             try {
                 log(await REAPER.setUp(program, {
                     lys, score: null, song, title, setting: k => setting(REAPER, k), storage: context.globalStorageUri.fsPath,
-                    connected: [], hosts: [], copy: async () => { }, guide: async () => { }, tempoOnly: true,
+                    connected: [], guide: async () => { }, tempoOnly: true,
                 }));
                 warning.reset();
                 showWarning();

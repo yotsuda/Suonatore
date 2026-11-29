@@ -29,10 +29,6 @@ export interface SetUpRequest {
     connected: string[];
     /** The tempo map to bring in again (the DAW tempo warning), not the whole set-up (the plug button). */
     tempoAgain?: boolean;
-    /** Puts text on the clipboard (a file's path, to paste into the DAW's file dialog). */
-    copy: (text: string) => Promise<void>;
-    /** The names of the DAWs this file's plugins say they run in ("Cubase LE", …). */
-    hosts: string[];
     /** The tempo map alone (the score's tempo changed; autoTempo.ts): no track made or touched. */
     tempoOnly?: boolean;
 }
@@ -116,11 +112,7 @@ export const CUBASE: Daw = {
         const tracks = r.song.Parts.flatMap(p => (p.Sung ? [p.Name, p.Name + VOICE_SUFFIX] : [p.Name]));
         // The tempo again when asked for it (the DAW tempo warning) and the tracks are there; else the first steps.
         const made = r.tempoAgain === true && tracks.length > 0 && tracks.filter(t => !r.song.Parts.find(p => p.Name === t)?.Muted).every(t => r.connected.includes(t));
-        // The full path on the clipboard, to paste into Cubase's Import dialog (owner's request 2026-11-29): for a first
-        // set-up the DAWproject's; to import the tempo again the tempo track file's — the MIDI file's where the Cubase
-        // the plugins run in says it is LE or Elements (they import no tempo track file).
-        const lower = r.hosts.some(h => /\b(LE|AI|Elements)\b/i.test(h));
-        await r.copy(made ? (lower ? file : track) : project);
+        // (no path put on the clipboard by itself: the steps' panel has a Copy button beside each — owner 2026-11-29)
         await r.guide(made ? cubaseTempoGuide(r.title, file, track) : cubaseGuide(r.title, r.song, file, project));
         return `Cubase: ${r.title}'s tempo map ${file} / ${track} and DAWproject ${project}; the steps are shown`;
     },
@@ -145,7 +137,7 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, pr
         ...(projectFile ? [
             '## Cubase Pro or Artist (14.0.20 and later): one import',
             '',
-            '**File > Import > DAWproject…**, and paste the path below into the dialog (it is on the clipboard). It makes the tracks with Suonatore on them, each told its part, mutes them as the score has it, and brings the tempo map and the section markers.',
+            '**File > Import > DAWproject…**, and paste the path below into the dialog (its Copy button copies it). It makes the tracks with Suonatore on them, each told its part, mutes them as the score has it, and brings the tempo map and the section markers.',
             '',
             `\`${projectFile}\``,
             '',
@@ -163,7 +155,7 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, pr
         '',
         // Cubase LE makes 8 instrument tracks at the most (the owner found, LE 16): one part a track.
         ...(rows.length > CUBASE_LE_INSTRUMENT_TRACKS ? [`> **Cubase LE makes ${CUBASE_LE_INSTRUMENT_TRACKS} instrument tracks at the most**, and this score has ${rows.length}. In LE, make the tracks of the parts you most want to hear (a muted one can be left out); Cubase Elements, Artist and Pro make more.`, ''] : []),
-        `3. The tempo map: **File > Import > MIDI File…**, paste the file's path below into the dialog (it is on the clipboard), and let Cubase import its tempo track (it carries the score's tempos, meters and section markers; the import makes no notes).`,
+        `3. The tempo map: **File > Import > MIDI File…**, paste the file's path below into the dialog (its Copy button copies it), and let Cubase import its tempo track (it carries the score's tempos, meters and section markers; the import makes no notes).`,
         '   Once, before the first import: **Edit > Preferences > MIDI > Import and Export**, under the MIDI file import options, turn **Ignore Tempo Track Events** off — with it on, a MIDI file imported into a project brings no tempo. And let the tempo follow the tempo track, not a fixed tempo (the transport\'s tempo mode).',
         '',
         `   \`${tempoFile}\``,
@@ -184,14 +176,14 @@ export function cubaseTempoGuide(title: string, tempoFile: string, tempoTrackFil
         ...(tempoTrackFile ? [
             '## Cubase Pro',
             '',
-            '**File > Import > Tempo Track…**, and paste the path below into the dialog (it is on the clipboard). It replaces the tempo track and the meters.',
+            '**File > Import > Tempo Track…**, and paste the path below into the dialog (its Copy button copies it). It replaces the tempo track and the meters.',
             '',
             `\`${tempoTrackFile}\``,
             '',
             '## Cubase LE, Elements, Artist',
             '',
         ] : []),
-        '**File > Import > MIDI File…**, paste the file\'s path below into the dialog (in LE and Elements it is on the clipboard), and let Cubase import its tempo track (it replaces the tempo track; the import makes no notes).',
+        '**File > Import > MIDI File…**, paste the file\'s path below into the dialog (its Copy button copies it), and let Cubase import its tempo track (it replaces the tempo track; the import makes no notes).',
         '',
         `\`${tempoFile}\``,
         '',

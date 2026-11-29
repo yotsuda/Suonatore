@@ -75,26 +75,20 @@ describe('the DAWs (one button for them all)', () => {
         const song = { Parts: [part('melody'), part('bass'), part('extra', true)], Tempo: [{ Q: 0, Bpm: 90 }], Meters: [], Markers: [], End: 4, TempoKey: '', Error: null };
         const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'suonatore-cubase-'));
         const shown: string[] = [];
-        const copied: string[] = [];
-        let hosts = ['Cubase Pro'];
-        const request = (connected: string[], tempoAgain = true) => ({ tempoAgain, lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected, hosts, copy: async (t: string) => { copied.push(t); } });
+        const request = (connected: string[], tempoAgain = true) => ({ tempoAgain, lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected });
         await CUBASE.setUp('Cubase.exe', request(['melody']));
         await CUBASE.setUp('Cubase.exe', request(['melody', 'bass']));   // (the muted extra need not be made)
         assert.match(shown[0], /^# Cubase for book/);
         assert.match(shown[1], /^# Cubase: the tempo map of book, again/);
         assert.ok(fs.existsSync(path.join(storage, 'cubase', 'book.tempo.mid')));
         assert.ok(fs.existsSync(path.join(storage, 'cubase', 'book.dawproject')));
-        // A path on the clipboard each time, to paste into Cubase's Import dialog: the DAWproject's for a first set-up,
-        // the tempo map's to import again.
-        assert.deepEqual(copied, [path.join(storage, 'cubase', 'book.dawproject'), path.join(storage, 'cubase', 'book.tempo.smt')]);
+        assert.ok(fs.existsSync(path.join(storage, 'cubase', 'book.tempo.smt')));
+        // Nothing put on the clipboard by itself: each path has a Copy button in the steps' panel (owner 2026-11-29).
+        assert.doesNotMatch(shown.join('\n'), /clipboard/);
         assert.match(shown[1], /## Cubase Pro[\s\S]*File > Import > Tempo Track[\s\S]*book\.tempo\.smt[\s\S]*## Cubase LE, Elements, Artist[\s\S]*book\.tempo\.mid/);
-        // In LE (its plugins say so) the MIDI file's path, which LE imports.
-        hosts = ['Cubase LE AI Elements 16'];
-        await CUBASE.setUp('Cubase.exe', request(['melody', 'bass']));
-        assert.equal(copied[2], path.join(storage, 'cubase', 'book.tempo.mid'));
         // The plug button (no tempoAgain): the first steps, whatever is connected.
         await CUBASE.setUp('Cubase.exe', request(['melody', 'bass'], false));
-        assert.match(shown[3], /^# Cubase for book/);
+        assert.match(shown[2], /^# Cubase for book/);
         assert.match(shown[0], /## Cubase Pro or Artist \(14\.0\.20 and later\): one import[\s\S]*book\.dawproject[\s\S]*## Cubase LE or Elements: by hand/);
         fs.rmSync(storage, { recursive: true, force: true });
     });
