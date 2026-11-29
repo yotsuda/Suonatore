@@ -45,7 +45,7 @@
 
 - Cubase の Bridge スクリプトは名前に「loopMIDI」を含むポートにつながる＝ほかの用途の loopMIDI の MIDI も届く。専用のポート名にする案。
   手で送る道具は Lab `sessions/p1426/cubase-mmc/mmc.ps1`（`-Do cc`・`-Do set`）。
-- 未確認: Cubase の `.smt` の読み込み・REAPER のループだけのボタン・曲の途中のループでの歌声。
+- 確認済み（2026-11-30、オーナー）: Cubase の `.smt` の読み込み・REAPER のループだけのボタン・曲の途中のループでの歌声。
 - Cubase の音源の音で MP4: Cubase でミックスダウン → Lily# の録音として付ける。小節の対応は楽譜のテンポから計算できる＝Suonatore が
   書き出す案（未決定）。
 - 歌声の 2 つ目（`melody#2`）のトラック・`bend`（四分音）・プラグインの画面・macOS／Linux のビルド。repo は private（オーナー決定）。
