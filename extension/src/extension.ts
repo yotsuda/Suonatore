@@ -264,9 +264,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                     await vscode.env.clipboard.writeText(text);
                     void vscode.window.showInformationMessage(`Suonatore: copied ${path.basename(text)}'s full path — paste it into ${chosen.daw.name}'s file dialog.`);
                 },
+                // The steps as a file of the extension's own, shown as its preview alone: an untitled document asked to
+                // be saved each time it was closed (owner's report 2026-11-29). One file per DAW, written anew each time.
                 guide: async markdown => {
-                    const page = await vscode.workspace.openTextDocument({ language: 'markdown', content: markdown });
-                    await vscode.commands.executeCommand('markdown.showPreview', page.uri);
+                    const folder = vscode.Uri.joinPath(context.globalStorageUri, chosen.daw.id);
+                    await vscode.workspace.fs.createDirectory(folder);
+                    const page = vscode.Uri.joinPath(folder, `${chosen.daw.name} steps.md`);
+                    await vscode.workspace.fs.writeFile(page, Buffer.from(markdown, 'utf8'));
+                    await vscode.commands.executeCommand('markdown.showPreview', page);
                 },
             }));
         } catch (e) {
