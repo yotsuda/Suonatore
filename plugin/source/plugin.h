@@ -79,6 +79,7 @@ private:
 	std::string clipWanted, clipLoaded;
 	double clipAt = 0;
 	float voiceGain = VoiceGain;       // (the audio thread's: 0 while the DAW's tempo is not the score's)
+	float voicePreGain = 0.f;          // (the audio thread's: the next round's first consonant, sung before the DAW's loop turns)
 	void wantClip (const std::string& file, double at);
 	void heard (const std::string& type, const json::Value& m);
 	bool loaderStop = false;

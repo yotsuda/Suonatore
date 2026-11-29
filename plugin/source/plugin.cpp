@@ -420,9 +420,33 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 		if (const Clip* c = clip.load (); c)
 			if (const TempoMap* map = tempo.load (); map)
 			{
-				const float target = map->agrees (q, bpm) ? VoiceGain : 0.f;
-				playClip (*c, map->secondsAt (q), sampleRate, data.outputs[0].channelBuffers32[0], data.outputs[0].channelBuffers32[1],
-				          data.numSamples, voiceGain, target, static_cast<float> (VoiceGain / (0.01 * sampleRate)));
+				const float agreed = map->agrees (q, bpm) ? VoiceGain : 0.f;
+				const float step = static_cast<float> (VoiceGain / (0.01 * sampleRate));
+				const double now = map->secondsAt (q);
+				float target = agreed, preTarget = 0.f;
+				double preAt = now;
+				// The DAW looping: the round's end faded VoiceTailS early — the next syllable's consonant, sung before its beat,
+				// came before the next round's first one, レ heard as セ (owner's report 2026-11-29, REAPER, bars 1-3) — and,
+				// a loop from the score's 0, the next round's first consonant sung that long before the turn, as the preview
+				// does (from inside the score, what lies before the start is the syllable before, not the consonant).
+				if (cycle && ctx->cycleEndMusic > ctx->cycleStartMusic && q < ctx->cycleEndMusic)
+				{
+					const double toTurn = map->secondsAt (ctx->cycleEndMusic) - now;
+					if (toTurn < VoiceTailS)
+					{
+						target = 0.f;
+						if (ctx->cycleStartMusic <= 1e-6)
+						{
+							preTarget = agreed;
+							preAt = map->secondsAt (ctx->cycleStartMusic) - toTurn;
+						}
+					}
+				}
+				float* l = data.outputs[0].channelBuffers32[0];
+				float* r = data.outputs[0].channelBuffers32[1];
+				playClip (*c, now, sampleRate, l, r, data.numSamples, voiceGain, target, step);
+				if (preTarget > 0.f || voicePreGain > 0.f)
+					playClip (*c, preAt, sampleRate, l, r, data.numSamples, voicePreGain, preTarget, step);
 				data.outputs[0].silenceFlags = 0;
 			}
 	return kResultOk;

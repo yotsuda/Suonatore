@@ -15,6 +15,10 @@
 
 namespace suonatore {
 
+/** How much earlier a looped round of the voice ends, faded, and how long before the turn the next round's first consonant is
+ *  sung (a loop from the score's 0): the next consonant's room, as the preview's VOICE_TAIL_S. */
+constexpr double VoiceTailS = 0.12;
+
 struct Clip
 {
 	std::string file;
