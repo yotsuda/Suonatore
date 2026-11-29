@@ -129,6 +129,7 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string): s
         ...rows,
         '',
         `3. The tempo map: **File > Import > MIDI File…**, paste the file's path below into the dialog (it is on the clipboard), and let Cubase import its tempo track (it carries the score's tempos, meters and section markers; the import makes no notes).`,
+        '   Once, before the first import: **Edit > Preferences > MIDI > Import and Export**, under the MIDI file import options, turn **Ignore Tempo Track Events** off (編集 > 設定… > MIDI > 読み込みと書き出し、MIDI ファイルの読み込みオプションの「テンポトラックのイベントを無視」を外す) — with it on, a MIDI file imported into a project brings no tempo. And let the tempo follow the tempo track, not a fixed tempo (the transport\'s tempo mode).',
         '',
         `   \`${tempoFile}\``,
         '',
@@ -148,6 +149,8 @@ export function cubaseTempoGuide(title: string, tempoFile: string): string {
         '**File > Import > MIDI File…**, paste the file\'s path below into the dialog (it is on the clipboard), and let Cubase import its tempo track (it replaces the tempo track; the import makes no notes).',
         '',
         `\`${tempoFile}\``,
+        '',
+        'If the tempo does not change after the import: **Edit > Preferences > MIDI > Import and Export** — turn **Ignore Tempo Track Events** off (編集 > 設定… > MIDI > 読み込みと書き出し、「テンポトラックのイベントを無視」を外す), and let the tempo follow the tempo track, not a fixed tempo.',
         '',
         'The tracks stay as they are: they already play the score.',
     ].join('\n');

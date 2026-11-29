@@ -62,6 +62,8 @@ describe('the DAWs (one button for them all)', () => {
         // A part is found by its name exactly (the hub compares it as it is): the steps say so.
         assert.match(md, /capitals and small letters differ \(`Melody` is not `melody`\)/);
         assert.match(md, /`C:\\x\\book\.tempo\.mid`/);
+        // The preference that drops an imported file's tempo (the owner found it, Cubase LE 16 in Japanese).
+        assert.match(md, /Ignore Tempo Track Events\*\* off \(編集 > 設定… > MIDI > 読み込みと書き出し/);
     });
 
     it('asks only for the tempo map again when the score\'s tracks already play in Cubase', async () => {
