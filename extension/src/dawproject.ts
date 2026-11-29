@@ -73,12 +73,22 @@ const num = (n: number) => String(Math.round(n * 1e6) / 1e6);
 
 export interface DawProjectTrack { name: string; muted: boolean; state: string }
 
-/** The tracks: each part, a sung part's voice after it (its instrument muted, as the preview has it). */
+/** The tracks: each part, a sung part's voice after it (its instrument muted, as the preview has it). The plugin's state
+ *  names no part: the track's name is its part, as the plugin reads it from the DAW — a part written in the state wins
+ *  over the name, and the tracks named melody2 and bass played each other's part (owner's report 2026-11-29, Cubase Pro:
+ *  the presets numbered by place, the parts' order changed by the score, imported again). Renamed, a track plays the
+ *  part of its new name. */
 export function dawProjectTracks(lys: string, score: string | null, song: LinkSong): DawProjectTrack[] {
     return song.Parts.flatMap(p => [
-        { name: p.Name, muted: p.Muted || p.Sung, state: stateJson(lys, score, p.Name) },
-        ...(p.Sung ? [{ name: p.Name + VOICE_SUFFIX, muted: p.Muted, state: stateJson(lys, score, p.Name + VOICE_SUFFIX) }] : []),
+        { name: p.Name, muted: p.Muted || p.Sung, state: stateJson(lys, score, '') },
+        ...(p.Sung ? [{ name: p.Name + VOICE_SUFFIX, muted: p.Muted, state: stateJson(lys, score, '') }] : []),
     ]);
+}
+
+/** A preset's file name of its own: the place and the track's name (a file kept from an earlier import is never taken
+ *  for another track's). */
+export function presetName(i: number, name: string): string {
+    return `plugins/suonatore-${i + 1}-${name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'track'}.vstpreset`;
 }
 
 /** The score's second at a quarter, by its tempo map (each tempo held to the next). */
@@ -99,7 +109,7 @@ export function dawProject(lys: string, score: string | null, song: LinkSong, ti
     const tempoId = next(), meterId = next();
     const first = song.Tempo[0]?.Bpm ?? 120, meter = song.Meters[0] ?? { Num: 4, Den: 4 };
     const master = next();
-    const parts = tracks.map((t, i) => ({ ...t, track: next(), channel: next(), plugin: next(), preset: `plugins/suonatore-${i + 1}.vstpreset` }));
+    const parts = tracks.map((t, i) => ({ ...t, track: next(), channel: next(), plugin: next(), preset: presetName(i, t.name) }));
     const xml = [
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
         '<Project version="1.0">',

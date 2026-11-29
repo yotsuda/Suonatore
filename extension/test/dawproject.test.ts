@@ -32,7 +32,7 @@ describe('the score as a DAWproject (Cubase Pro and Artist)', () => {
     });
 
     it('holds the project, its metadata, and a preset per track', () => {
-        assert.deepEqual([...files.keys()], ['metadata.xml', 'project.xml', 'plugins/suonatore-1.vstpreset', 'plugins/suonatore-2.vstpreset', 'plugins/suonatore-3.vstpreset', 'plugins/suonatore-4.vstpreset']);
+        assert.deepEqual([...files.keys()], ['metadata.xml', 'project.xml', 'plugins/suonatore-1-melody.vstpreset', 'plugins/suonatore-2-melody_voice.vstpreset', 'plugins/suonatore-3-bass.vstpreset', 'plugins/suonatore-4-extra.vstpreset']);
         assert.match(files.get('metadata.xml')!.toString('utf8'), /<Title>book<\/Title>/);
     });
 
@@ -40,7 +40,7 @@ describe('the score as a DAWproject (Cubase Pro and Artist)', () => {
         const tracks = [...xml.matchAll(/<Track contentType="notes" loaded="true" id="(id\d+)" name="([^"]+)">[\s\S]*?<Mute value="(true|false)"/g)].map(m => [m[2], m[3]]);
         assert.deepEqual(tracks, [['melody', 'true'], ['melody (voice)', 'false'], ['bass', 'false'], ['extra', 'true']]);
         assert.equal((xml.match(new RegExp(`<Vst3Plugin deviceID="${SUONATORE_CLASS_ID}" deviceName="Suonatore"[^>]*deviceRole="instrument"`, 'g')) ?? []).length, 4);
-        assert.match(xml, /<State path="plugins\/suonatore-2\.vstpreset"\/>/);
+        assert.match(xml, /<State path="plugins\/suonatore-2-melody_voice\.vstpreset"\/>/);
     });
 
     it('carries the tempo map, the meters and the markers, in seconds (Cubase reads a tempo point\'s time as seconds)', () => {
@@ -52,8 +52,9 @@ describe('the score as a DAWproject (Cubase Pro and Artist)', () => {
         assert.match(xml, /<Markers timeUnit="seconds"[\s\S]*<Marker time="8.727273" name="B &amp; C"\/>/);
     });
 
-    it('tells each track its part through a VST3 preset: Suonatore\'s state, as the plugin reads it', () => {
-        const p = files.get('plugins/suonatore-2.vstpreset')!;
+    it('gives each track Suonatore\'s state through a VST3 preset, naming no part: the track\'s name is its part', () => {
+        // (owner's report 2026-11-29: a part in the state wins over the track's name, and melody2 and bass played each other's)
+        const p = files.get('plugins/suonatore-2-melody_voice.vstpreset')!;
         assert.equal(p.toString('ascii', 0, 4), 'VST3');
         assert.equal(p.readInt32LE(4), 1);
         assert.equal(p.toString('ascii', 8, 40), SUONATORE_CLASS_ID);
@@ -62,7 +63,7 @@ describe('the score as a DAWproject (Cubase Pro and Artist)', () => {
         assert.equal(p.readInt32LE(list + 4), 1);
         assert.equal(p.toString('ascii', list + 8, list + 12), 'Comp');
         const at = Number(p.readBigInt64LE(list + 12)), size = Number(p.readBigInt64LE(list + 20));
-        assert.deepEqual(JSON.parse(p.toString('utf8', at, at + size)), { suonatore: 1, path: 'C:\\songs\\book.lys', score: '', part: 'melody (voice)', snapshot: null });
+        assert.deepEqual(JSON.parse(p.toString('utf8', at, at + size)), { suonatore: 1, path: 'C:\\songs\\book.lys', score: '', part: '', snapshot: null });
         assert.equal(vstPreset(SUONATORE_CLASS_ID, Buffer.from('{}')).length, 48 + 2 + 28);
     });
 });
