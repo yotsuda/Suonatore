@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw, reaperPlayScript, reaperStopScript } from '../src/daws.ts';
+import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw, reaperLoopScript, reaperPlayScript, reaperStopScript } from '../src/daws.ts';
 
 describe('the DAWs (one button for them all)', () => {
     const env = { ProgramFiles: 'C:\\Program Files' };
@@ -123,6 +123,12 @@ describe('the DAWs (one button for them all)', () => {
         const once = reaperPlayScript(8, 16, false);
         assert.match(once, /reaper\.GetSetRepeat\(0\)/);
         assert.match(once, /local stopAt = reaper\.TimeMap2_QNToTime\(0, 16\)[\s\S]*if reaper\.GetExtState\("Suonatore", "play"\) ~= id then return end[\s\S]*if pos >= stopAt - 0\.02 and pos < stopAt \+ 0\.5 then reaper\.OnStopButton\(\) return end[\s\S]*reaper\.defer\(watch\)\n$/);
+        // The loop button turned while it plays: no seek, no play — the repeat off and a watcher, or the loop on.
+        const off = reaperLoopScript(8, 16, false);
+        assert.doesNotMatch(off, /SetEditCurPos|OnPlayButton/);
+        assert.match(off, /reaper\.SetExtState\("Suonatore", "play", id, false\)[\s\S]*reaper\.GetSetRepeat\(0\)[\s\S]*local stopAt = reaper\.TimeMap2_QNToTime\(0, 16\)/);
+        assert.match(reaperLoopScript(8, 16, true), /reaper\.GetSet_LoopTimeRange\(true, true, at, reaper\.TimeMap2_QNToTime\(0, 16\), false\)\nreaper\.GetSetRepeat\(1\)\n\n?$/);
+        assert.match(reaperLoopScript(8, null, false), /reaper\.GetSetRepeat\(0\)\n$/);
         assert.match(reaperStopScript(), /^-- Suonatore[^\n]*\nreaper\.SetExtState\("Suonatore", "play", tostring\(reaper\.time_precise\(\)\), false\)\nreaper\.OnStopButton\(\)\n$/);
     });
 });

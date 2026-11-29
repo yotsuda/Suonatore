@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AutoTempo } from './autoTempo.ts';
-import { DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
+import { DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
@@ -25,7 +25,7 @@ interface LilySharpLink {
     /** The sound font the preview plays: the plugins play the parts through it (a Lily# before it has none). */
     soundFont?(): string | undefined;
     /** The preview's Play plays the DAW (owner's request 2026-11-29): a player set for a .lys while a DAW plays it. */
-    setDawPlayer?(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; stop(): void } | undefined): void;
+    setDawPlayer?(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; stop(): void } | undefined): void;
     /** The stems (Lily# docs/stems-api-design.md): the voices as audio for the voices' tracks. */
     renderStems?(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
     onDidChangeStems?: vscode.Event<vscode.Uri>;
@@ -159,6 +159,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             api.setDawPlayer(p.uri, {
                 name: 'REAPER',
                 play: (q, to, repeat) => { void runInReaper(p.program, storage, 'play.lua', reaperPlayScript(q, to ?? null, repeat === true)).then(f => log(`REAPER: play from q ${q}${to ? (repeat ? `, round to ${to}` : `, stopped at ${to}`) : ''} (${f})`), e => log(`REAPER: could not play — ${e}`)); },
+                loop: (q, to, repeat) => { void runInReaper(p.program, storage, 'loop.lua', reaperLoopScript(q, to, repeat)).then(() => log(`REAPER: ${to ? (repeat ? `round to ${to}` : `stopped at ${to}`) : 'on to the end'}`), e => log(`REAPER: could not set the loop — ${e}`)); },
                 stop: () => { void runInReaper(p.program, storage, 'stop.lua', reaperStopScript()).then(undefined, e => log(`REAPER: could not stop — ${e}`)); },
             });
         }
