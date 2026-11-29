@@ -267,7 +267,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             const t = (session?.hub.tracks() ?? []).find(x => pathKey(x.track.path) === key && x.plugin && dawOfHost(x.plugin.host)?.daw === REAPER);
             return t ? (found.find(f => f.daw === REAPER)?.program ?? t.plugin!.host.program) : undefined;
         },
-        playing: key => (session?.hub.tracks() ?? []).some(x => pathKey(x.track.path) === key && x.transport?.playing),
+        // (a track's "playing" heard more than 1.5 s ago is stale: a track the DAW mutes stops being processed and
+        // tells no stop — owner's report 2026-11-29: the second tempo change waited for ever on the muted melody)
+        playing: key => (session?.hub.tracks() ?? []).some(x => pathKey(x.track.path) === key && x.transport?.playing && Date.now() - (x.transportAt ?? 0) < 1500),
         write: async (key, song, program) => {
             const lys = paths.get(key) ?? key;
             const title = path.basename(lys, path.extname(lys));

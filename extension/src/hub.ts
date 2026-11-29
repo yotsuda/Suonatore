@@ -29,6 +29,8 @@ interface Peer {
     lastStatus?: string;
     lastAudio?: string;
     transport?: Transport;
+    /** When the transport was last told (ms): a track the DAW stops processing (muted) tells no stop. */
+    transportAt?: number;
 }
 
 /** The same file whatever the spelling: separators, and on Windows and macOS the case. */
@@ -87,8 +89,8 @@ export class Hub {
         if (peer.track) { this.onTracksChanged(); }
     }
 
-    tracks(): { track: Track; plugin?: Plugin; status?: string; transport?: Transport }[] {
-        return [...this.peers].filter(p => p.track).map(p => ({ track: p.track!, plugin: p.plugin, status: p.lastStatus, transport: p.transport }));
+    tracks(): { track: Track; plugin?: Plugin; status?: string; transport?: Transport; transportAt?: number }[] {
+        return [...this.peers].filter(p => p.track).map(p => ({ track: p.track!, plugin: p.plugin, status: p.lastStatus, transport: p.transport, transportAt: p.transportAt }));
     }
 
     async receive(conn: Connection, message: Message): Promise<void> {
@@ -98,7 +100,7 @@ export class Hub {
         if (!peer.track) { return this.refuse(peer, `the first message must be a hello, not ${message.type}`); }
         if (message.type === 'transport') {
             const t = transportOf(message);
-            if (t) { peer.transport = t; this.onTransport(peer.track, t); }
+            if (t) { peer.transport = t; peer.transportAt = Date.now(); this.onTransport(peer.track, t); }
             return;
         }
         this.log(`a message of an unknown type: ${message.type}`);

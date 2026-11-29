@@ -152,6 +152,8 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         await hub.receive(c, { type: 'transport', playing: 'yes', q: 5 });
         assert.deepEqual(heard, [4.5]);
         assert.equal(hub.tracks()[0].transport?.q, 4.5);
+        // When it was told: a track the DAW stops processing (muted) tells no stop, and its "playing" goes stale.
+        assert.ok(Math.abs(Date.now() - (hub.tracks()[0].transportAt ?? 0)) < 1000);
         hub.detach(c);
         assert.equal(hub.tracks().length, 0);
     });
