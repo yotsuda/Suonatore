@@ -185,7 +185,8 @@ void Plugin::loadFonts ()
 		if (const int jumps = player.jumps.load (std::memory_order_acquire); jumps != jumpsTold)
 		{
 			char line[160];
-			std::snprintf (line, sizeof line, "] a jump from q %.3f to q %.3f (%d in all)", player.jumpFrom.load (), player.jumpTo.load (), jumps);
+			// (and the cycle the DAW said then, if any: whether a cycle turned past its end was told — 2026-11-29)
+			std::snprintf (line, sizeof line, "] a jump from q %.3f to q %.3f (%d in all; the cycle told %.3f to %.3f)", player.jumpFrom.load (), player.jumpTo.load (), jumps, cycleToldStart.load (), cycleToldEnd.load ());
 			writeLog ("[" + (link ? link->partName () : std::string ("?")) + line);
 			jumpsTold = jumps;
 		}
@@ -291,6 +292,8 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 	// A block across the cycle's end: the part after it plays from the cycle's start (cycleSplit).
 	const double qps = bpm / 60.0 / sampleRate;
 	const bool cycle = known && (ctx->state & ProcessContext::kCycleActive) != 0;
+	cycleToldStart.store (cycle ? ctx->cycleStartMusic : -1, std::memory_order_relaxed);
+	cycleToldEnd.store (cycle ? ctx->cycleEndMusic : -1, std::memory_order_relaxed);
 	const int split = cycleSplit (q, qps, data.numSamples, playing && cycle, cycle ? ctx->cycleStartMusic : 0, cycle ? ctx->cycleEndMusic : 0);
 	const Snapshot* playingSnap = slot.load ();
 	player.block (playingSnap, playing, q, qps, split, out);

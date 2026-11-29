@@ -63,6 +63,7 @@ private:
 	// The sound (sound.h): the font wanted, read by a thread of its own, the synth handed to the audio thread.
 	SynthSlot synth;
 	std::atomic<bool> soundOn {true};
+	std::atomic<double> cycleToldStart {-1}, cycleToldEnd {-1};   // the DAW's cycle in the last block (-1: none), for the log
 	bool soundWasOn = true;            // (the audio thread's: the sound turned off lets go of its notes)
 	std::mutex loadLock;
 	std::condition_variable loadWake;

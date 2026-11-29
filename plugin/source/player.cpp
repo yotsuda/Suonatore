@@ -102,8 +102,10 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 		wasPlaying = false;
 		return;
 	}
+	bool jumped = false;
 	if (wasPlaying && std::abs (qStart - lastEnd) > std::max (JumpTolerance, 2 * lastLength))
 	{
+		jumped = true;
 		silence (out, base); // a loop or a seek: what sounded belongs to another place
 		jumpFrom.store (lastEnd, std::memory_order_relaxed);
 		jumpTo.store (qStart, std::memory_order_relaxed);
@@ -129,7 +131,12 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 	}
 	if (snap)
 	{
-		auto it = std::lower_bound (snap->notes.begin (), snap->notes.end (), qStart, [] (const Note& n, double q) { return n.q < q; });
+		// After a jump, the notes begun up to a block before the place too, at the block's start: a DAW that turns its
+		// cycle past the end (Cubase, its cycle's range not told, or told late — owner's report 2026-11-29: the cycle
+		// 8 to 16 turned from 16.027 to 8.027) starts the next block past the cycle's start, and the notes on it went
+		// unplayed. A seek's place gains at most a note begun a few ms before it.
+		const double from = jumped ? qStart - qps * samples : qStart;
+		auto it = std::lower_bound (snap->notes.begin (), snap->notes.end (), from, [] (const Note& n, double q) { return n.q < q; });
 		for (; it != snap->notes.end () && it->q < qEnd; ++it)
 		{
 			const int at = offsetOf (it->q);

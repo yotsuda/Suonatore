@@ -226,6 +226,27 @@ static void testPlayer ()
 		CHECK (cp.jumps.load () == 1);
 	}
 
+	// …and with the cycle's range not told, the jump past the start still plays the note on it, at the block's start
+	// (owner's report 2026-11-29: the cycle 8 to 16 turned from 16.027 to 8.027, melody2's first note unplayed).
+	{
+		const Snapshot c = part ("[[8,1,62,90,2],[15,1,64,90,2]]");
+		Player jp;
+		run (jp, &c, true, 16.0 - 0.2 + 0.027, qps, block);   // (ends at 16.027)
+		auto turned = run (jp, &c, true, 8.027, qps, block);
+		bool on = false;
+		for (auto& e : turned)
+			if (e.kind == MidiOut::Kind::On && e.key == 62)
+				on = e.offset == 0;
+		CHECK (on && jp.jumps.load () == 1);
+		// Played on without a jump: no note before the block's start is played again.
+		auto next = run (jp, &c, true, 8.227, qps, block);
+		bool again = false;
+		for (auto& e : next)
+			if (e.kind == MidiOut::Kind::On && e.key == 62)
+				again = true;
+		CHECK (!again);
+	}
+
 	// No snapshot yet: nothing, and nothing breaks.
 	Player p7;
 	CHECK (run (p7, nullptr, true, 0, qps, block).empty ());
