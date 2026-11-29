@@ -96,9 +96,15 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 		wasPlaying = false;
 		return;
 	}
-	if (wasPlaying && std::abs (qStart - lastEnd) > JumpTolerance)
+	if (wasPlaying && std::abs (qStart - lastEnd) > std::max (JumpTolerance, 2 * lastLength))
+	{
 		silence (out); // a loop or a seek: what sounded belongs to another place
+		jumpFrom.store (lastEnd, std::memory_order_relaxed);
+		jumpTo.store (qStart, std::memory_order_relaxed);
+		jumps.fetch_add (1, std::memory_order_release);
+	}
 	const double qEnd = qStart + qps * samples;
+	lastLength = qEnd - qStart;
 	auto offsetOf = [&] (double q) {
 		return std::clamp (static_cast<int> (std::floor ((q - qStart) / qps)), 0, samples - 1);
 	};

@@ -85,8 +85,14 @@ public:
 	void silence (std::vector<MidiOut>& out, int offset = 0);
 	size_t sounding () const { return count; }
 
-	/** A place further than this from where the last block ended is a jump (a loop, a seek). */
+	/** A place further than this from where the last block ended is a jump (a loop, a seek) — or than twice
+	 *  the last block's length: a tempo change inside a block puts the next one off the end foreseen by the
+	 *  old tempo (162 to 80 bpm: by half the block), and a DAW computing ahead hands big blocks (owner's report
+	 *  2026-11-29: the first notes after a tempo change were cut, taken for a jump). */
 	static constexpr double JumpTolerance = 0.02;
+	/** How many jumps were taken, and the last one's places (read by another thread, for the log). */
+	std::atomic<int> jumps {0};
+	std::atomic<double> jumpFrom {0}, jumpTo {0};
 
 private:
 	struct Sounding
@@ -99,6 +105,7 @@ private:
 	std::array<bool, 16> pedalDown {};
 	bool wasPlaying = false;
 	double lastEnd = 0;
+	double lastLength = 0; // the last block's length, in quarters
 
 	void emit (std::vector<MidiOut>& out, MidiOut e) const
 	{

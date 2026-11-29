@@ -185,6 +185,23 @@ static void testPlayer ()
 	for (auto& e : seq) { on += e.kind == MidiOut::Kind::On; of += e.kind == MidiOut::Kind::Off; }
 	CHECK (on == 2 && of == 2);
 
+	// A tempo change inside a block (162 to 80 bpm at q 16): the next block starts short of the end the old tempo
+	// foresaw — not a jump: the note just begun at 16 sounds on. A seek is still one.
+	{
+		Snapshot b = part ("[[16,2,53,90,0,0]]");
+		Player tp;
+		const double fast = 162.0 / 60.0 / 48000.0, slow = 80.0 / 60.0 / 48000.0;
+		const int big = 8192;                                     // a big block, as a DAW computing ahead gives
+		const double q0 = 16 - fast * big / 2;                    // the change halfway through it
+		auto first = run (tp, &b, true, q0, fast, big);
+		CHECK (first.size () == 1 && first[0].kind == MidiOut::Kind::On);
+		const double next = 16 + slow * big / 2;                  // where the DAW really is after it
+		auto second = run (tp, &b, true, next, slow, big);
+		CHECK (second.empty () && tp.sounding () == 1 && tp.jumps.load () == 0);
+		auto seek = run (tp, &b, true, 4, slow, big);
+		CHECK (!seek.empty () && seek[0].kind == MidiOut::Kind::Off && tp.jumps.load () == 1);
+	}
+
 	// No snapshot yet: nothing, and nothing breaks.
 	Player p7;
 	CHECK (run (p7, nullptr, true, 0, qps, block).empty ());

@@ -174,11 +174,23 @@ void Plugin::wantFont (const std::string& path)
 void Plugin::loadFonts ()
 {
 	std::unique_lock<std::mutex> lock (loadLock);
+	int jumpsTold = 0;
 	for (;;)
 	{
-		loadWake.wait (lock, [this] { return loaderStop || fontWanted != fontLoaded || clipWanted != clipLoaded; });
+		const bool woken = loadWake.wait_for (lock, std::chrono::seconds (2),
+		                                      [this] { return loaderStop || fontWanted != fontLoaded || clipWanted != clipLoaded; });
 		if (loaderStop)
 			return;
+		// The jumps the player took (a loop, a seek — or a mistake): in the log, every two seconds at most.
+		if (const int jumps = player.jumps.load (std::memory_order_acquire); jumps != jumpsTold)
+		{
+			char line[160];
+			std::snprintf (line, sizeof line, "] a jump from q %.3f to q %.3f (%d in all)", player.jumpFrom.load (), player.jumpTo.load (), jumps);
+			writeLog ("[" + (link ? link->partName () : std::string ("?")) + line);
+			jumpsTold = jumps;
+		}
+		if (!woken)
+			continue;
 		if (clipWanted != clipLoaded)
 		{
 			// A voice: its WAV, read here (a few MB), then handed to the audio thread.
