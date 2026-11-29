@@ -24,14 +24,30 @@
   "contributes": {
     "commands": [
       {
-        "command": "suonatore.setUpReaper",
-        "title": "Suonatore: Set Up REAPER for This Score"
+        "command": "suonatore.setUpDaw",
+        "title": "Suonatore: Set Up the DAW for This Score",
+        "icon": "$(plug)"
       },
       {
         "command": "suonatore.showTracks",
         "title": "Suonatore: Show the DAW's Tracks"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "suonatore.setUpDaw",
+          "when": "editorLangId == lilysharp && suonatore.dawFound",
+          "group": "navigation@90"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "suonatore.setUpDaw",
+          "when": "suonatore.dawFound"
+        }
+      ]
+    },
     "configuration": [
       {
         "title": "Suonatore",

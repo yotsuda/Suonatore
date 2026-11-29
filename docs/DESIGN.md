@@ -41,7 +41,7 @@ TCP の上に、**4 バイトの長さ（リトルエンディアンの符号な
 
 | type | 中身 | いつ |
 |---|---|---|
-| `hello` | `protocol`（1）・`token`・`plugin`: `{ name, version }`・`track`: `{ path, score, part }`（`score` は null＝最初の score） | つないだら最初に 1 回。トラックの割り当てを変えたら、もう一度送ってよい |
+| `hello` | `protocol`（1）・`token`・`plugin`: `{ name, version, host: { name, program } }`（`host` は入っている DAW: DAW の名乗る名前と、そのプログラムの場所。無ければ空。拡張はこれで DAW があると知る）・`track`: `{ path, score, part }`（`score` は null＝最初の score） | つないだら最初に 1 回。トラックの割り当てを変えたら、もう一度送ってよい |
 | `transport` | `playing`（bool）・`q`（四分音符の位置）・`bpm`・`num`・`den`（DAW の拍子） | 再生中、毎秒 30 回まで。止まったら 1 回 |
 
 ### 2.4 拡張 → プラグイン
@@ -139,6 +139,17 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   もう一度でトラックは 3 のまま地図が戻り知らせも消える＝7/7）・`sessions/p1426/suonatore-follow`（CDP でプレビューを読む: REAPER が
   6 秒鳴らす間 0.45→11.75 拍を追い、9 つの音符を順に光らせ、止めると離した）。
 - 網 22（拡張）。
+
+### 3.4.1 DAW のボタンは 1 つ（オーナーの決定 2026-11-29）
+
+- REAPER を使う Lily# の利用者は少ない＝**DAW が入っているときだけ**ボタンを出す。DAW ごとにボタンを出さない（REAPER と Cubase の
+  ボタンを並べない）。ボタンは .lys のエディタの右上に 1 つ（コマンド `suonatore.setUpDaw`「Set Up the DAW for This Score」・
+  コンテキストキー `suonatore.dawFound`）。DAW が 1 つならそれを、複数ならその場で選ぶ（前回のものが先頭）。テンポの警告を押しても同じ。
+- DAW は `src/daws.ts` の `DAWS` に 1 つずつ: `find`（設定 `suonatore.<id>.program`、無ければ DAW 自身が入る場所）・`setUp`・
+  `recognizes`（プラグインの hello の `host` がその DAW か）。Cubase は 1 つ足すだけでボタンもコマンドも増えない。
+- **入っているかを見るとき**（ファイルが数個あるかだけ＝DAW は起動しない）: Suonatore の起動時・DAW の設定が変わったとき・VS Code の窓が
+  前に戻ったとき（VS Code を開いたまま DAW を入れた）・プラグインの hello（入っている DAW の名前とプログラムの場所。決まった場所の外に
+  入れた DAW も、ここで知って覚える＝`globalState` の `dawPrograms`）。最後の 2 つはオーナーが提案を採った。
 
 ### 3.5 パッケージとこの PC への配置（2026-11-29）
 

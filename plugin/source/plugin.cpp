@@ -9,6 +9,13 @@
 #include <string>
 
 #include "pluginterfaces/base/ibstream.h"
+#include "pluginterfaces/vst/ivsthostapplication.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 #include "pluginterfaces/base/ustring.h"
 #include "pluginterfaces/vst/ivstevents.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
@@ -59,6 +66,23 @@ std::string utf8 (const TChar* s)
 	return out;
 }
 
+/** The program the plugin runs in (the DAW's), in UTF-8; empty where it cannot be told. */
+std::string hostProgram ()
+{
+#ifdef _WIN32
+	wchar_t buf[32768];
+	const DWORD n = GetModuleFileNameW (nullptr, buf, static_cast<DWORD> (std::size (buf)));
+	if (n == 0 || n >= std::size (buf))
+		return {};
+	const int size = WideCharToMultiByte (CP_UTF8, 0, buf, static_cast<int> (n), nullptr, 0, nullptr, nullptr);
+	std::string out (static_cast<size_t> (size), '\0');
+	WideCharToMultiByte (CP_UTF8, 0, buf, static_cast<int> (n), out.data (), size, nullptr, nullptr);
+	return out;
+#else
+	return {};
+#endif
+}
+
 } // namespace
 
 Plugin::Plugin ()
@@ -79,6 +103,15 @@ tresult PLUGIN_API Plugin::initialize (FUnknown* context)
 	addEventInput (STR16 ("MIDI In"), 16);
 	addEventOutput (STR16 ("The part"), 16);
 	link = std::make_unique<Link> (slot, writeLog);
+	// The DAW: its name, as it gives it, and its program — the plugin runs inside it.
+	std::string hostName;
+	if (FUnknownPtr<IHostApplication> host {context})
+	{
+		String128 name = {};
+		if (host->getName (name) == kResultOk)
+			hostName = utf8 (name);
+	}
+	link->setHost (hostName, hostProgram ());
 	return kResultOk;
 }
 

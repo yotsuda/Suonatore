@@ -15,12 +15,14 @@ export interface Connection {
 }
 
 export interface Track { path: string; score: string | null; part: string }
+/** The plugin as it says hello: its name and version, and the DAW it is in (its name and program). */
+export interface Plugin { name: string; version: string; host: { name: string; program: string } }
 export interface Transport { playing: boolean; q: number; bpm: number; num: number; den: number }
 
 interface Peer {
     conn: Connection;
     track?: Track;
-    plugin?: { name: string; version: string };
+    plugin?: Plugin;
     version: number;
     lastPart?: string;
     lastTempo?: string;
@@ -44,6 +46,8 @@ export class Hub {
     /** Told when the tracks or what they play change (the status bar); and a transport (L3: the score follows). */
     onTracksChanged: () => void = () => { };
     onTransport: (track: Track, t: Transport) => void = () => { };
+    /** A plugin said hello (the DAW it is in: VS Code then knows that DAW is installed). */
+    onHello: (plugin: Plugin) => void = () => { };
 
     private readonly songs: SongSource;
     private readonly token: string;
@@ -69,7 +73,7 @@ export class Hub {
         if (peer.track) { this.onTracksChanged(); }
     }
 
-    tracks(): { track: Track; plugin?: { name: string; version: string }; status?: string; transport?: Transport }[] {
+    tracks(): { track: Track; plugin?: Plugin; status?: string; transport?: Transport }[] {
         return [...this.peers].filter(p => p.track).map(p => ({ track: p.track!, plugin: p.plugin, status: p.lastStatus, transport: p.transport }));
     }
 
@@ -100,10 +104,11 @@ export class Hub {
         if (!t || typeof t.path !== 'string' || !t.path || typeof t.part !== 'string' || !t.part || (t.score != null && typeof t.score !== 'string')) {
             return this.refuse(peer, 'a hello without its track: { path, score, part }');
         }
-        const p = m.plugin as { name?: unknown; version?: unknown } | undefined;
+        const p = m.plugin as { name?: unknown; version?: unknown; host?: { name?: unknown; program?: unknown } } | undefined;
         const first = !peer.track;
         peer.track = { path: t.path, score: t.score ?? null, part: t.part };
-        peer.plugin = { name: String(p?.name ?? ''), version: String(p?.version ?? '') };
+        peer.plugin = { name: String(p?.name ?? ''), version: String(p?.version ?? ''), host: { name: String(p?.host?.name ?? ''), program: String(p?.host?.program ?? '') } };
+        this.onHello(peer.plugin);
         // A new track: what it was told of the old one says nothing.
         peer.lastPart = peer.lastTempo = peer.lastStatus = undefined;
         if (first) { peer.conn.send({ type: 'welcome', protocol: PROTOCOL, server: SERVER }); }

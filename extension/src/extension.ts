@@ -1,24 +1,14 @@
 // Suonatore in VS Code: the session the DAW's plugins reach (docs/DESIGN.md §2), with the songs from
 // Lily#'s exports (Lily# docs/daw-link-design.md §4) and the status bar saying how many tracks listen.
 
-import { spawn } from 'node:child_process';
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { DAWS, dawOfHost, findDaws, inOffer, type Daw, type Found } from './daws.ts';
 import { pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
 import { installPlugin } from './plugin.ts';
-import { DEFAULT_INSTRUMENT, reaperSetupScript } from './reaper.ts';
 import { Session } from './server.ts';
 import { tempoDifference } from './tempoCheck.ts';
-
-/** reaper.exe: the setting's, else where REAPER installs itself. */
-function reaperProgram(setting: string): string | undefined {
-    const candidates = setting ? [setting] : process.platform === 'win32'
-        ? [path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'REAPER (x64)', 'reaper.exe'), path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'REAPER', 'reaper.exe')]
-        : process.platform === 'darwin' ? ['/Applications/REAPER.app/Contents/MacOS/REAPER'] : ['/usr/local/bin/reaper', `${process.env.HOME}/opt/REAPER/reaper`];
-    return candidates.find(c => fs.existsSync(c));
-}
 
 interface LilySharpLink {
     linkVersion: number;
@@ -94,7 +84,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // The DAW's tempo against the score's (Lily# docs/daw-link-design.md §7): told once it differs twice
     // in a row, gone when it agrees again.
     const tempoBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 89);
-    tempoBar.command = 'suonatore.setUpReaper';
+    tempoBar.command = 'suonatore.setUpDaw';
     tempoBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
     context.subscriptions.push(tempoBar);
     let lastCheck = 0, differs = 0;
@@ -119,35 +109,68 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         lastTempo = { difference, q: t.q, bpm: t.bpm, playing: t.playing };
         if (difference && differs >= 2) {
             tempoBar.text = '$(warning) DAW tempo';
-            tempoBar.tooltip = `Suonatore: ${difference}. Click to write the score's tempo map into REAPER.`;
+            tempoBar.tooltip = `Suonatore: ${difference}. Click to set the DAW up again with the score's tempo map.`;
             tempoBar.show();
         } else if (!difference && t.playing) {
             tempoBar.hide();
         }
     };
 
-    context.subscriptions.push(vscode.commands.registerCommand('suonatore.setUpReaper', async () => {
+    // The DAWs installed (daws.ts): a few files' existence, no DAW started. One button (the editor's title,
+    // a .lys) for them all, shown only when one is found (the context key suonatore.dawFound). Looked for
+    // when Suonatore starts, when a DAW's setting changes, and when the window comes back to the front (a
+    // DAW installed meanwhile); and a plugin's hello says which DAW it runs in and where — a DAW installed
+    // in a place of its own is remembered from it (owner's decisions 2026-11-29).
+    const setting = (daw: Daw, key: string) => vscode.workspace.getConfiguration(`suonatore.${daw.id}`).get<string>(key) ?? '';
+    let found: Found[] = [];
+    let said = '';
+    const look = () => {
+        found = findDaws(setting, DAWS, undefined, context.globalState.get<Record<string, string>>('dawPrograms') ?? {});
+        void vscode.commands.executeCommand('setContext', 'suonatore.dawFound', found.length > 0);
+        const now = found.length > 0 ? `DAWs found: ${found.map(f => `${f.daw.name} (${f.program})`).join(', ')}` : 'no DAW Suonatore knows is installed';
+        if (now !== said) { log(now); said = now; }
+    };
+    look();
+    context.subscriptions.push(
+        vscode.workspace.onDidChangeConfiguration(e => { if (DAWS.some(d => e.affectsConfiguration(`suonatore.${d.id}`))) { look(); } }),
+        vscode.window.onDidChangeWindowState(s => { if (s.focused) { look(); } }),
+    );
+    session.hub.onHello = plugin => {
+        const from = dawOfHost(plugin.host);
+        if (!from || found.some(f => f.daw === from.daw && f.program === from.program)) { return; }
+        const known = context.globalState.get<Record<string, string>>('dawPrograms') ?? {};
+        if (known[from.daw.id] === from.program) { return; }
+        void context.globalState.update('dawPrograms', { ...known, [from.daw.id]: from.program }).then(look);
+    };
+
+    context.subscriptions.push(vscode.commands.registerCommand('suonatore.setUpDaw', async () => {
         const editor = vscode.window.activeTextEditor;
         const doc = editor?.document.languageId === 'lilysharp' ? editor.document
             : vscode.workspace.textDocuments.find(d => d.languageId === 'lilysharp' && d.uri.scheme === 'file');
         if (!doc || doc.uri.scheme !== 'file') { void vscode.window.showWarningMessage('Suonatore: open a .lys first.'); return; }
-        const song = await api.song(doc.uri);
-        if (song.Error) { void vscode.window.showErrorMessage(`Suonatore: the score has errors — ${song.Error}`); return; }
-        const config = vscode.workspace.getConfiguration('suonatore.reaper');
-        const program = reaperProgram(config.get<string>('program') ?? '');
-        if (!program) {
-            void vscode.window.showErrorMessage('Suonatore: REAPER was not found. Set suonatore.reaper.program to reaper.exe.');
+        if (found.length === 0) { look(); }
+        if (found.length === 0) {
+            void vscode.window.showErrorMessage(`Suonatore: no DAW it knows (${DAWS.map(d => d.name).join(', ')}) was found. If yours is installed elsewhere, set suonatore.<daw>.program.`);
             return;
         }
+        // One DAW: that one. Several: which, the one chosen last first.
+        const last = context.globalState.get<string>('lastDaw');
+        const offer = inOffer(found, last);
+        const chosen = offer.length === 1 ? offer[0] : (await vscode.window.showQuickPick(
+            offer.map(f => ({ label: f.daw.name, description: f.program, f })), { title: 'Suonatore: set up which DAW for this score?' }))?.f;
+        if (!chosen) { return; }
+        await context.globalState.update('lastDaw', chosen.daw.id);
+        const song = await api.song(doc.uri);
+        if (song.Error) { void vscode.window.showErrorMessage(`Suonatore: the score has errors — ${song.Error}`); return; }
         const title = path.basename(doc.uri.fsPath, path.extname(doc.uri.fsPath));
-        const script = reaperSetupScript({ path: doc.uri.fsPath, score: null, song, instrument: config.get<string>('instrument') || DEFAULT_INSTRUMENT, title });
-        const folder = vscode.Uri.joinPath(context.globalStorageUri, 'reaper');
-        await vscode.workspace.fs.createDirectory(folder);
-        const file = path.join(folder.fsPath, 'set-up.lua');
-        await fs.promises.writeFile(file, script, 'utf8');
-        // -nonewinst: into the REAPER already open (its project), else a new one.
-        spawn(program, ['-nonewinst', file], { detached: true, stdio: 'ignore' }).unref();
-        log(`REAPER set-up for ${title}: ${file}`);
+        try {
+            log(await chosen.daw.setUp(chosen.program, {
+                lys: doc.uri.fsPath, score: null, song, title, setting: key => setting(chosen.daw, key), storage: context.globalStorageUri.fsPath,
+            }));
+        } catch (e) {
+            void vscode.window.showErrorMessage(`Suonatore: ${chosen.daw.name} could not be set up — ${e instanceof Error ? e.message : String(e)}`);
+            return;
+        }
         tempoBar.hide();
         differs = 0;
     }));

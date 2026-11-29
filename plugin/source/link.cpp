@@ -169,6 +169,14 @@ TrackRef Link::track () const
 	return stated;
 }
 
+void Link::setHost (const std::string& name, const std::string& program)
+{
+	std::lock_guard<std::mutex> g (lock);
+	hostName = name;
+	hostProgram = program;
+	trackChanged = true; // the hello says it
+}
+
 std::string Link::partName () const
 {
 	std::lock_guard<std::mutex> g (lock);
@@ -264,11 +272,13 @@ void Link::run ()
 	while (!stopping)
 	{
 		TrackRef t;
-		std::string name;
+		std::string name, host, program;
 		{
 			std::lock_guard<std::mutex> g (lock);
 			t = stated;
 			name = trackName;
+			host = hostName;
+			program = hostProgram;
 		}
 		if (t.part.empty ())
 			t.part = name;
@@ -324,6 +334,7 @@ void Link::run ()
 		auto hello = [&] {
 			return send (std::string ("{\"type\":\"hello\",\"protocol\":1,\"token\":") + json::quote (session.token) +
 			             ",\"plugin\":{\"name\":\"Suonatore\",\"version\":" + json::quote (PluginVersion) +
+			             ",\"host\":{\"name\":" + json::quote (host) + ",\"program\":" + json::quote (program) + "}" +
 			             "},\"track\":{\"path\":" + json::quote (t.path) + ",\"score\":" +
 			             (t.score.empty () ? std::string ("null") : json::quote (t.score)) + ",\"part\":" + json::quote (t.part) + "}}");
 		};

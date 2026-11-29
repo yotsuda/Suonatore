@@ -60,6 +60,9 @@ public:
 	/** The track as the state says it; and the DAW's name for the track (the part when the state names none). */
 	void setTrack (const TrackRef& track);
 	void setTrackName (const std::string& name);
+	/** The DAW the plugin is in: its name (as it says) and its program — told in the hello, so that
+	 *  VS Code knows the DAW is installed, wherever (docs/DESIGN.md §2.3). */
+	void setHost (const std::string& name, const std::string& program);
 	TrackRef track () const;
 	/** The part played: the state's, else the DAW's track name. */
 	std::string partName () const;
@@ -82,6 +85,7 @@ private:
 	mutable std::mutex lock;
 	TrackRef stated;
 	std::string trackName;
+	std::string hostName, hostProgram;
 	std::string lastStatus, lastTempo;
 	std::atomic<bool> trackChanged {true};
 	std::atomic<bool> stopping {false};
