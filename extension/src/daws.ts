@@ -23,6 +23,8 @@ export interface SetUpRequest {
     storage: string;
     /** Shows the user what to do by hand (Markdown), where a DAW cannot be set up from outside. */
     guide: (markdown: string) => Promise<void>;
+    /** The tracks of this file whose plugins are connected now (their part names): the tracks are made. */
+    connected: string[];
 }
 
 export interface Daw {
@@ -93,7 +95,10 @@ export const CUBASE: Daw = {
         await fs.promises.mkdir(folder, { recursive: true });
         const file = path.join(folder, `${r.title}.tempo.mid`);
         await fs.promises.writeFile(file, tempoMidi(r.song));
-        await r.guide(cubaseGuide(r.title, r.song, file));
+        // Its tracks already playing (the tempo changed in the score, say): only the tempo map to import again.
+        const tracks = r.song.Parts.flatMap(p => (p.Sung ? [p.Name, p.Name + VOICE_SUFFIX] : [p.Name]));
+        const made = tracks.length > 0 && tracks.filter(t => !r.song.Parts.find(p => p.Name === t)?.Muted).every(t => r.connected.includes(t));
+        await r.guide(made ? cubaseTempoGuide(r.title, file) : cubaseGuide(r.title, r.song, file));
         return `Cubase: the tempo map of ${r.title} is ${file}; the steps are shown`;
     },
     recognizes: host => /^cubase\b/i.test(host.name) || /^cubase/i.test(baseName(host.program)),
@@ -124,6 +129,21 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string): s
         '4. Press play. The preview lights the notes where Cubase is; if the status bar says *DAW tempo*, the tempo track is not the score\'s yet (step 3).',
         '',
         'To play a part through an instrument of your own, turn Suonatore\'s **Sound** off: it then sends the part as MIDI, which Cubase Pro and Artist can route to another instrument track (Cubase LE cannot).',
+    ].join('\n');
+}
+
+/** The tempo map alone, for a Cubase whose tracks are made (the score's tempo or meters changed). */
+export function cubaseTempoGuide(title: string, tempoFile: string): string {
+    return [
+        `# Cubase: the tempo map of ${title}, again`,
+        '',
+        'The score\'s tempo map has changed (its tempos, meters or sections). Cubase cannot be told from outside, so import it again:',
+        '',
+        '**File > Import > MIDI File…**, choose the file below, and let Cubase import its tempo track (it replaces the tempo track; the import makes no notes).',
+        '',
+        `\`${tempoFile}\``,
+        '',
+        'The tracks stay as they are: they already play the score.',
     ].join('\n');
 }
 

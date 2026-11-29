@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { DAWS, dawOfHost, findDaws, inOffer, type Daw, type Found } from './daws.ts';
+import { Leader, TransportLog } from './follow.ts';
 import { pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
 import { installPlugin } from './plugin.ts';
@@ -135,8 +136,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     })));
     // The preview follows the DAW: its place, ten times a second (the preview runs on between); a stop at once.
     let lastFollow = 0;
+    // One track's word for the place (follow.ts): the first to speak leads, per file.
+    const leaders = new Map<string, Leader<object>>();
+    const transportLog = new TransportLog(path.join(path.dirname(path.dirname(session.file)), 'logs', 'transport.log'));
     session.hub.onTransport = (track, t) => {
         const now = Date.now();
+        const key = pathKey(track.path);
+        let leader = leaders.get(key);
+        if (!leader) { leader = new Leader<object>(); leaders.set(key, leader); }
+        const leads = leader.accept(track, now);
+        transportLog.add(now, track.part, t.q, t.bpm, t.playing, leads);
+        if (!leads) { return; }
         if (api.follow && (!t.playing || now - lastFollow >= 100)) {
             lastFollow = now;
             api.follow(vscode.Uri.file(track.path), t.playing ? t : null);
@@ -216,6 +226,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         try {
             log(await chosen.daw.setUp(chosen.program, {
                 lys: doc.uri.fsPath, score: null, song, title, setting: key => setting(chosen.daw, key), storage: context.globalStorageUri.fsPath,
+                connected: (session?.hub.tracks() ?? []).filter(t => pathKey(t.track.path) === pathKey(doc.uri.fsPath)).map(t => t.track.part),
                 guide: async markdown => {
                     const page = await vscode.workspace.openTextDocument({ language: 'markdown', content: markdown });
                     await vscode.commands.executeCommand('markdown.showPreview', page.uri);

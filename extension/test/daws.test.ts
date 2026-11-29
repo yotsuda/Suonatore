@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw } from '../src/daws.ts';
 
@@ -58,6 +60,20 @@ describe('the DAWs (one button for them all)', () => {
         assert.match(md, /\| melody \| yes \(its voice sings it\) \|\n\| melody \(voice\) \| no \|\n\| bass \| no \|\n\| extra \| yes \(the score does not sound it\) \|/);
         assert.match(md, /Project > Add Track > Instrument/);
         assert.match(md, /`C:\\x\\book\.tempo\.mid`/);
+    });
+
+    it('asks only for the tempo map again when the score\'s tracks already play in Cubase', async () => {
+        const part = (Name: string, Muted = false) => ({ Name, Channel: 0, Program: 0, Sung: false, InScore: !Muted, Muted, Notes: [], Pedals: [] });
+        const song = { Parts: [part('melody'), part('bass'), part('extra', true)], Tempo: [{ Q: 0, Bpm: 90 }], Meters: [], Markers: [], End: 4, TempoKey: '', Error: null };
+        const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'suonatore-cubase-'));
+        const shown: string[] = [];
+        const request = (connected: string[]) => ({ lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected });
+        await CUBASE.setUp('Cubase.exe', request(['melody']));
+        await CUBASE.setUp('Cubase.exe', request(['melody', 'bass']));   // (the muted extra need not be made)
+        assert.match(shown[0], /^# Cubase for book/);
+        assert.match(shown[1], /^# Cubase: the tempo map of book, again/);
+        assert.ok(fs.existsSync(path.join(storage, 'cubase', 'book.tempo.mid')));
+        fs.rmSync(storage, { recursive: true, force: true });
     });
 
     it('lists only the installed ones, and offers the one chosen last first', async () => {
