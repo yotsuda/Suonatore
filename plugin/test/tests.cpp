@@ -270,6 +270,17 @@ static void testPlayer ()
 		CHECK (sp.sounding () == 2);
 	}
 
+	// A block of no samples while it plays is no stop: what sounds goes on, and the next block plays on from there.
+	{
+		const Snapshot c = part ("[[0,2,48,90,2]]");
+		Player zp;
+		run (zp, &c, true, 0, qps, block);
+		CHECK (zp.sounding () == 1);
+		CHECK (run (zp, &c, true, 0.2, qps, 0).empty () && zp.sounding () == 1);
+		auto next = run (zp, &c, true, 0.2, qps, block);
+		CHECK (next.empty () && zp.sounding () == 1 && zp.jumps.load () == 0);
+	}
+
 	// No snapshot yet: nothing, and nothing breaks.
 	Player p7;
 	CHECK (run (p7, nullptr, true, 0, qps, block).empty ());

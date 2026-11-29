@@ -354,16 +354,21 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 	soundWasOn = on;
 	const bool out32 = data.numOutputs > 0 && data.outputs[0].numChannels >= 2 && data.symbolicSampleSize == kSample32 && data.outputs[0].channelBuffers32;
 	// The part through the sound font, the events at their samples (it writes the buffer; the voice is added after).
-	if (s && on && out32 && data.numSamples <= maxBlock)
+	// The events always reach the synth, the sound written only where there is a buffer to write: a block with none (no
+	// samples — REAPER hands such blocks as its play starts again) took the notes' ends from the player and gave them to
+	// no one, and the synth held them for ever (owner's report 2026-11-29: Play pressed again and again, the bass held
+	// one strange note).
+	const bool writes = out32 && data.numSamples > 0 && data.numSamples <= maxBlock;
+	if (s && on && (writes || !out.empty ()))
 	{
 		if (const Snapshot* snap = slot.load ())
 			s->program (snap->program);
-		float* left = data.outputs[0].channelBuffers32[0];
-		float* right = data.outputs[0].channelBuffers32[1];
+		float* left = writes ? data.outputs[0].channelBuffers32[0] : nullptr;
+		float* right = writes ? data.outputs[0].channelBuffers32[1] : nullptr;
 		int at = 0;
 		for (auto& e : out)
 		{
-			if (e.offset > at)
+			if (writes && e.offset > at)
 			{
 				s->render (left + at, right + at, e.offset - at);
 				at = e.offset;
@@ -375,9 +380,12 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 			else
 				s->pedal (e.ch, e.vel);
 		}
-		if (at < data.numSamples)
-			s->render (left + at, right + at, data.numSamples - at);
-		data.outputs[0].silenceFlags = 0;
+		if (writes)
+		{
+			if (at < data.numSamples)
+				s->render (left + at, right + at, data.numSamples - at);
+			data.outputs[0].silenceFlags = 0;
+		}
 	}
 	// A voice's track: its WAV where the DAW is — the place in quarters put in the score's seconds. Sung at the
 	// score's tempo, it cannot follow another: while the DAW's tempo is not the score's here, it is silent (faded

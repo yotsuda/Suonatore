@@ -95,6 +95,10 @@ int cycleSplit (double qStart, double qps, int samples, bool cycle, double cycle
 }
 void Player::block (const Snapshot* snap, bool playing, double qStart, double qps, int samples, std::vector<MidiOut>& out, int base)
 {
+	// A block of no samples while it plays is nothing to play, not a stop: what sounds goes on (REAPER hands such
+	// blocks as its play starts again; taken for a stop, every note was cut).
+	if (playing && samples <= 0 && qps > 0)
+		return;
 	if (!playing || samples <= 0 || !(qps > 0))
 	{
 		if (wasPlaying)
