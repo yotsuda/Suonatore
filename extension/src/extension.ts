@@ -188,10 +188,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                         const t = (session?.hub.tracks() ?? []).find(x => pathKey(x.track.path) === key && x.transport)?.transport;
                         if (playing()) {
                             if (t) { pausedAt.set(key, Math.max(0, t.q - (t.lead ?? 0) / 1000 * (t.bpm / 60))); }
+                            log(`Cubase: paused at q ${pausedAt.get(key)?.toFixed(2) ?? '(not known)'}`);
                             midi.send(...press(BRIDGE.stop));
                             return;
                         }
                         const q = pausedAt.get(key);
+                        log(`Cubase: on from the pause, q ${q?.toFixed(2) ?? '(not known: where Cubase is)'}`);
                         if (q === undefined) { midi.send(...press(BRIDGE.play)); return; }
                         void songOf(p.uri).then(song => midi.send(setTime(1, barsBeats(song, q)), ...press(BRIDGE.play)), () => midi.send(...press(BRIDGE.play)));
                     },
