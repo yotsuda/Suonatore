@@ -87,7 +87,13 @@ void Player::silence (std::vector<MidiOut>& out, int offset)
 		}
 }
 
-void Player::block (const Snapshot* snap, bool playing, double qStart, double qps, int samples, std::vector<MidiOut>& out)
+int cycleSplit (double qStart, double qps, int samples, bool cycle, double cycleStart, double cycleEnd)
+{
+	if (!cycle || !(cycleEnd > cycleStart) || !(qps > 0) || samples <= 0 || qStart >= cycleEnd || qStart + qps * samples <= cycleEnd + 1e-9)
+		return samples;
+	return std::clamp (static_cast<int> (std::ceil ((cycleEnd - qStart) / qps - 1e-9)), 1, samples);
+}
+void Player::block (const Snapshot* snap, bool playing, double qStart, double qps, int samples, std::vector<MidiOut>& out, int base)
 {
 	if (!playing || samples <= 0 || !(qps > 0))
 	{
@@ -98,7 +104,7 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 	}
 	if (wasPlaying && std::abs (qStart - lastEnd) > std::max (JumpTolerance, 2 * lastLength))
 	{
-		silence (out); // a loop or a seek: what sounded belongs to another place
+		silence (out, base); // a loop or a seek: what sounded belongs to another place
 		jumpFrom.store (lastEnd, std::memory_order_relaxed);
 		jumpTo.store (qStart, std::memory_order_relaxed);
 		jumps.fetch_add (1, std::memory_order_release);
@@ -106,7 +112,7 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 	const double qEnd = qStart + qps * samples;
 	lastLength = qEnd - qStart;
 	auto offsetOf = [&] (double q) {
-		return std::clamp (static_cast<int> (std::floor ((q - qStart) / qps)), 0, samples - 1);
+		return base + std::clamp (static_cast<int> (std::floor ((q - qStart) / qps)), 0, samples - 1);
 	};
 	const size_t first = out.size ();
 

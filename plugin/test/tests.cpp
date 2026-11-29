@@ -202,6 +202,30 @@ static void testPlayer ()
 		CHECK (!seek.empty () && seek[0].kind == MidiOut::Kind::Off && tp.jumps.load () == 1);
 	}
 
+	// A host block across the cycle's end (Cubase hands it whole): split there, the rest played from the cycle's
+	// start — the note on its first beat sounds (owner's report 2026-11-29: it went unplayed, the next block
+	// starting past the start).
+	{
+		const Snapshot c = part ("[[0,1,60,90,2],[3.5,0.5,64,90,2]]");
+		CHECK (cycleSplit (3.9, qps, block, true, 0, 4) == 2400);
+		CHECK (cycleSplit (3.0, qps, block, true, 0, 4) == block);
+		CHECK (cycleSplit (3.9, qps, block, false, 0, 4) == block);
+		Player cp;
+		run (cp, &c, true, 3.7, qps, block);
+		std::vector<MidiOut> out;
+		out.reserve (Player::MaxOut);
+		cp.block (&c, true, 3.9, qps, 2400, out);
+		cp.block (&c, true, 0, qps, block - 2400, out, 2400);
+		bool on = false;
+		for (auto& e : out)
+			if (e.kind == MidiOut::Kind::On && e.key == 60)
+				on = e.offset == 2400;
+		CHECK (on);
+		CHECK (cp.jumps.load () == 1);
+		run (cp, &c, true, 0.1, qps, block);   // (the host's next block, just past the split part's end)
+		CHECK (cp.jumps.load () == 1);
+	}
+
 	// No snapshot yet: nothing, and nothing breaks.
 	Player p7;
 	CHECK (run (p7, nullptr, true, 0, qps, block).empty ());

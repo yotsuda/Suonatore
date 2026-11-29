@@ -17,6 +17,11 @@
 
 namespace suonatore {
 
+/** Where a host's block crosses its cycle's end, the samples before it — the rest plays from the cycle's start
+ *  (Cubase hands the block across the end whole, and the next one starts past the cycle's start: the notes on
+ *  its first beat went unplayed — owner's report 2026-11-29). `samples` when it does not cross. */
+int cycleSplit (double qStart, double quartersPerSample, int samples, bool cycle, double cycleStart, double cycleEnd);
+
 struct Note
 {
 	double q = 0, len = 0;
@@ -79,8 +84,9 @@ public:
 	static constexpr size_t MaxOut = 1024;
 
 	/** One block: the DAW's place at its start, how far a sample goes (quarters), how many samples. The
-	 *  events land in `out` in order (allocates nothing: `out` has MaxOut room from the start). */
-	void block (const Snapshot* snapshot, bool playing, double qStart, double quartersPerSample, int samples, std::vector<MidiOut>& out);
+	 *  events land in `out` in order (allocates nothing: `out` has MaxOut room from the start). `base`: the
+	 *  host's block split in two at a cycle's end (`cycleSplit`), the sample this part starts at. */
+	void block (const Snapshot* snapshot, bool playing, double qStart, double quartersPerSample, int samples, std::vector<MidiOut>& out, int base = 0);
 	/** Every sounding note off, and the pedals up (stopped, moved, or bypassed). */
 	void silence (std::vector<MidiOut>& out, int offset = 0);
 	size_t sounding () const { return count; }

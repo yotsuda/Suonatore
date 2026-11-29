@@ -286,7 +286,16 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 		link->setTransport (playing, q, bpm, sig ? ctx->timeSigNumerator : 4, sig ? ctx->timeSigDenominator : 4);
 	}
 	out.clear ();
-	player.block (slot.load (), playing, q, bpm / 60.0 / sampleRate, data.numSamples, out);
+	// A block across the cycle's end: the part after it plays from the cycle's start (cycleSplit).
+	const double qps = bpm / 60.0 / sampleRate;
+	const bool cycle = known && (ctx->state & ProcessContext::kCycleActive) != 0;
+	const int split = cycleSplit (q, qps, data.numSamples, playing && cycle, cycle ? ctx->cycleStartMusic : 0, cycle ? ctx->cycleEndMusic : 0);
+	const Snapshot* playingSnap = slot.load ();
+	player.block (playingSnap, playing, q, qps, split, out);
+	if (split < data.numSamples)
+		// (from the cycle's start itself: the less than a sample past it that the split leaves would step over a
+		// note on the start — a note at q is played from a block that starts at or before it)
+		player.block (playingSnap, playing, ctx->cycleStartMusic, qps, data.numSamples - split, out, split);
 	if (IEventList* events = data.outputEvents)
 	{
 		for (auto& e : out)
