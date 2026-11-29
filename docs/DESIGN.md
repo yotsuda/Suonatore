@@ -173,7 +173,9 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   Suonatore の後ろに音源（FX 名が `VSTi:`・`VST3i:` などで始まる）があれば Sound をオフ、無ければオン。
 - メモリ（オーナーの依頼「半分にして」2026-11-29）: TinySoundFont はサンプルを float で持っていた＝16 bit で持つよう直した（読み終えたら
   その場で詰めて半分に縮める・再生で 1/32767 を掛けて戻す。印 `SUONATORE`。サウンドフォントは 16 bit なので音は変わらない）。MuseScore_General で
-  読み終えたあと **490 MB → 247 MB**（テストで測った `PrivateUsage`）。読む最中の一時の最大は 867 MB のまま（圧縮を解く作業の場所・読み終えれば返す）。
+  読み終えたあと **490 MB → 247 MB**（テストで測った `PrivateUsage`）。読む最中の一時の最大も（同日の 2 回目の依頼）: 圧縮を解く処理を最初から 16 bit に（float の写しを作らない）・
+  圧縮の無い .sf2 は読み込んだ 16 bit の場所をそのまま素材に（写さない）・圧縮のデータは解き終えたらすぐ返す。MuseScore_General.sf3 で
+  最大 **867 → 455 MB**（読む時間も 6.9 → 3.9 秒）。Timbres of Heaven（.sf2、419 MB）で読み終えたあと 422 MB・最大 425 MB（ファイルの大きさ＝これ以上は減らない）・0.25 秒。
 - 確かめ: `suonatore-tests`（フルートの A4 が 440 Hz・打楽器が鳴る・DLS と無いファイルは理由つきで断る）・REAPER（Lily# の Lab
   `sessions/p1426/suonatore-sound`: 準備で Suonatore だけのトラック・Sound オン・読み終えて書き出した旋律の高さが Lily# の音のとおり 72…84）。
 

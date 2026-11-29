@@ -865,9 +865,10 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 }
 
 #ifdef STB_VORBIS_INCLUDE_STB_VORBIS_H
-static int tsf_decode_ogg(const tsf_u8 *pSmpl, const tsf_u8 *pSmplEnd, float** pRes, tsf_u32* pResNum, tsf_u32* pResMax, tsf_u32 resInitial)
+// SUONATORE: decoded straight to 16-bit (never a float copy of the whole font: half the memory while it loads).
+static int tsf_decode_ogg(const tsf_u8 *pSmpl, const tsf_u8 *pSmplEnd, short** pRes, tsf_u32* pResNum, tsf_u32* pResMax, tsf_u32 resInitial)
 {
-	float *res = *pRes, *oldres; tsf_u32 resNum = *pResNum; tsf_u32 resMax = *pResMax; stb_vorbis *v;
+	short *res = *pRes, *oldres; tsf_u32 resNum = *pResNum; tsf_u32 resMax = *pResMax; stb_vorbis *v;
 
 	// Use whatever stb_vorbis API that is available (either pull or push)
 	#if !defined(STB_VORBIS_NO_PULLDATA_API) && !defined(STB_VORBIS_NO_FROMMEMORY)
@@ -897,22 +898,35 @@ static int tsf_decode_ogg(const tsf_u8 *pSmpl, const tsf_u8 *pSmplEnd, float** p
 		{
 			do { resMax += (resMax ? (resMax < 1048576 ? resMax : 1048576) : resInitial); } while (resNum > resMax);
 			oldres = res;
-			res = (float*)TSF_REALLOC(res, resMax * sizeof(float));
+			res = (short*)TSF_REALLOC(res, resMax * sizeof(short));
 			if (!res) { TSF_FREE(oldres); stb_vorbis_close(v); return 0; }
 		}
-		TSF_MEMCPY(res + resNum - n_samples, outputs[0], n_samples * sizeof(float));
+		{
+			short* out = res + resNum - n_samples; const float* in = outputs[0]; int k;
+			for (k = 0; k != n_samples; k++) { float x = in[k] * 32767.0f; out[k] = (short)(x > 32767.0f ? 32767 : (x < -32768.0f ? -32768 : x)); }
+		}
 	}
 	stb_vorbis_close(v);
 	*pRes = res; *pResNum = resNum; *pResMax = resMax;
 	return 1;
 }
 
-static int tsf_decode_sf3_samples(const void* rawBuffer, float** pFloatBuffer, unsigned int* pSmplCount, struct tsf_hydra *hydra)
+// SUONATORE: 16-bit samples out; a font with nothing compressed (an .sf2) keeps the buffer it was read into
+// as its samples (taken from *pRawBuffer) — no second copy.
+static int tsf_decode_sf3_samples(void** pRawBuffer, short** pSamples, unsigned int* pSmplCount, struct tsf_hydra *hydra)
 {
-	const tsf_u8* smplBuffer = (const tsf_u8*)rawBuffer;
+	const tsf_u8* smplBuffer = (const tsf_u8*)*pRawBuffer;
 	tsf_u32 smplLength = *pSmplCount, resNum = 0, resMax = 0, resInitial = (smplLength > 0x100000 ? (smplLength & ~0xFFFFF) : 65536);
-	float *res = TSF_NULL, *oldres;
+	short *res = TSF_NULL, *oldres;
 	int i, shdrLast = hydra->shdrNum - 1, is_sf3 = 0;
+	for (i = 0; i <= shdrLast && !(hydra->shdrs[i].sampleType & 0x30); i++) {}
+	if (i > shdrLast)
+	{
+		*pSamples = (short*)*pRawBuffer;
+		*pRawBuffer = TSF_NULL;
+		*pSmplCount = smplLength / (unsigned int)sizeof(short);
+		return 1;
+	}
 	for (i = 0; i <= shdrLast; i++)
 	{
 		struct tsf_hydra_shdr *shdr = &hydra->shdrs[i];
@@ -935,7 +949,7 @@ static int tsf_decode_sf3_samples(const void* rawBuffer, float** pFloatBuffer, u
 		}
 		else // raw PCM sample
 		{
-			float *out; short *in = (short*)smplBuffer + resNum, *inEnd; tsf_u32 oldResNum = resNum;
+			short *in = (short*)smplBuffer + resNum, *inEnd; tsf_u32 oldResNum = resNum;
 			if (is_sf3) // Fix up sample indices in shdr
 			{
 				tsf_u32 fix_offset = resNum - shdr->start;
@@ -955,28 +969,27 @@ static int tsf_decode_sf3_samples(const void* rawBuffer, float** pFloatBuffer, u
 			{
 				do { resMax += (resMax ? (resMax < 1048576 ? resMax : 1048576) : resInitial); } while (resNum > resMax);
 				oldres = res;
-				res = (float*)TSF_REALLOC(res, resMax * sizeof(float));
+				res = (short*)TSF_REALLOC(res, resMax * sizeof(short));
 				if (!res) { TSF_FREE(oldres); return 0; }
 			}
 
-			// Convert the samples from short to float
-			for (out = res + oldResNum; in < inEnd;)
-				*(out++) = (float)(*(in++) / 32767.0);
+			// The samples as they are (16-bit)
+			TSF_MEMCPY(res + oldResNum, in, (size_t)(inEnd - in) * sizeof(short));
 		}
 	}
 
 	// Trim the sample buffer down then return success (unless out of memory)
-	if (!(*pFloatBuffer = (float*)TSF_REALLOC(res, resNum * sizeof(float)))) *pFloatBuffer = res;
+	if (!(*pSamples = (short*)TSF_REALLOC(res, (resNum ? resNum : 1) * sizeof(short)))) *pSamples = res;
 	*pSmplCount = resNum;
 	return (res ? 1 : 0);
 }
 #endif
 
-static int tsf_load_samples(void** pRawBuffer, float** pFloatBuffer, unsigned int* pSmplCount, struct tsf_riffchunk *chunkSmpl, struct tsf_stream* stream)
+static int tsf_load_samples(void** pRawBuffer, short** pFloatBuffer, unsigned int* pSmplCount, struct tsf_riffchunk *chunkSmpl, struct tsf_stream* stream)
 {
 	#ifdef STB_VORBIS_INCLUDE_STB_VORBIS_H
 	// With OGG Vorbis support we cannot pre-allocate the memory for tsf_decode_sf3_samples
-	tsf_u32 resNum, resMax; float* oldres;
+	tsf_u32 resNum, resMax; short* oldres;
 	*pSmplCount = chunkSmpl->size;
 	*pRawBuffer = (void*)TSF_MALLOC(*pSmplCount);
 	if (!*pRawBuffer || !stream->read(stream->data, *pRawBuffer, chunkSmpl->size)) return 0;
@@ -986,18 +999,15 @@ static int tsf_load_samples(void** pRawBuffer, float** pFloatBuffer, unsigned in
 	resNum = resMax = 0;
 	if (!tsf_decode_ogg((tsf_u8*)*pRawBuffer, (tsf_u8*)*pRawBuffer + chunkSmpl->size, pFloatBuffer, &resNum, &resMax, 65536)) return 0;
 	oldres = *pFloatBuffer;
-	if (!(*pFloatBuffer = (float*)TSF_REALLOC(*pFloatBuffer, resNum * sizeof(float)))) *pFloatBuffer = oldres;
+	if (!(*pFloatBuffer = (short*)TSF_REALLOC(*pFloatBuffer, resNum * sizeof(short)))) *pFloatBuffer = oldres;
 	*pSmplCount = resNum;
 	return (*pFloatBuffer ? 1 : 0);
 	#else
-	// Inline convert the samples from short to float
-	float *res, *out; const short *in;
+	// SUONATORE: the samples as they are (16-bit)
 	(void)pRawBuffer;
 	*pSmplCount = chunkSmpl->size / (unsigned int)sizeof(short);
-	*pFloatBuffer = (float*)TSF_MALLOC(*pSmplCount * sizeof(float));
+	*pFloatBuffer = (short*)TSF_MALLOC(*pSmplCount * sizeof(short));
 	if (!*pFloatBuffer || !stream->read(stream->data, *pFloatBuffer, chunkSmpl->size)) return 0;
-	for (res = *pFloatBuffer, out = res + *pSmplCount, in = (short*)res + *pSmplCount; out != res;)
-		*(--out) = (float)(*(--in) / 32767.0);
 	return 1;
 	#endif
 }
@@ -1365,7 +1375,7 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	struct tsf_riffchunk chunkList;
 	struct tsf_hydra hydra;
 	void* rawBuffer = TSF_NULL;
-	float* floatBuffer = TSF_NULL;
+	short* floatBuffer = TSF_NULL; // SUONATORE: 16-bit samples (the name kept from the float it was)
 	tsf_u32 smplCount = 0;
 
 	if (!tsf_riffchunk_read(TSF_NULL, &chunkHead, stream) || !TSF_FourCCEquals(chunkHead.id, "sfbk"))
@@ -1432,20 +1442,15 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	else
 	{
 		#ifdef STB_VORBIS_INCLUDE_STB_VORBIS_H
-		if (!floatBuffer && !tsf_decode_sf3_samples(rawBuffer, &floatBuffer, &smplCount, &hydra)) goto out_of_memory;
+		if (!floatBuffer && !tsf_decode_sf3_samples(&rawBuffer, &floatBuffer, &smplCount, &hydra)) goto out_of_memory;
+		// (the compressed bytes are not needed once decoded: given back before the presets are read)
+		TSF_FREE(rawBuffer); rawBuffer = TSF_NULL;
 		#endif
 		res = (tsf*)TSF_MALLOC(sizeof(tsf));
 		if (res) TSF_MEMSET(res, 0, sizeof(tsf));
 		if (!res || !tsf_load_presets(res, &hydra, smplCount)) goto out_of_memory;
 		res->outSampleRate = 44100.0f;
-		// SUONATORE: the samples kept as 16-bit, converted in place (a short is never past the float it is
-		// read from) and the buffer shrunk to half.
-		{
-			short* s16 = (short*)floatBuffer; unsigned int i; void* shrunk;
-			for (i = 0; i != smplCount; i++) { float x = floatBuffer[i] * 32767.0f; s16[i] = (short)(x > 32767.0f ? 32767 : (x < -32768.0f ? -32768 : x)); }
-			shrunk = TSF_REALLOC(floatBuffer, (smplCount ? smplCount : 1) * sizeof(short));
-			res->fontSamples = (short*)(shrunk ? shrunk : floatBuffer);
-		}
+		res->fontSamples = floatBuffer; // SUONATORE: 16-bit, as decoded
 		floatBuffer = TSF_NULL; // don't free below
 	}
 	if (0)
