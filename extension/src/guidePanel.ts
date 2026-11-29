@@ -52,7 +52,7 @@ export async function showGuide(title: string, markdown: string): Promise<void> 
     button.title = 'Copy the full path';
     button.addEventListener('click', () => {
       vscode.postMessage({ copy: code.textContent.trim() });
-      button.textContent = 'Copied';
+      button.textContent = 'Copied!';
       setTimeout(() => { button.textContent = 'Copy'; }, 1500);
     });
     wrap.append(code, button);
