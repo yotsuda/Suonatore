@@ -14,16 +14,27 @@ export const LEADER_SILENT_MS = 300;
  *  process a muted track fitfully (Cubase Pro: the muted melody's place stood still 0.4 s, and the preview fell
  *  behind — owner's report 2026-11-29); the tracks' own spread (computing ahead) stays well under it. */
 export const LEADER_LAG_Q = 0.25;
+/** …and no farther: a track farther ahead is not where the music is but a jump (a cycle's turn) or a stale word. */
+export const LEADER_LAG_MAX_Q = 2;
+/** A plugin tells its place at most every 33 ms: words from one track closer than this came queued, stale — a
+ *  track joining late sent 16 at once, from before a cycle's turn, and took the lead (owner's report 2026-11-29,
+ *  Cubase Pro: the preview leapt to the cycle's end and back). */
+export const BURST_MS = 15;
 
 export class Leader<T> {
     private leader: T | undefined;
     private heard = 0;
     private q = 0;
     private qps = 0;
+    private readonly last = new Map<T, number>();
 
     /** Whether this track's word is the one to follow (its place and pace, when known, to see a lagging leader). */
     accept(track: T, now: number, q?: number, qps?: number): boolean {
-        const lagging = q !== undefined && this.leader !== track && this.qps > 0 && q > this.q + (now - this.heard) / 1000 * this.qps + LEADER_LAG_Q;
+        const before = this.last.get(track);
+        this.last.set(track, now);
+        if (before !== undefined && now - before < BURST_MS) { return false; }
+        const ahead = q === undefined ? 0 : q - (this.q + (now - this.heard) / 1000 * this.qps);
+        const lagging = q !== undefined && this.leader !== track && this.qps > 0 && ahead > LEADER_LAG_Q && ahead < LEADER_LAG_MAX_Q;
         if (this.leader === undefined || this.leader === track || now - this.heard > LEADER_SILENT_MS || lagging) {
             this.leader = track;
             this.heard = now;
@@ -37,6 +48,7 @@ export class Leader<T> {
     /** A track gone: if it led, the next to speak leads. */
     forget(track: T): void {
         if (this.leader === track) { this.leader = undefined; }
+        this.last.delete(track);
     }
 }
 
