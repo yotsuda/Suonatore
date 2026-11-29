@@ -5,36 +5,50 @@ import { REAPER, dawOfHost, findDaws, inOffer, type Daw } from '../src/daws.ts';
 
 describe('the DAWs (one button for them all)', () => {
     const env = { ProgramFiles: 'C:\\Program Files' };
-    const at = (...files: string[]) => (p: string) => files.includes(p);
+    const at = (...files: string[]) => async (p: string) => files.includes(p);
+    const x64 = path.join('C:\\Program Files', 'REAPER (x64)', 'reaper.exe');
 
-    it('finds REAPER where it installs itself, or where its setting says', () => {
-        const x64 = path.join('C:\\Program Files', 'REAPER (x64)', 'reaper.exe');
-        assert.equal(REAPER.find(() => '', at(x64), 'win32', env), x64);
-        assert.equal(REAPER.find(() => '', at(), 'win32', env), undefined);
-        assert.equal(REAPER.find(k => (k === 'program' ? 'D:\\Apps\\reaper.exe' : ''), at('D:\\Apps\\reaper.exe'), 'win32', env), 'D:\\Apps\\reaper.exe');
-        // A setting that names nothing there: not found (not the default place behind it).
-        assert.equal(REAPER.find(k => (k === 'program' ? 'D:\\none.exe' : ''), at(x64), 'win32', env), undefined);
-        assert.equal(REAPER.find(() => '', at('/Applications/REAPER.app/Contents/MacOS/REAPER'), 'darwin', {}), '/Applications/REAPER.app/Contents/MacOS/REAPER');
+    it('looks for REAPER where it installs itself, or only where its setting says', () => {
+        assert.deepEqual(REAPER.candidates(() => '', 'win32', env), [x64, path.join('C:\\Program Files', 'REAPER', 'reaper.exe')]);
+        assert.deepEqual(REAPER.candidates(k => (k === 'program' ? 'D:\\Apps\\reaper.exe' : ''), 'win32', env), ['D:\\Apps\\reaper.exe']);
+        assert.deepEqual(REAPER.candidates(() => '', 'darwin', {}), ['/Applications/REAPER.app/Contents/MacOS/REAPER']);
     });
 
-    it('knows a DAW by the hello of a plugin inside it, and finds it there afterwards', () => {
+    it('finds it where it is, and not behind a setting that names nothing there', async () => {
+        assert.deepEqual((await findDaws(() => '', [REAPER], at(x64))).map(f => f.program), process.platform === 'win32' ? [x64] : []);
+        assert.deepEqual(await findDaws((_, k) => (k === 'program' ? 'D:\\none.exe' : ''), [REAPER], at(x64)), []);
+    });
+
+    it('does not wait on one slow place to answer the others', async () => {
+        const slow: Daw = { id: 'slow', name: 'slow', candidates: () => ['\\\\gone\\x.exe'], setUp: async () => '', recognizes: () => false };
+        const quick: Daw = { id: 'quick', name: 'quick', candidates: () => ['q.exe'], setUp: async () => '', recognizes: () => false };
+        const asked: string[] = [];
+        const exists = (p: string) => { asked.push(p); return new Promise<boolean>(r => setTimeout(() => r(p === 'q.exe'), p.startsWith('\\\\') ? 50 : 1)); };
+        const t0 = Date.now();
+        const found = await findDaws(() => '', [slow, quick], exists);
+        assert.deepEqual(found.map(f => f.daw.id), ['quick']);
+        assert.deepEqual(asked, ['\\\\gone\\x.exe', 'q.exe'], 'both asked at once');
+        assert.ok(Date.now() - t0 < 200);
+    });
+
+    it('knows a DAW by the hello of a plugin inside it, and finds it there afterwards', async () => {
         const odd = 'E:\\Music\\REAPER7\\reaper.exe';
         assert.deepEqual(dawOfHost({ name: 'REAPER', program: odd }), { daw: REAPER, program: odd });
         assert.equal(dawOfHost({ name: 'Cubase', program: 'C:\\Program Files\\Steinberg\\Cubase 15\\Cubase15.exe' }), undefined);
         assert.equal(dawOfHost({ name: '', program: '' }), undefined);
         assert.equal(dawOfHost({ name: '', program: 'D:\\x\\reaper.exe' })?.daw, REAPER);
         // Not where REAPER installs itself, but where its plugin said it ran.
-        assert.deepEqual(findDaws(() => '', [REAPER], at(odd), { reaper: odd }).map(f => f.program), [odd]);
-        assert.deepEqual(findDaws(() => '', [REAPER], at(), { reaper: odd }), []);   // gone since
+        assert.deepEqual((await findDaws(() => '', [REAPER], at(odd), { reaper: odd })).map(f => f.program), [odd]);
+        assert.deepEqual(await findDaws(() => '', [REAPER], at(), { reaper: odd }), []);   // gone since
     });
 
-    it('lists only the installed ones, and offers the one chosen last first', () => {
-        const fake = (id: string, program?: string): Daw => ({ id, name: id, find: () => program, setUp: async () => '', recognizes: () => false });
+    it('lists only the installed ones, and offers the one chosen last first', async () => {
+        const fake = (id: string, program?: string): Daw => ({ id, name: id, candidates: () => (program ? [program] : []), setUp: async () => '', recognizes: () => false });
         const daws = [fake('reaper', 'r.exe'), fake('cubase', undefined), fake('other', 'o.exe')];
-        const found = findDaws(() => '', daws);
+        const found = await findDaws(() => '', daws, at('r.exe', 'o.exe'));
         assert.deepEqual(found.map(f => f.daw.id), ['reaper', 'other']);
         assert.deepEqual(inOffer(found, 'other').map(f => f.daw.id), ['other', 'reaper']);
         assert.deepEqual(inOffer(found, undefined).map(f => f.daw.id), ['reaper', 'other']);
-        assert.deepEqual(findDaws(() => '', [fake('cubase')]), []);
+        assert.deepEqual(await findDaws(() => '', [fake('cubase')], at()), []);
     });
 });

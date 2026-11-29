@@ -124,16 +124,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const setting = (daw: Daw, key: string) => vscode.workspace.getConfiguration(`suonatore.${daw.id}`).get<string>(key) ?? '';
     let found: Found[] = [];
     let said = '';
-    const look = () => {
-        found = findDaws(setting, DAWS, undefined, context.globalState.get<Record<string, string>>('dawPrograms') ?? {});
-        void vscode.commands.executeCommand('setContext', 'suonatore.dawFound', found.length > 0);
-        const now = found.length > 0 ? `DAWs found: ${found.map(f => `${f.daw.name} (${f.program})`).join(', ')}` : 'no DAW Suonatore knows is installed';
-        if (now !== said) { log(now); said = now; }
+    // Nothing waits on it (findDaws asks the file system without blocking; a network path that is not
+    // there takes a second); a look while one is under way asks for one more after it, not a second at once.
+    let looking: Promise<void> | undefined, again = false;
+    const look = (): Promise<void> => {
+        if (looking) { again = true; return looking; }
+        looking = (async () => {
+            do {
+                again = false;
+                found = await findDaws(setting, DAWS, undefined, context.globalState.get<Record<string, string>>('dawPrograms') ?? {});
+            } while (again);
+            void vscode.commands.executeCommand('setContext', 'suonatore.dawFound', found.length > 0);
+            const now = found.length > 0 ? `DAWs found: ${found.map(f => `${f.daw.name} (${f.program})`).join(', ')}` : 'no DAW Suonatore knows is installed';
+            if (now !== said) { log(now); said = now; }
+        })().finally(() => { looking = undefined; });
+        return looking;
     };
-    look();
+    void look();
     context.subscriptions.push(
-        vscode.workspace.onDidChangeConfiguration(e => { if (DAWS.some(d => e.affectsConfiguration(`suonatore.${d.id}`))) { look(); } }),
-        vscode.window.onDidChangeWindowState(s => { if (s.focused) { look(); } }),
+        vscode.workspace.onDidChangeConfiguration(e => { if (DAWS.some(d => e.affectsConfiguration(`suonatore.${d.id}`))) { void look(); } }),
+        vscode.window.onDidChangeWindowState(s => { if (s.focused) { void look(); } }),
     );
     session.hub.onHello = plugin => {
         const from = dawOfHost(plugin.host);
@@ -148,7 +158,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const doc = editor?.document.languageId === 'lilysharp' ? editor.document
             : vscode.workspace.textDocuments.find(d => d.languageId === 'lilysharp' && d.uri.scheme === 'file');
         if (!doc || doc.uri.scheme !== 'file') { void vscode.window.showWarningMessage('Suonatore: open a .lys first.'); return; }
-        if (found.length === 0) { look(); }
+        if (found.length === 0) { await look(); }
         if (found.length === 0) {
             void vscode.window.showErrorMessage(`Suonatore: no DAW it knows (${DAWS.map(d => d.name).join(', ')}) was found. If yours is installed elsewhere, set suonatore.<daw>.program.`);
             return;

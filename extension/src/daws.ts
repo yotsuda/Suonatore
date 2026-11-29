@@ -24,8 +24,8 @@ export interface SetUpRequest {
 export interface Daw {
     id: string;
     name: string;
-    /** The DAW's program when it is installed: its setting `program`, else where it installs itself. */
-    find(setting: (key: string) => string, exists?: (p: string) => boolean, platform?: string, env?: NodeJS.ProcessEnv): string | undefined;
+    /** Where its program may be, in order: its setting `program` alone when set, else where it installs itself. */
+    candidates(setting: (key: string) => string, platform?: string, env?: NodeJS.ProcessEnv): string[];
     /** Makes the DAW ready for the score; what it did, for the log. */
     setUp(program: string, request: SetUpRequest): Promise<string>;
     /** Whether a plugin's hello came from this DAW (its name as the DAW gives it, its program). */
@@ -39,13 +39,12 @@ const programFiles = (env: NodeJS.ProcessEnv) => env.ProgramFiles ?? 'C:\\Progra
 export const REAPER: Daw = {
     id: 'reaper',
     name: 'REAPER',
-    find(setting, exists = fs.existsSync, platform = process.platform, env = process.env) {
+    candidates(setting, platform = process.platform, env = process.env) {
         const own = setting('program');
-        const candidates = own ? [own] : platform === 'win32'
+        return own ? [own] : platform === 'win32'
             ? [path.join(programFiles(env), 'REAPER (x64)', 'reaper.exe'), path.join(programFiles(env), 'REAPER', 'reaper.exe')]
             : platform === 'darwin' ? ['/Applications/REAPER.app/Contents/MacOS/REAPER']
                 : ['/usr/local/bin/reaper', `${env.HOME ?? ''}/opt/REAPER/reaper`];
-        return candidates.find(c => exists(c));
     },
     async setUp(program, r) {
         const script = reaperSetupScript({ path: r.lys, score: r.score, song: r.song, instrument: r.setting('instrument') || DEFAULT_INSTRUMENT, title: r.title });
@@ -65,13 +64,20 @@ export const DAWS: readonly Daw[] = [REAPER];
 
 export interface Found { daw: Daw; program: string }
 
+/** Whether a file is there, without waiting on it: a network path that is not there takes a second or more
+ *  (measured 1.2 s), and the extension host must not stop for it. */
+export const fileThere = (p: string): Promise<boolean> => fs.promises.access(p).then(() => true, () => false);
+
 /** The DAWs installed on this machine: where their settings or their own installers put them, else where a
- *  plugin's hello last said it ran (`remembered`, by DAW id — a DAW installed in a place of its own). */
-export function findDaws(setting: (daw: Daw, key: string) => string, daws: readonly Daw[] = DAWS, exists: (p: string) => boolean = fs.existsSync,
-    remembered: Record<string, string> = {}): Found[] {
-    return daws.flatMap(daw => {
-        const program = daw.find(key => setting(daw, key), exists) ?? (remembered[daw.id] && exists(remembered[daw.id]) ? remembered[daw.id] : undefined);
-        return program ? [{ daw, program }] : [];
+ *  plugin's hello last said it ran (`remembered`, by DAW id — a DAW installed in a place of its own). Every
+ *  place is asked at once; each DAW takes the first of its own that is there. */
+export async function findDaws(setting: (daw: Daw, key: string) => string, daws: readonly Daw[] = DAWS, exists: (p: string) => Promise<boolean> = fileThere,
+    remembered: Record<string, string> = {}): Promise<Found[]> {
+    const lists = daws.map(daw => [...daw.candidates(key => setting(daw, key)), ...(remembered[daw.id] ? [remembered[daw.id]] : [])]);
+    const there = await Promise.all(lists.map(list => Promise.all(list.map(exists))));
+    return daws.flatMap((daw, i) => {
+        const at = there[i].indexOf(true);
+        return at >= 0 ? [{ daw, program: lists[i][at] }] : [];
     });
 }
 
