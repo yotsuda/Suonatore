@@ -116,6 +116,7 @@ describe('the DAWs (one button for them all)', () => {
         assert.equal(reaperPlayScript(16.0000004), [
             '-- Suonatore: the Lily# preview\'s Play, from its A flag\'s bar',
             'local at = reaper.TimeMap2_QNToTime(0, 16)',
+            'reaper.GetSetRepeat(0)',
             'if reaper.GetPlayState() & 1 == 1 then',
             '  reaper.SetEditCurPos(at, true, true)',
             'else',
@@ -125,6 +126,8 @@ describe('the DAWs (one button for them all)', () => {
             '',
         ].join('\n'));
         assert.match(reaperPlayScript(-1), /TimeMap2_QNToTime\(0, 0\)/);
+        // A-B on: REAPER loops A to B, the repeat on (owner's decision 2026-11-29).
+        assert.match(reaperPlayScript(8, 16), /local at = reaper\.TimeMap2_QNToTime\(0, 8\)\nreaper\.GetSet_LoopTimeRange\(true, true, at, reaper\.TimeMap2_QNToTime\(0, 16\), false\)\nreaper\.GetSetRepeat\(1\)\nif /);
         assert.match(reaperStopScript(), /^-- Suonatore[^\n]*\nreaper\.OnStopButton\(\)\n$/);
     });
 });

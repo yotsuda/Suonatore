@@ -25,7 +25,7 @@ interface LilySharpLink {
     /** The sound font the preview plays: the plugins play the parts through it (a Lily# before it has none). */
     soundFont?(): string | undefined;
     /** The preview's Play plays the DAW (owner's request 2026-11-29): a player set for a .lys while a DAW plays it. */
-    setDawPlayer?(lys: vscode.Uri, player: { name: string; play(q: number): void; stop(): void } | undefined): void;
+    setDawPlayer?(lys: vscode.Uri, player: { name: string; play(q: number, loopTo?: number | null): void; stop(): void } | undefined): void;
     /** The stems (Lily# docs/stems-api-design.md): the voices as audio for the voices' tracks. */
     renderStems?(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
     onDidChangeStems?: vscode.Event<vscode.Uri>;
@@ -158,7 +158,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             const storage = context.globalStorageUri.fsPath;
             api.setDawPlayer(p.uri, {
                 name: 'REAPER',
-                play: q => { void runInReaper(p.program, storage, 'play.lua', reaperPlayScript(q)).then(f => log(`REAPER: play from q ${q} (${f})`), e => log(`REAPER: could not play — ${e}`)); },
+                play: (q, loopTo) => { void runInReaper(p.program, storage, 'play.lua', reaperPlayScript(q, loopTo ?? null)).then(f => log(`REAPER: play from q ${q}${loopTo ? `, looped to ${loopTo}` : ''} (${f})`), e => log(`REAPER: could not play — ${e}`)); },
                 stop: () => { void runInReaper(p.program, storage, 'stop.lua', reaperStopScript()).then(undefined, e => log(`REAPER: could not stop — ${e}`)); },
             });
         }
