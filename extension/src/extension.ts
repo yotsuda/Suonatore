@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { AutoTempo } from './autoTempo.ts';
 import { DAWS, REAPER, dawOfHost, findDaws, inOffer, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
-import { pathKey } from './hub.ts';
+import { isVoice, pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
 import { installPlugin } from './plugin.ts';
 import { Session } from './server.ts';
@@ -139,6 +139,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     let lastTempo: { difference: string | null; q: number; bpm: number; playing: boolean } | undefined;
     // Kept once shown, until the DAW is set up again or that bar agrees (tempoCheck.ts TempoWarning).
     const warning = new TempoWarning();
+    let toldVoicesSilent = false;
     const showWarning = () => {
         if (warning.shown) {
             tempoBar.text = '$(warning) DAW tempo';
@@ -176,6 +177,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         lastTempo = { difference, q: t.q, bpm: t.bpm, playing: t.playing };
         warning.check(difference, song ? barAt(song, t.q) : 0, t.playing);
         showWarning();
+        // The voices' tracks fall silent while the tempos differ (the plugin does it): said once, with why, so that
+        // a voice missing in the DAW is not a mystery (owner's request 2026-11-29: Cubase played a fixed 120 bpm).
+        if (!warning.shown) { toldVoicesSilent = false; return; }
+        if (toldVoicesSilent) { return; }
+        const here = (session?.hub.tracks() ?? []).filter(x => pathKey(x.track.path) === key);
+        const voices = here.filter(x => isVoice(x.track)).map(x => x.track.part);
+        if (voices.length === 0) { return; }
+        toldVoicesSilent = true;
+        const daw = here.find(x => x.plugin?.host.name)?.plugin?.host.name || 'The DAW';
+        void vscode.window.showWarningMessage(
+            `Suonatore: ${voices.join(', ')} ${voices.length === 1 ? 'is' : 'are'} silent — ${warning.shown.text.replace('the DAW', daw)}. A voice was sung at the score's tempo and cannot follow another; it sounds again once ${daw}'s tempo is the score's.`,
+            'Set Up the DAW').then(choice => { if (choice) { void vscode.commands.executeCommand('suonatore.setUpDaw'); } });
     };
 
     // The DAWs installed (daws.ts): a few files' existence, no DAW started. One button (the editor's title,
