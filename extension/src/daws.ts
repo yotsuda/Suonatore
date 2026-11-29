@@ -48,11 +48,28 @@ const baseName = (p: string) => p.replace(/\\/g, '/').split('/').pop()!.toLowerC
 
 const programFiles = (env: NodeJS.ProcessEnv) => env.ProgramFiles ?? 'C:\\Program Files';
 
-/** Runs a script in the REAPER already open (-nonewinst; else a new one), written to the extension's storage. */
+/** A script's file name: its own each time for one that goes on running (runInReaper). */
+export function reaperScriptName(name: string, script: string, now: number): string {
+    return /reaper\.defer\(/.test(script) ? `${name.replace(/\.lua$/i, '')}-${now}.lua` : name;
+}
+/** A file of an earlier run of that script, a minute old: to go. */
+export function reaperScriptStale(name: string, file: string, now: number): boolean {
+    const m = /^(.*)-(\d+)\.lua$/i.exec(file);
+    return !!m && m[1] === name.replace(/\.lua$/i, '') && now - Number(m[2]) > 60_000;
+}
+
+/** Runs a script in the REAPER already open (-nonewinst; else a new one), written to the extension's storage. A script that
+ *  goes on running (a watcher: reaper.defer) is written under a name of its own each time (name-<ms>.lua, the older ones
+ *  of that name gone after a minute): REAPER, told to run a script still running, ends it rather than run it again — Play
+ *  pressed while A-B played went neither back to A nor stopped at B (owner's report 2026-11-29). */
 export async function runInReaper(program: string, storage: string, name: string, script: string): Promise<string> {
     const folder = path.join(storage, 'reaper');
     await fs.promises.mkdir(folder, { recursive: true });
-    const file = path.join(folder, name);
+    const now = Date.now();
+    const file = path.join(folder, reaperScriptName(name, script, now));
+    for (const old of await fs.promises.readdir(folder).catch(() => [] as string[])) {
+        if (reaperScriptStale(name, old, now)) { await fs.promises.rm(path.join(folder, old), { force: true }).catch(() => undefined); }
+    }
     await fs.promises.writeFile(file, script, 'utf8');
     spawn(program, ['-nonewinst', file], { detached: true, stdio: 'ignore' }).unref();
     return file;

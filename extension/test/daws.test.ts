@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript } from '../src/daws.ts';
+import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperScriptName, reaperScriptStale, reaperStopScript } from '../src/daws.ts';
 
 describe('the DAWs (one button for them all)', () => {
     const env = { ProgramFiles: 'C:\\Program Files' };
@@ -132,6 +132,15 @@ describe('the DAWs (one button for them all)', () => {
         // Pause: paused, or on again; the watcher waits through it (it lets go only when REAPER stops).
         assert.equal(reaperPauseScript(), "-- Suonatore: the Lily# preview's Pause\nreaper.OnPauseButton()\n");
         assert.match(once, /local state = reaper\.GetPlayState\(\)\n  if waits > 6 and state == 0 then return end\n  if waits > 6 and state & 1 == 1 then/);
+        // A script that goes on running is written under a name of its own each time: REAPER, told to run a script still
+        // running, ended it (owner's report 2026-11-29: Play pressed while A-B played went neither to A nor stopped at B).
+        assert.equal(reaperScriptName('play.lua', once, 1795960000000), 'play-1795960000000.lua');
+        assert.equal(reaperScriptName('play.lua', plain, 1795960000000), 'play.lua');
+        assert.equal(reaperScriptName('stop.lua', reaperStopScript(), 1), 'stop.lua');
+        assert.ok(reaperScriptStale('play.lua', 'play-1795959000000.lua', 1795960000000));
+        assert.ok(!reaperScriptStale('play.lua', 'play-1795959990000.lua', 1795960000000));
+        assert.ok(!reaperScriptStale('play.lua', 'loop-1795959000000.lua', 1795960000000));
+        assert.ok(!reaperScriptStale('play.lua', 'play.lua', 1795960000000));
         assert.match(reaperStopScript(), /^-- Suonatore[^\n]*\nreaper\.SetExtState\("Suonatore", "play", tostring\(reaper\.time_precise\(\)\), false\)\nreaper\.OnStopButton\(\)\n$/);
     });
 });
