@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import type { LinkSong } from '../src/lily.ts';
-import { barAt, tempoDifference } from '../src/tempoCheck.ts';
+import { TempoWarning, barAt, tempoDifference } from '../src/tempoCheck.ts';
 
 const SONG: LinkSong = {
     Parts: [],
@@ -31,6 +31,25 @@ describe('the tempo check (Lily# docs/daw-link-design.md §7)', () => {
     it('says nothing when stopped, or past the end', () => {
         assert.equal(tempoDifference(SONG, { ...at(5, 100), playing: false }), null);
         assert.equal(tempoDifference(SONG, at(30, 100)), null);
+    });
+
+    it('keeps the warning while the DAW plays where the two agree; lets it go when that bar agrees, or on a set-up', () => {
+        const w = new TempoWarning();
+        w.check('bar 5: …', 5, true);
+        assert.equal(w.shown, null, 'once is not yet');
+        w.check('bar 5: the DAW plays 100 bpm, the score says 80', 5, true);
+        assert.deepEqual(w.shown, { bar: 5, text: 'bar 5: the DAW plays 100 bpm, the score says 80' });
+        w.check(null, 1, true);                     // section A, where they agree (owner's report)
+        w.check(null, 2, true);
+        w.check(null, 5, false);                    // stopped at bar 5: says nothing
+        assert.equal((w.shown as { bar: number } | null)?.bar, 5);
+        w.check(null, 5, true);                     // bar 5 plays and agrees: put right
+        assert.equal(w.shown, null);
+        w.check('x', 6, true); w.check('x', 6, true);
+        w.reset();
+        assert.equal(w.shown, null);
+        w.check('x', 6, true);
+        assert.equal(w.shown, null, 'a set-up starts the count again');
     });
 
     it('counts bars by the meters', () => {

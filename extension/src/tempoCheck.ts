@@ -46,3 +46,29 @@ export function tempoDifference(song: LinkSong, t: Transport): string | null {
 }
 
 const round = (n: number) => String(Math.round(n * 100) / 100);
+
+/**
+ * The warning in the status bar: shown once a difference is seen twice running, and KEPT — the DAW playing a
+ * stretch where the two agree says nothing of the bar that differs (owner's report 2026-11-29: the tempo changed
+ * in section B, the warning went while A played, before it could be clicked). It goes when the DAW is set up
+ * again (reset), or when the bar it was seen in plays again and agrees there (the DAW's tempo put right by hand).
+ */
+export class TempoWarning {
+    shown: { bar: number; text: string } | null = null;
+    private streak = 0;
+
+    check(difference: string | null, bar: number, playing: boolean): void {
+        if (difference) {
+            this.streak++;
+            if (this.streak >= 2) { this.shown = { bar, text: difference }; }
+            return;
+        }
+        this.streak = 0;
+        if (this.shown && playing && bar === this.shown.bar) { this.shown = null; }
+    }
+
+    reset(): void {
+        this.shown = null;
+        this.streak = 0;
+    }
+}

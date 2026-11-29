@@ -10,7 +10,7 @@ import { pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
 import { installPlugin } from './plugin.ts';
 import { Session } from './server.ts';
-import { tempoDifference } from './tempoCheck.ts';
+import { TempoWarning, barAt, tempoDifference } from './tempoCheck.ts';
 
 interface LilySharpLink {
     linkVersion: number;
@@ -123,16 +123,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     show();
 
     // The DAW's tempo against the score's (Lily# docs/daw-link-design.md §7): told once it differs twice
-    // in a row, gone when it agrees again.
+    // in a row, kept until the DAW is set up again or that bar agrees.
     const tempoBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 89);
     tempoBar.command = 'suonatore.setUpDaw';
     tempoBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
     context.subscriptions.push(tempoBar);
-    let lastCheck = 0, differs = 0;
+    let lastCheck = 0;
     let lastTempo: { difference: string | null; q: number; bpm: number; playing: boolean } | undefined;
+    // Kept once shown, until the DAW is set up again or that bar agrees (tempoCheck.ts TempoWarning).
+    const warning = new TempoWarning();
+    const showWarning = () => {
+        if (warning.shown) {
+            tempoBar.text = '$(warning) DAW tempo';
+            tempoBar.tooltip = `Suonatore: ${warning.shown.text}. The voices' tracks are silent until the DAW plays the score's tempo (they were sung at it). Click to set the DAW up again with the score's tempo map.`;
+            tempoBar.show();
+        } else {
+            tempoBar.hide();
+        }
+    };
     // What a test reads (not in the palette): the tracks and the last tempo check.
     context.subscriptions.push(vscode.commands.registerCommand('suonatore._state', () => ({
-        tracks: session?.hub.tracks() ?? [], tempo: lastTempo, tempoShown: tempoBar.text && differs >= 2 ? tempoBar.tooltip : null,
+        tracks: session?.hub.tracks() ?? [], tempo: lastTempo, tempoShown: warning.shown ? tempoBar.tooltip : null,
     })));
     // The preview follows the DAW: its place, ten times a second (the preview runs on between); a stop at once.
     let lastFollow = 0;
@@ -155,15 +166,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         lastCheck = now;
         const song = songs.get(`${pathKey(track.path)}\n${track.score ?? ''}`);
         const difference = song ? tempoDifference(song, t) : null;
-        differs = difference ? differs + 1 : 0;
         lastTempo = { difference, q: t.q, bpm: t.bpm, playing: t.playing };
-        if (difference && differs >= 2) {
-            tempoBar.text = '$(warning) DAW tempo';
-            tempoBar.tooltip = `Suonatore: ${difference}. The voices' tracks are silent until the DAW plays the score's tempo (they were sung at it). Click to set the DAW up again with the score's tempo map.`;
-            tempoBar.show();
-        } else if (!difference && t.playing) {
-            tempoBar.hide();
-        }
+        warning.check(difference, song ? barAt(song, t.q) : 0, t.playing);
+        showWarning();
     };
 
     // The DAWs installed (daws.ts): a few files' existence, no DAW started. One button (the editor's title,
@@ -240,8 +245,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             void vscode.window.showErrorMessage(`Suonatore: ${chosen.daw.name} could not be set up — ${e instanceof Error ? e.message : String(e)}`);
             return;
         }
-        tempoBar.hide();
-        differs = 0;
+        warning.reset();
+        showWarning();
     }));
 
     context.subscriptions.push(vscode.commands.registerCommand('suonatore.showTracks', async () => {
