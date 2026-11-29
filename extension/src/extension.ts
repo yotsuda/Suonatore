@@ -159,7 +159,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         lastTempo = { difference, q: t.q, bpm: t.bpm, playing: t.playing };
         if (difference && differs >= 2) {
             tempoBar.text = '$(warning) DAW tempo';
-            tempoBar.tooltip = `Suonatore: ${difference}. Click to set the DAW up again with the score's tempo map.`;
+            tempoBar.tooltip = `Suonatore: ${difference}. The voices' tracks are silent until the DAW plays the score's tempo (they were sung at it). Click to set the DAW up again with the score's tempo map.`;
             tempoBar.show();
         } else if (!difference && t.playing) {
             tempoBar.hide();

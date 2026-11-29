@@ -72,6 +72,7 @@ private:
 	Slot<TempoMap> tempo;
 	std::string clipWanted, clipLoaded;
 	double clipAt = 0;
+	float voiceGain = 1.f;             // (the audio thread's: 0 while the DAW's tempo is not the score's)
 	void wantClip (const std::string& file, double at);
 	void heard (const std::string& type, const json::Value& m);
 	bool loaderStop = false;

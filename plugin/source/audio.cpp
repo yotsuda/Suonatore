@@ -108,6 +108,26 @@ double TempoMap::secondsAt (double q) const
 	return s + (q - fromQ) * 60.0 / bpm;
 }
 
+double TempoMap::bpmAt (double q) const
+{
+	double bpm = rows.empty () ? 120 : rows.front ().second;
+	for (auto& [rq, rbpm] : rows)
+	{
+		if (rq > q + 1e-9)
+			break;
+		bpm = rbpm;
+	}
+	return bpm;
+}
+
+bool TempoMap::agrees (double q, double dawBpm) const
+{
+	for (double at : {q, q + 0.05, q - 0.05})
+		if (std::abs (bpmAt (at) - dawBpm) <= 0.05)
+			return true;
+	return false;
+}
+
 bool tempoOf (const json::Value& m, TempoMap& out)
 {
 	if (m["type"].str () != "tempo" || !m["tempo"].isArray ())
@@ -120,19 +140,21 @@ bool tempoOf (const json::Value& m, TempoMap& out)
 	return true;
 }
 
-void playClip (const Clip& clip, double seconds, double sampleRate, float* left, float* right, int n)
+void playClip (const Clip& clip, double seconds, double sampleRate, float* left, float* right, int n,
+               float& gain, float target, float gainStep)
 {
 	const double step = clip.rate / sampleRate;
 	double pos = (seconds - clip.at) * clip.rate;
 	const double last = static_cast<double> (clip.left.size ()) - 1;
 	for (int i = 0; i < n; ++i, pos += step)
 	{
-		if (pos < 0 || pos >= last)
+		gain = gain < target ? std::min (target, gain + gainStep) : std::max (target, gain - gainStep);
+		if (pos < 0 || pos >= last || gain <= 0.f)
 			continue;
 		const size_t k = static_cast<size_t> (pos);
 		const float t = static_cast<float> (pos - static_cast<double> (k));
-		left[i] += clip.left[k] + (clip.left[k + 1] - clip.left[k]) * t;
-		right[i] += clip.right[k] + (clip.right[k + 1] - clip.right[k]) * t;
+		left[i] += (clip.left[k] + (clip.left[k + 1] - clip.left[k]) * t) * gain;
+		right[i] += (clip.right[k] + (clip.right[k + 1] - clip.right[k]) * t) * gain;
 	}
 }
 

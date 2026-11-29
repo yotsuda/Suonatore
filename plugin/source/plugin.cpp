@@ -353,12 +353,16 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 			s->render (left + at, right + at, data.numSamples - at);
 		data.outputs[0].silenceFlags = 0;
 	}
-	// A voice's track: its WAV where the DAW is — the place in quarters put in the score's seconds.
+	// A voice's track: its WAV where the DAW is — the place in quarters put in the score's seconds. Sung at the
+	// score's tempo, it cannot follow another: while the DAW's tempo is not the score's here, it is silent (faded
+	// in 10 ms, no click) rather than torn at every block (owner's decision 2026-11-29; VS Code says why).
 	if (on && out32 && playing)
 		if (const Clip* c = clip.load (); c)
 			if (const TempoMap* map = tempo.load (); map)
 			{
-				playClip (*c, map->secondsAt (q), sampleRate, data.outputs[0].channelBuffers32[0], data.outputs[0].channelBuffers32[1], data.numSamples);
+				const float target = map->agrees (q, bpm) ? 1.f : 0.f;
+				playClip (*c, map->secondsAt (q), sampleRate, data.outputs[0].channelBuffers32[0], data.outputs[0].channelBuffers32[1],
+				          data.numSamples, voiceGain, target, static_cast<float> (1.0 / (0.01 * sampleRate)));
 				data.outputs[0].silenceFlags = 0;
 			}
 	return kResultOk;

@@ -349,17 +349,31 @@ static void testVoice ()
 	ramp.at = 1;
 	for (int k = 0; k < 1000; ++k) { ramp.left.push_back (static_cast<float> (k)); ramp.right.push_back (static_cast<float> (-k)); }
 	std::vector<float> l (10, 0.f), r (10, 0.f);
-	playClip (ramp, 1.5, 1000, l.data (), r.data (), 10);   // from its sample 500
+	float g = 1.f;
+	playClip (ramp, 1.5, 1000, l.data (), r.data (), 10, g, 1.f, 0.1f);   // from its sample 500
 	CHECK (l[0] == 500 && l[9] == 509 && r[0] == -500);
 	std::fill (l.begin (), l.end (), 0.f);
-	playClip (ramp, 0.995, 1000, l.data (), r.data (), 10); // 5 samples before it starts
+	playClip (ramp, 0.995, 1000, l.data (), r.data (), 10, g, 1.f, 0.1f); // 5 samples before it starts
 	CHECK (l[0] == 0 && l[4] == 0 && l[5] == 0 && l[6] == 1);
 	std::fill (l.begin (), l.end (), 0.f);
-	playClip (ramp, 0.5, 2000, l.data (), r.data (), 10);   // before it, at another rate: nothing
+	playClip (ramp, 0.5, 2000, l.data (), r.data (), 10, g, 1.f, 0.1f);   // before it, at another rate: nothing
 	CHECK (l[9] == 0);
 	std::fill (l.begin (), l.end (), 0.f);
-	playClip (ramp, 1.25, 2000, l.data (), r.data (), 4);   // the output at twice its rate: half steps
+	playClip (ramp, 1.25, 2000, l.data (), r.data (), 4, g, 1.f, 0.1f);   // the output at twice its rate: half steps
 	CHECK (l[0] == 250 && std::abs (l[1] - 250.5f) < 1e-4);
+
+	// The DAW's tempo leaves the score's: the voice fades out over the gain's steps, and stays silent; back, it fades in.
+	std::vector<float> f (12, 0.f), fr (12, 0.f);
+	g = 1.f;
+	playClip (ramp, 1.5, 1000, f.data (), fr.data (), 12, g, 0.f, 0.25f);
+	CHECK (std::abs (f[0] - 500 * 0.75f) < 1e-3 && std::abs (f[2] - 502 * 0.25f) < 1e-3 && f[3] == 0 && f[11] == 0 && g == 0.f);
+	std::fill (f.begin (), f.end (), 0.f);
+	playClip (ramp, 1.5, 1000, f.data (), fr.data (), 12, g, 1.f, 0.25f);
+	CHECK (std::abs (f[0] - 500 * 0.25f) < 1e-3 && f[3] == 503 && g == 1.f);
+
+	// Whether the DAW plays the score's tempo: within 0.05 bpm, a change within 0.05 quarter counting.
+	CHECK (map.agrees (1, 120) && map.agrees (1, 120.04) && !map.agrees (1, 100));
+	CHECK (map.agrees (3.97, 60) && map.agrees (4.03, 120) && map.agrees (5, 60) && !map.agrees (5, 120));
 }
 
 int main ()

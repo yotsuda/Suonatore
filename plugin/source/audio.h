@@ -31,6 +31,10 @@ struct TempoMap
 {
 	std::vector<std::pair<double, double>> rows; // (quarter, bpm), by quarter
 	double secondsAt (double q) const;
+	double bpmAt (double q) const;
+	/** Whether the DAW plays this map's tempo here: within 0.05 bpm (a tempo goes through MIDI's microseconds),
+	 *  a change within 0.05 quarter counting as here (a block may begin just before one). */
+	bool agrees (double q, double dawBpm) const;
 };
 
 /** The tempo map of a `tempo` message; false when it is not one. */
@@ -70,7 +74,10 @@ private:
 };
 
 /** Adds the clip, from the score's second `seconds`, to n samples at `sampleRate` (the clip's own rate read
- *  across, linearly). */
-void playClip (const Clip& clip, double seconds, double sampleRate, float* left, float* right, int n);
+ *  across, linearly), each sample times a gain that moves by `gainStep` a sample from `gain` toward `target`
+ *  (a voice fading out when the DAW's tempo leaves the score's, in again when it comes back); `gain` is left
+ *  where it ends. */
+void playClip (const Clip& clip, double seconds, double sampleRate, float* left, float* right, int n,
+               float& gain, float target, float gainStep);
 
 } // namespace suonatore
