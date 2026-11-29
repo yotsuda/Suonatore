@@ -282,3 +282,8 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
 - 探す順: 設定（`suonatore.reaper.program`／`suonatore.cubase.program`。Cubase の設定はコードだけにあって package.json に無かった — オーナーの指摘で足した）→ インストーラーの決まった場所 →
   Windows のアンインストール情報（`dawRegistry.ts`: DisplayName で REAPER／Cubase を見分け、DisplayIcon か InstallLocation からプログラム。reg.exe で約 0.2 秒、起動時と設定の変更時、フォーカス時は 5 分より古いときだけ読み直す）→ プラグインの hello が言った場所。
 - ポータブル版の REAPER はどこにも記録が無く見つからない（設定か hello で）。`dawRegistry.ts` は Lily# の editors/vscode/src にも同じものがある（Suonatore が無い人へのプラグのボタン）。両方を直す。
+
+### DAWproject のトラックとパート（オーナー 2026-11-29、Cubase Pro 16）
+
+- 「melody2」トラックが bass を、「bass」トラックが melody2 を鳴らした（bass のソロで melody2 のピアノ）。DAWproject の中は正しく対応していた（`melody2 -> suonatore-3.vstpreset`、その状態の part は melody2）のに、Cubase の読み込みで取り違えた。⇒ 状態にパートを書かない（プラグインはトラック名をパートにする: `stateJson(lys, score, '')`）、プリセットのファイル名にトラック名を入れる（`suonatore-3-melody2.vstpreset`）。トラック名を変えると、そのトラックは新しい名前のパートを鳴らす。
+- 既存のプロジェクトに読み込むとトラックが倍になる: 手順は「新しい空のプロジェクトに」。
