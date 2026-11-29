@@ -16,10 +16,23 @@ describe('the plugin the package carries', () => {
         assert.equal(installPlugin(carried, folder).state, 'installed');
         assert.equal(bundleHash(path.join(folder, 'Suonatore.vst3')), bundleHash(carried));
         assert.equal(installPlugin(carried, folder).state, 'current');
-        fs.writeFileSync(path.join(carried, 'Contents', 'x86_64-win', 'Suonatore.vst3'), 'build 2');
+        const bin = path.join(carried, 'Contents', 'x86_64-win', 'Suonatore.vst3');
+        fs.writeFileSync(bin, 'build 2');
+        fs.utimesSync(bin, new Date(Date.now() + 3600e3), new Date(Date.now() + 3600e3));
         assert.equal(installPlugin(carried, folder).state, 'installed');
         assert.equal(fs.readFileSync(path.join(folder, 'Suonatore.vst3', 'Contents', 'x86_64-win', 'Suonatore.vst3'), 'utf8'), 'build 2');
         assert.ok(!fs.existsSync(path.join(folder, 'Suonatore.vst3.new')));
+        // A newer build put there by hand stays: the package's older one does not replace it.
+        const mine = path.join(folder, 'Suonatore.vst3', 'Contents', 'x86_64-win', 'Suonatore.vst3');
+        fs.writeFileSync(mine, 'build 3, by hand');
+        fs.utimesSync(mine, new Date(Date.now() + 7200e3), new Date(Date.now() + 7200e3));
+        assert.equal(installPlugin(carried, folder).state, 'newer');
+        assert.equal(fs.readFileSync(mine, 'utf8'), 'build 3, by hand');
+        // …and a package carrying a newer build than that replaces it.
+        fs.writeFileSync(bin, 'build 4');
+        fs.utimesSync(bin, new Date(Date.now() + 10800e3), new Date(Date.now() + 10800e3));
+        assert.equal(installPlugin(carried, folder).state, 'installed');
+        assert.equal(fs.readFileSync(mine, 'utf8'), 'build 4');
         fs.rmSync(root, { recursive: true, force: true });
     });
 

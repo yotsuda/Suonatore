@@ -30,19 +30,27 @@ export function bundleHash(dir: string): string {
     return h.digest('hex');
 }
 
-export type InstallResult = { state: 'none' } | { state: 'current'; at: string } | { state: 'installed'; at: string } | { state: 'busy'; at: string; error: string };
+/** When a bundle was built: its newest file's time (ms). */
+export function bundleTime(dir: string): number {
+    return Math.max(0, ...files(dir).map(f => fs.statSync(path.join(dir, f)).mtimeMs));
+}
 
-/** Puts the carried bundle in the VST3 folder unless the same build is there. */
+export type InstallResult = { state: 'none' } | { state: 'current'; at: string } | { state: 'newer'; at: string } | { state: 'installed'; at: string } | { state: 'busy'; at: string; error: string };
+
+/** Puts the carried bundle in the VST3 folder unless the same build is there — or a newer one: a build put there by
+ *  hand (plugin/tools/install.ps1) was replaced by the older one an earlier package carried, at VS Code's next start,
+ *  and the DAW played without the fix being tried (2026-11-29). The copy keeps the files' times, which say the build's. */
 export function installPlugin(carried: string, folder: string = vst3Folder()): InstallResult {
     if (!fs.existsSync(carried)) { return { state: 'none' }; }
     const at = path.join(folder, path.basename(carried));
     if (fs.existsSync(at) && bundleHash(at) === bundleHash(carried)) { return { state: 'current', at }; }
+    if (fs.existsSync(at) && bundleTime(at) > bundleTime(carried)) { return { state: 'newer', at }; }
     try {
         fs.mkdirSync(folder, { recursive: true });
         // The new one beside, then in place: a DAW scanning meanwhile never sees half of it.
         const next = `${at}.new`;
         fs.rmSync(next, { recursive: true, force: true });
-        fs.cpSync(carried, next, { recursive: true });
+        fs.cpSync(carried, next, { recursive: true, preserveTimestamps: true });
         fs.rmSync(at, { recursive: true, force: true });
         fs.renameSync(next, at);
         return { state: 'installed', at };
