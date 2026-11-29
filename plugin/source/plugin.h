@@ -21,6 +21,9 @@
 
 namespace suonatore {
 
+/** The plugin's log, beside the sessions (never written from the audio thread). */
+void writeLog (const std::string& line);
+
 class Plugin : public Steinberg::Vst::SingleComponentEffect, public Steinberg::Vst::ChannelContext::IInfoListener
 {
 public:

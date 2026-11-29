@@ -29,13 +29,15 @@ add_subdirectory(${vst3sdk_SOURCE_DIR} ${PROJECT_BINARY_DIR}/vst3sdk)
 smtg_enable_vst3_sdk()
 
 # What the tests reach without the SDK.
-add_library(suonatore-core STATIC source/json.cpp source/player.cpp source/link.cpp source/sound.cpp source/audio.cpp)
+add_library(suonatore-core STATIC source/json.cpp source/player.cpp source/link.cpp source/sound.cpp source/audio.cpp source/capture.cpp)
 target_include_directories(suonatore-core PUBLIC source)
 
 smtg_add_vst3plugin(Suonatore
     source/entry.cpp
     source/plugin.cpp
     source/plugin.h
+    source/capturePlugin.cpp
+    source/capturePlugin.h
     source/version.h
     # The one-component base is not in the SDK's library.
     ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/vstsinglecomponenteffect.cpp

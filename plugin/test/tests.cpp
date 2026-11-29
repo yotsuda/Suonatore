@@ -18,6 +18,7 @@
 #endif
 
 #include "audio.h"
+#include "capture.h"
 #include "json.h"
 #include "link.h"
 #include "player.h"
@@ -520,8 +521,102 @@ static void testVoice ()
 	CHECK (map.agrees (3.97, 60) && map.agrees (4.03, 120) && map.agrees (5, 60) && !map.agrees (5, 120));
 }
 
+// Suonatore Capture (capture.h): the DAW's sound from a quarter to a quarter, played straight through, or a failure.
+static void testCapture ()
+{
+	// 1 quarter = 10 samples (qps 0.1); blocks of 8. The WAV's first sample is quarter 1 exactly.
+	std::vector<float> l (8), r (8);
+	auto fill = [&] (int base) { for (int i = 0; i < 8; ++i) { l[i] = static_cast<float> (base + i); r[i] = -l[i]; } };
+	Recorder rec (1024);
+	rec.arm (1, 3);
+	fill (0);
+	rec.block (false, 0, 0.1, l.data (), r.data (), 8);         // stopped: waits
+	CHECK (rec.state () == Recorder::State::Waiting);
+	rec.block (true, 0, 0.1, l.data (), r.data (), 8);          // q 0 to 0.8: before it yet
+	CHECK (rec.state () == Recorder::State::Waiting);
+	fill (8);
+	rec.block (true, 0.8, 0.1, l.data (), r.data (), 8);        // crosses q 1 at its third sample
+	CHECK (rec.state () == Recorder::State::Recording);
+	for (int k = 16; k < 40; k += 8)
+	{
+		fill (k);
+		rec.block (true, k * 0.1, 0.1, l.data (), r.data (), 8);
+	}
+	CHECK (rec.state () == Recorder::State::Done && std::abs (rec.at () - 3) < 1e-9);
+	std::vector<float> got;
+	CHECK (rec.drain (got) == 20);                               // q 1 to 3: 20 samples
+	CHECK (got.size () == 40 && got[0] == 10 && got[1] == -10 && got[38] == 29);
+
+	// A stop before the end, a jump (the ruler clicked, the score clicked), a start past the start: failed, and where.
+	Recorder stop (1024);
+	stop.arm (0, 4);
+	stop.block (true, 0, 0.1, l.data (), r.data (), 8);
+	stop.block (false, 0.8, 0.1, l.data (), r.data (), 8);
+	CHECK (stop.state () == Recorder::State::Failed && stop.why () == Recorder::Why::Stopped && std::abs (stop.at () - 0.8) < 1e-9);
+	Recorder jump (1024);
+	jump.arm (0, 4);
+	jump.block (true, 0, 0.1, l.data (), r.data (), 8);
+	jump.block (true, 0.8 + Recorder::Slack / 2, 0.1, l.data (), r.data (), 8);   // (a host's rounding: the same playing)
+	CHECK (jump.state () == Recorder::State::Recording);
+	jump.block (true, 0.2, 0.1, l.data (), r.data (), 8);
+	CHECK (jump.state () == Recorder::State::Failed && jump.why () == Recorder::Why::Jumped);
+	Recorder late (1024);
+	late.arm (0, 4);
+	late.block (true, 2, 0.1, l.data (), r.data (), 8);
+	CHECK (late.state () == Recorder::State::Failed && late.why () == Recorder::Why::NotFromStart);
+	Recorder off (1024);
+	off.arm (0, 4);
+	off.block (true, 0, 0.1, l.data (), r.data (), 8);
+	off.cancel ();
+	CHECK (off.state () == Recorder::State::Failed && off.why () == Recorder::Why::Cancelled);
+	off.reset ();
+	CHECK (off.state () == Recorder::State::Idle);
+	// The ring full (the writer not draining): failed, not torn.
+	Recorder full (12);
+	full.arm (0, 4);
+	full.block (true, 0, 0.1, l.data (), r.data (), 8);
+	full.block (true, 0.8, 0.1, l.data (), r.data (), 8);
+	CHECK (full.state () == Recorder::State::Failed && full.why () == Recorder::Why::Overrun);
+
+	// The WAV: float, stereo, the sizes in; read back as written. A discarded one is gone.
+	namespace fs = std::filesystem;
+	const fs::path dir = fs::temp_directory_path () / "suonatore-capture-test";
+	fs::create_directories (dir);
+	const std::string file = (dir / "take.wav").string ();
+	WavWriter w;
+	CHECK (w.open (file, 1000));
+	w.write (got, 20);
+	CHECK (w.close ());
+	Clip back;
+	std::string why;
+	CHECK (readWav (file, back, why) && back.rate == 1000 && back.left.size () == 20 && back.left[0] == 10 && back.right[19] == -29);
+	WavWriter gone;
+	CHECK (gone.open ((dir / "gone.wav").string (), 1000));
+	gone.discard ();
+	CHECK (!fs::exists (dir / "gone.wav"));
+
+	// The request, the claim (once), the status.
+	const std::string folder = (dir / "capture").string ();
+	fs::remove_all (folder);
+	fs::create_directories (folder);
+	{
+		std::ofstream req (fs::u8path (folder) / "request.json");
+		req << R"({"id":"t1","from":0,"to":32.5,"file":"C:\\x\\book.wav"})";
+	}
+	CaptureRequest q;
+	CHECK (readCaptureRequest (folder, q) && q.id == "t1" && q.to == 32.5 && q.file == "C:\\x\\book.wav" && !q.cancel);
+	CHECK (claimCapture (folder, "t1") && !claimCapture (folder, "t1"));
+	writeCaptureStatus (folder, "t1", "{\"state\":\"done\"}");
+	std::ifstream st (fs::u8path (folder) / "t1.json");
+	std::string text ((std::istreambuf_iterator<char> (st)), std::istreambuf_iterator<char> ());
+	CHECK (text == "{\"state\":\"done\"}");
+	st.close ();
+	fs::remove_all (dir);
+}
+
 int main ()
 {
+	testCapture ();
 	testVoice ();
 	testSound ();
 	testJson ();

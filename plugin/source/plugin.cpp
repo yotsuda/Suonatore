@@ -26,8 +26,6 @@ using namespace Steinberg::Vst;
 
 namespace suonatore {
 
-namespace {
-
 /** The plugin's log, beside the sessions (never written from the audio thread). */
 void writeLog (const std::string& line)
 {
@@ -43,6 +41,8 @@ void writeLog (const std::string& line)
 	std::strftime (stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", std::localtime (&now));
 	f << stamp << " " << line << "\n";
 }
+
+namespace {
 
 std::string utf8 (const TChar* s)
 {
