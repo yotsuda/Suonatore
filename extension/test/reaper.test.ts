@@ -3,9 +3,9 @@ import * as assert from 'node:assert/strict';
 import type { LinkSong } from '../src/lily.ts';
 import { DEFAULT_INSTRUMENT, lua, reaperSetupScript, stateJson } from '../src/reaper.ts';
 
-const part = (Name: string, Muted = false) => ({ Name, Channel: 0, Program: 0, Sung: false, InScore: !Muted, Muted, Notes: [], Pedals: [] });
+const part = (Name: string, Muted = false, Sung = false) => ({ Name, Channel: 0, Program: 0, Sung, InScore: !Muted, Muted, Notes: [], Pedals: [] });
 const SONG: LinkSong = {
-    Parts: [part('melody'), part('bass'), part('extra', true)],
+    Parts: [part('melody', false, true), part('bass'), part('extra', true)],
     Tempo: [{ Q: 0, Bpm: 120 }, { Q: 3, Bpm: 80 }, { Q: 4, Bpm: 120 }],
     Meters: [{ Q: 0, Num: 4, Den: 4 }, { Q: 8, Num: 3, Den: 4 }],
     Markers: [{ Q: 0, Name: 'A' }, { Q: 8, Name: 'B "two"' }],
@@ -16,8 +16,11 @@ describe('the REAPER set-up script (Lily# docs/daw-link-design.md §8)', () => {
     const script = reaperSetupScript({ path: 'C:\\songs\\book.lys', score: null, song: SONG, instrument: DEFAULT_INSTRUMENT, title: 'book' });
 
     it('gives each part a track with its state and its default mute', () => {
-        assert.match(script, /\{ name = "melody", muted = false, state = "\{\\"suonatore\\":1,\\"path\\":\\"C:\\\\\\\\songs\\\\\\\\book\.lys\\",\\"score\\":\\"\\",\\"part\\":\\"melody\\",\\"snapshot\\":null\}" \},/);
-        assert.match(script, /\{ name = "extra", muted = true, /);
+        // A sung part: its instrument muted, its voice on a track of its own after it.
+        assert.match(script, /\{ name = "melody", muted = true, voice = false, state = .*\},\n  \{ name = "melody \(voice\)", muted = false, voice = true, state = "\{\\"suonatore\\":1,.*\\"part\\":\\"melody \(voice\)\\"/);
+        assert.match(script, /\{ name = "bass", muted = false, voice = false, state = /);
+        assert.match(script, /\{ name = "melody", muted = true, voice = false, state = "\{\\"suonatore\\":1,\\"path\\":\\"C:\\\\\\\\songs\\\\\\\\book\.lys\\",\\"score\\":\\"\\",\\"part\\":\\"melody\\",\\"snapshot\\":null\}" \},/);
+        assert.match(script, /\{ name = "extra", muted = true, voice = false, /);
         // Suonatore sounds itself: no instrument by default; the ReaSynth an earlier set-up put there goes.
         assert.match(script, /local INSTRUMENT = ""\nlocal OLD_INSTRUMENT = "VSTi: ReaSynth \(Cockos\)"/);
         assert.match(script, /if n == OLD_INSTRUMENT and INSTRUMENT ~= OLD_INSTRUMENT then reaper\.TrackFX_Delete\(track, i\) end/);

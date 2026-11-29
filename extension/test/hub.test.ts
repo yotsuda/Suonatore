@@ -168,6 +168,34 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         assert.deepEqual(c.take(), [{ type: 'sound', soundFont: 'C:\\fonts\\b.sf2' }]);
     });
 
+    it('gives a voice\'s track the tempo map and its voice as audio, again when it is sung anew', async () => {
+        const hub = setup({ song: song([60]) }), c = new Conn();
+        let voices = [{ name: 'lead', file: 'C:\\stems\\lead-1.wav', at: -0.3 }];
+        let asked = 0;
+        hub.voices = async () => { asked++; return voices; };
+        hub.attach(c);
+        await hub.receive(c, hello('lead (voice)'));
+        const sent = c.take();
+        assert.deepEqual(sent.map(m => m.type), ['welcome', 'tempo', 'audio']);   // no part, no noPart
+        assert.deepEqual(sent[2], { type: 'audio', version: 1, file: 'C:\\stems\\lead-1.wav', at: -0.3 });
+        await hub.voicesChanged('C:\\songs\\book.lys');
+        assert.deepEqual(c.take(), [], 'the same voice: nothing');
+        voices = [{ name: 'lead', file: 'C:\\stems\\lead-2.wav', at: -0.3 }];
+        await hub.voicesChanged('c:/songs/BOOK.lys');
+        assert.deepEqual(c.take(), [{ type: 'audio', version: 2, file: 'C:\\stems\\lead-2.wav', at: -0.3 }]);
+        voices = [];
+        await hub.voicesChanged('C:\\songs\\book.lys');
+        const none = c.take();
+        assert.equal(none[0].state, 'noVoice');
+        // A part's track is not asked for voices.
+        const p = new Conn();
+        hub.attach(p);
+        asked = 0;
+        await hub.receive(p, hello('lead'));
+        assert.equal(asked, 0);
+        assert.ok(p.take().some(m => m.type === 'part'));
+    });
+
     it('reads a path the same whatever its spelling', () => {
         assert.equal(pathKey('C:\\Songs\\Book.lys', 'win32'), pathKey('c:/songs/book.lys', 'win32'));
         assert.notEqual(pathKey('/songs/Book.lys', 'linux'), pathKey('/songs/book.lys', 'linux'));

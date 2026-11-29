@@ -20,6 +20,9 @@ interface LilySharpLink {
     follow?(lys: vscode.Uri, at: { playing: boolean; q: number; bpm: number } | null): void;
     /** The sound font the preview plays: the plugins play the parts through it (a Lily# before it has none). */
     soundFont?(): string | undefined;
+    /** The stems (Lily# docs/stems-api-design.md): the voices as audio for the voices' tracks. */
+    renderStems?(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
+    onDidChangeStems?: vscode.Event<vscode.Uri>;
 }
 
 let session: Session | undefined;
@@ -83,6 +86,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
         if (e.affectsConfiguration('lilysharp.playback.soundFont')) { session?.hub.soundFontChanged(); }
     }));
+
+    // The voices' tracks: Lily#'s stems, the voices alone (Cantoria sings them — seconds), on the score's
+    // seconds; sung anew after an edit (onDidChangeStems), each voice track is told its new WAV.
+    session.hub.voices = async (file, score) => {
+        if (!api.renderStems) { throw new Error('this Lily# gives no voices (its stems)'); }
+        const stems = await api.renderStems(vscode.Uri.file(file), { score: score ?? undefined, withoutRecording: true, voicesOnly: true });
+        for (const n of stems.notes) { log(`voices: ${n}`); }
+        return stems.stems.filter(s => s.kind === 'voice').map(s => ({ name: s.name, file: s.file, at: s.at }));
+    };
+    if (api.onDidChangeStems) {
+        context.subscriptions.push(api.onDidChangeStems(uri => { if (uri.scheme === 'file') { void session?.hub.voicesChanged(uri.fsPath); } }));
+    }
 
     const documents = () => vscode.workspace.textDocuments
         .filter(d => d.languageId === 'lilysharp' && d.uri.scheme === 'file').map(d => d.uri.fsPath);

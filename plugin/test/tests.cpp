@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdlib>
 
+#include "audio.h"
 #include "json.h"
 #include "link.h"
 #include "player.h"
@@ -285,8 +286,70 @@ static void testSound ()
 	CHECK (loadFont ("C:/nowhere/none.sf2", why) == nullptr && why.find ("no sound font") != std::string::npos);
 }
 
+// A voice's track (audio.h): a WAV read (16-bit mono, 32-bit float stereo), the score's seconds at a quarter by
+// the tempo map, and the clip placed by them — from its `at`, before which and after which it is silent.
+static void writeWav (const std::string& path, int format, int bits, int channels, int rate, const std::vector<float>& frames)
+{
+	std::ofstream f (path, std::ios::binary);
+	const int bytes = bits / 8;
+	const uint32_t data = static_cast<uint32_t> (frames.size () / channels * channels * bytes);
+	auto u32 = [&] (uint32_t v) { f.write (reinterpret_cast<const char*> (&v), 4); };
+	auto u16 = [&] (uint16_t v) { f.write (reinterpret_cast<const char*> (&v), 2); };
+	f.write ("RIFF", 4); u32 (36 + data); f.write ("WAVEfmt ", 8); u32 (16);
+	u16 (static_cast<uint16_t> (format)); u16 (static_cast<uint16_t> (channels)); u32 (rate); u32 (rate * channels * bytes);
+	u16 (static_cast<uint16_t> (channels * bytes)); u16 (static_cast<uint16_t> (bits));
+	f.write ("data", 4); u32 (data);
+	for (float x : frames)
+	{
+		if (format == 3) f.write (reinterpret_cast<const char*> (&x), 4);
+		else { int16_t s = static_cast<int16_t> (x * 32767); f.write (reinterpret_cast<const char*> (&s), 2); }
+	}
+}
+
+static void testVoice ()
+{
+	namespace fs = std::filesystem;
+	const auto dir = fs::temp_directory_path () / "suonatore-tests-voice";
+	fs::create_directories (dir);
+	Clip mono, stereo;
+	std::string why;
+	writeWav ((dir / "mono.wav").string (), 1, 16, 1, 24000, {0.5f, -0.5f, 0.25f});
+	CHECK (readWav ((dir / "mono.wav").string (), mono, why));
+	CHECK (mono.rate == 24000 && mono.left.size () == 3 && std::abs (mono.left[1] + 0.5f) < 1e-3 && mono.right[0] == mono.left[0]);
+	writeWav ((dir / "stereo.wav").string (), 3, 32, 2, 48000, {0.1f, 0.2f, 0.3f, 0.4f});
+	CHECK (readWav ((dir / "stereo.wav").string (), stereo, why));
+	CHECK (stereo.left.size () == 2 && stereo.left[1] == 0.3f && stereo.right[1] == 0.4f);
+	CHECK (!readWav ((dir / "none.wav").string (), stereo, why) && why.find ("no voice") != std::string::npos);
+	fs::remove_all (dir);
+
+	// 120 bpm for 4 quarters (2 s), then 60: q 6 is 2 + 2 = 4 s.
+	TempoMap map;
+	json::Value t;
+	CHECK (json::parse (R"({"type":"tempo","tempo":[[0,120],[4,60]]})", t) && tempoOf (t, map));
+	CHECK (std::abs (map.secondsAt (2) - 1) < 1e-9 && std::abs (map.secondsAt (6) - 4) < 1e-9);
+
+	// A clip of a ramp (sample k is k), starting at the score's 1 s, at the output's own rate.
+	Clip ramp;
+	ramp.rate = 1000;
+	ramp.at = 1;
+	for (int k = 0; k < 1000; ++k) { ramp.left.push_back (static_cast<float> (k)); ramp.right.push_back (static_cast<float> (-k)); }
+	std::vector<float> l (10, 0.f), r (10, 0.f);
+	playClip (ramp, 1.5, 1000, l.data (), r.data (), 10);   // from its sample 500
+	CHECK (l[0] == 500 && l[9] == 509 && r[0] == -500);
+	std::fill (l.begin (), l.end (), 0.f);
+	playClip (ramp, 0.995, 1000, l.data (), r.data (), 10); // 5 samples before it starts
+	CHECK (l[0] == 0 && l[4] == 0 && l[5] == 0 && l[6] == 1);
+	std::fill (l.begin (), l.end (), 0.f);
+	playClip (ramp, 0.5, 2000, l.data (), r.data (), 10);   // before it, at another rate: nothing
+	CHECK (l[9] == 0);
+	std::fill (l.begin (), l.end (), 0.f);
+	playClip (ramp, 1.25, 2000, l.data (), r.data (), 4);   // the output at twice its rate: half steps
+	CHECK (l[0] == 250 && std::abs (l[1] - 250.5f) < 1e-4);
+}
+
 int main ()
 {
+	testVoice ();
 	testSound ();
 	testJson ();
 	testSnapshot ();

@@ -16,6 +16,7 @@
 
 #include "link.h"
 #include "player.h"
+#include "audio.h"
 #include "sound.h"
 
 namespace suonatore {
@@ -66,6 +67,13 @@ private:
 	std::mutex loadLock;
 	std::condition_variable loadWake;
 	std::string fontWanted, fontLoaded;
+	// A voice's track (audio.h): the voice's WAV and where it starts, and Lily#'s tempo map to place it by.
+	Slot<Clip> clip;
+	Slot<TempoMap> tempo;
+	std::string clipWanted, clipLoaded;
+	double clipAt = 0;
+	void wantClip (const std::string& file, double at);
+	void heard (const std::string& type, const json::Value& m);
 	bool loaderStop = false;
 	std::thread loader;
 	void wantFont (const std::string& path);

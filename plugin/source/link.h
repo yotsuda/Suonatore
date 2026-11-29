@@ -54,9 +54,9 @@ class Link
 {
 public:
 	using Log = std::function<void (const std::string&)>;
-	using SoundFont = std::function<void (const std::string&)>;
-	/** soundFont: told the session's sound font (docs/DESIGN.md §2.4 `sound`), on the link's thread. */
-	Link (SnapshotSlot& slot, Log log, SoundFont soundFont = {});
+	using Heard = std::function<void (const std::string& type, const json::Value& message)>;
+	/** heard: the messages the plugin acts on itself — `sound`, `audio`, `tempo` (docs/DESIGN.md §2.4) — on the link's thread. */
+	Link (SnapshotSlot& slot, Log log, Heard heard = {});
 	~Link ();
 
 	/** The track as the state says it; and the DAW's name for the track (the part when the state names none). */
@@ -84,7 +84,7 @@ private:
 
 	SnapshotSlot& slot;
 	Log log;
-	SoundFont soundFont;
+	Heard heard;
 	mutable std::mutex lock;
 	TrackRef stated;
 	std::string trackName;

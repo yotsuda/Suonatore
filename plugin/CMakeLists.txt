@@ -29,7 +29,7 @@ add_subdirectory(${vst3sdk_SOURCE_DIR} ${PROJECT_BINARY_DIR}/vst3sdk)
 smtg_enable_vst3_sdk()
 
 # What the tests reach without the SDK.
-add_library(suonatore-core STATIC source/json.cpp source/player.cpp source/link.cpp source/sound.cpp)
+add_library(suonatore-core STATIC source/json.cpp source/player.cpp source/link.cpp source/sound.cpp source/audio.cpp)
 target_include_directories(suonatore-core PUBLIC source)
 
 smtg_add_vst3plugin(Suonatore

@@ -105,7 +105,7 @@ tresult PLUGIN_API Plugin::initialize (FUnknown* context)
 	addEventOutput (STR16 ("The part"), 16);
 	parameters.addParameter (STR16 ("Sound"), nullptr, 1, 1, ParameterInfo::kCanAutomate, SoundParam);
 	loader = std::thread ([this] { loadFonts (); });
-	link = std::make_unique<Link> (slot, writeLog, [this] (const std::string& font) { wantFont (font); });
+	link = std::make_unique<Link> (slot, writeLog, [this] (const std::string& type, const json::Value& m) { heard (type, m); });
 	// The DAW: its name, as it gives it, and its program — the plugin runs inside it.
 	std::string hostName;
 	if (FUnknownPtr<IHostApplication> host {context})
@@ -131,6 +131,33 @@ tresult PLUGIN_API Plugin::terminate ()
 	return SingleComponentEffect::terminate ();
 }
 
+void Plugin::heard (const std::string& type, const json::Value& m)
+{
+	if (type == "sound" && m["soundFont"].isString ())
+		wantFont (m["soundFont"].string);
+	else if (type == "audio" && m["file"].isString ())
+		wantClip (m["file"].string, m["at"].num ());
+	else if (type == "tempo")
+	{
+		auto map = std::make_unique<TempoMap> ();
+		if (tempoOf (m, *map))
+			tempo.publish (std::move (map));
+	}
+}
+
+void Plugin::wantClip (const std::string& file, double at)
+{
+	{
+		std::lock_guard<std::mutex> g (loadLock);
+		if (file == clipWanted && at == clipAt)
+			return;
+		clipWanted = file;
+		clipAt = at;
+		clipLoaded.clear (); // (the same file sung again: read anew)
+	}
+	loadWake.notify_all ();
+}
+
 void Plugin::wantFont (const std::string& path)
 {
 	{
@@ -149,9 +176,29 @@ void Plugin::loadFonts ()
 	std::unique_lock<std::mutex> lock (loadLock);
 	for (;;)
 	{
-		loadWake.wait (lock, [this] { return loaderStop || fontWanted != fontLoaded; });
+		loadWake.wait (lock, [this] { return loaderStop || fontWanted != fontLoaded || clipWanted != clipLoaded; });
 		if (loaderStop)
 			return;
+		if (clipWanted != clipLoaded)
+		{
+			// A voice: its WAV, read here (a few MB), then handed to the audio thread.
+			const std::string file = clipWanted;
+			const double at = clipAt;
+			clipLoaded = file;
+			lock.unlock ();
+			auto next = std::make_unique<Clip> ();
+			std::string why;
+			if (readWav (file, *next, why))
+			{
+				next->at = at;
+				writeLog ("[voice] " + file + " from " + std::to_string (at) + " s, " + std::to_string (next->left.size () / next->rate) + " s long");
+				clip.publish (std::move (next));
+			}
+			else
+				writeLog ("[voice] " + why);
+			lock.lock ();
+			continue;
+		}
 		const std::string path = fontWanted;
 		fontLoaded = path;
 		lock.unlock ();
@@ -279,9 +326,9 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 	if (s && soundWasOn && !on)
 		s->silence ();   // turned off: its notes let go
 	soundWasOn = on;
-	// The part through the sound font, the events at their samples.
-	if (s && on && data.numOutputs > 0 && data.outputs[0].numChannels >= 2 && data.symbolicSampleSize == kSample32 &&
-	    data.outputs[0].channelBuffers32 && data.numSamples <= maxBlock)
+	const bool out32 = data.numOutputs > 0 && data.outputs[0].numChannels >= 2 && data.symbolicSampleSize == kSample32 && data.outputs[0].channelBuffers32;
+	// The part through the sound font, the events at their samples (it writes the buffer; the voice is added after).
+	if (s && on && out32 && data.numSamples <= maxBlock)
 	{
 		if (const Snapshot* snap = slot.load ())
 			s->program (snap->program);
@@ -306,6 +353,14 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 			s->render (left + at, right + at, data.numSamples - at);
 		data.outputs[0].silenceFlags = 0;
 	}
+	// A voice's track: its WAV where the DAW is — the place in quarters put in the score's seconds.
+	if (on && out32 && playing)
+		if (const Clip* c = clip.load (); c)
+			if (const TempoMap* map = tempo.load (); map)
+			{
+				playClip (*c, map->secondsAt (q), sampleRate, data.outputs[0].channelBuffers32[0], data.outputs[0].channelBuffers32[1], data.numSamples);
+				data.outputs[0].silenceFlags = 0;
+			}
 	return kResultOk;
 }
 
@@ -317,14 +372,21 @@ tresult PLUGIN_API Plugin::getState (IBStream* state)
 		return kResultFalse;
 	const TrackRef t = link->track ();
 	const Snapshot* s = slot.load ();
-	std::string font;
+	std::string font, voice;
+	double voiceAt = 0;
 	{
 		std::lock_guard<std::mutex> g (loadLock);
 		font = fontWanted;
+		voice = clipWanted;
+		voiceAt = clipAt;
 	}
+	char at[32];
+	std::snprintf (at, sizeof at, "%.6f", voiceAt);
+	const std::string map = link->tempoMessage ();
 	std::string text = "{\"suonatore\":1,\"path\":" + json::quote (t.path) + ",\"score\":" + json::quote (t.score) +
 	                   ",\"part\":" + json::quote (t.part) + ",\"sound\":" + (soundOn.load () ? "true" : "false") +
-	                   ",\"soundFont\":" + json::quote (font) + ",\"snapshot\":" + (s && !s->message.empty () ? s->message : std::string ("null")) + "}";
+	                   ",\"soundFont\":" + json::quote (font) + ",\"voice\":{\"file\":" + json::quote (voice) + ",\"at\":" + at + "}" +
+	                   ",\"tempo\":" + (map.empty () ? std::string ("null") : map) + ",\"snapshot\":" + (s && !s->message.empty () ? s->message : std::string ("null")) + "}";
 	int32 written = 0;
 	return state->write (text.data (), static_cast<int32> (text.size ()), &written);
 }
@@ -352,6 +414,11 @@ tresult PLUGIN_API Plugin::setState (IBStream* state)
 	setParamNormalized (SoundParam, on ? 1.0 : 0.0);
 	if (!v["soundFont"].str ().empty ())
 		wantFont (v["soundFont"].str ());
+	// A voice's track: its WAV and the tempo map it is placed by, as saved.
+	if (!v["voice"]["file"].str ().empty ())
+		wantClip (v["voice"]["file"].str (), v["voice"]["at"].num ());
+	if (v["tempo"].isObject ())
+		heard ("tempo", v["tempo"]);
 	const json::Value& snap = v["snapshot"];
 	if (snap.isObject ())
 	{

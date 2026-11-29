@@ -5,6 +5,7 @@
 // and writes the tempo map and the section markers. Run again, it keeps the tracks it made (and the
 // instrument and mute the user chose) and adds what is new. One undo step.
 
+import { VOICE_SUFFIX } from './hub.ts';
 import type { LinkSong } from './lily.ts';
 
 export interface ReaperSetup {
@@ -49,7 +50,12 @@ export function reaperSetupScript(o: ReaperSetup): string {
     for (const t of s.Tempo) { rows.set(t.Q, { ...rows.get(t.Q), bpm: t.Bpm }); }
     for (const m of s.Meters) { rows.set(m.Q, { ...rows.get(m.Q), num: m.Num, den: m.Den }); }
     const tempo = [...rows.entries()].sort((a, b) => a[0] - b[0]);
-    const parts = s.Parts.map(p => `  { name = ${lua(p.Name)}, muted = ${p.Muted}, state = ${lua(stateJson(o.path, o.score, p.Name))} },`);
+    // Each part's track; a sung part's voice on a track of its own after it (`NAME (voice)`), and the part's
+    // instrument muted, as the preview has a voice stand in for its instrument (owner's request 2026-11-29).
+    const parts = s.Parts.flatMap(p => [
+        `  { name = ${lua(p.Name)}, muted = ${p.Muted || p.Sung}, voice = false, state = ${lua(stateJson(o.path, o.score, p.Name))} },`,
+        ...(p.Sung ? [`  { name = ${lua(p.Name + VOICE_SUFFIX)}, muted = ${p.Muted}, voice = true, state = ${lua(stateJson(o.path, o.score, p.Name + VOICE_SUFFIX))} },`] : []),
+    ]);
     return `-- Suonatore: REAPER made ready for ${o.title} (written by the Suonatore extension; run it again after
 -- the score changes its parts or its tempo). One undo step.
 local proj = 0
@@ -118,7 +124,7 @@ for _, p in ipairs(parts) do
     reaper.GetSetMediaTrackInfo_String(track, "P_NAME", p.name, true)
     fx = reaper.TrackFX_AddByName(track, SUONATORE, false, -1)
     if fx < 0 then missing[#missing + 1] = "Suonatore" end
-    if INSTRUMENT ~= "" and reaper.TrackFX_AddByName(track, INSTRUMENT, false, -1) < 0 then missing[#missing + 1] = INSTRUMENT end
+    if INSTRUMENT ~= "" and not p.voice and reaper.TrackFX_AddByName(track, INSTRUMENT, false, -1) < 0 then missing[#missing + 1] = INSTRUMENT end
     -- As the score has it: a part the score does not sound starts muted.
     reaper.SetMediaTrackInfo_Value(track, "B_MUTE", p.muted and 1 or 0)
     made = made + 1

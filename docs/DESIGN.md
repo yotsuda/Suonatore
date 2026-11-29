@@ -52,6 +52,7 @@ TCP の上に、**4 バイトの長さ（リトルエンディアンの符号な
 | `error` | `message` | `hello` が正しくない（合言葉・版）。送ったあと切る |
 | `tempo` | `key`（地図の指紋）・`tempo`: `[[q, bpm], …]`・`meters`: `[[q, num, den], …]`・`markers`: `[[q, name], …]`・`end` | `welcome` の直後と、地図・マーカー・終わりが変わったとき |
 | `part` | `version`（このつなぎで 1 から増える）・`name`・`channel`（0–15）・`program`（GM 0–127 か null）・`muted`（既定でミュート）・`inScore`・`notes`: `[[q, len, key, vel, ch, bend], …]`（q の順）・`pedals`: `[[q, down], …]` | `welcome` の直後と、そのパートの中身が変わったとき（変わらなければ送らない） |
+| `audio` | `version`・`file`（WAV）・`at`（その最初の標本が鳴る、楽譜の秒＝書かれたテンポの秒。負もある） | 歌声のトラック（パート名が `NAME (voice)`）に、`welcome` と `tempo` の後、歌声ができたとき・歌い直したとき。プラグインは `tempo` の地図で DAW の四分音符を楽譜の秒に直して鳴らす（§3.7） |
 | `sound` | `soundFont`（ファイルの場所） | `welcome` の直後と、Lily# のサウンドフォントが変わったとき。プラグインはこれで鳴らす（.sf2・.sf3。§3.6） |
 | `status` | `state`: `"ok"`・`"noPart"`（その名前のパートが無い）・`"error"`（楽譜にエラー・ファイルが無い）・`message` | 状態が変わったとき。`noPart`・`error` のあいだ、プラグインは最後の `part` で鳴らし続けてよい |
 
@@ -174,6 +175,22 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   16 bit で持つよう TinySoundFont を直す（後で）。
 - 確かめ: `suonatore-tests`（フルートの A4 が 440 Hz・打楽器が鳴る・DLS と無いファイルは理由つきで断る）・REAPER（Lily# の Lab
   `sessions/p1426/suonatore-sound`: 準備で Suonatore だけのトラック・Sound オン・読み終えて書き出した旋律の高さが Lily# の音のとおり 72…84）。
+
+### 3.7 歌声のトラック（オーナーの依頼 2026-11-29「歌声も REAPER のトラックに」）
+
+- 歌声は音符ではなく Cantoria が歌った音声＝Lily# の stems API（`renderStems`・新しい `voicesOnly`＝パートを描かず声だけ・録音は除く）から、
+  声ごとの WAV と楽譜の秒の `at` をもらう。歌い直し（Lily# の `onDidChangeStems`・編集の約 1.5 秒後）で送り直す。
+- トラックの名前 `NAME (voice)`（Lily# の和音のトラック `NAME (chords)` と同じ形）＝そのトラックの Suonatore は歌声のトラック。hub は
+  `tempo` と `audio` を送り、`part` は送らない（`noPart` も言わない）。声が無ければ `noVoice`（理由つき）。
+- プラグイン（`audio.cpp`）: WAV（PCM 16/24/32・float 32・モノ／ステレオ）を読み込みのスレッドで読む → 差し替え。音声のスレッドは
+  `tempo` の地図で DAW の四分音符を楽譜の秒に直し（`TempoMap::secondsAt`）、そこから WAV を線形補間で足す（ブロックの中は実時間で進む）。
+  サウンドフォントの音の後に足す（Synth は書く・声は足す）。状態に声の `file`・`at` と `tempo` を保存＝VS Code 無しでも鳴る。
+- 準備のスクリプト: 歌うパート（Lily# の `Sung`）の後ろに `NAME (voice)` のトラック（Suonatore だけ）。歌うパートの楽器のトラックは既定で
+  ミュート（プレビューと同じく声が楽器の代わり）。2 つ目の声（`melody#2`）のトラックはまだ作らない。
+- 確かめ: `suonatore-tests`（WAV 2 種・地図の秒・位置合わせ）・拡張の網（歌声のトラックに tempo と audio・歌い直しで新しい WAV・声が無いと
+  noVoice・パートのトラックは声を訊かない）・REAPER（Lily# の Lab `sessions/p1426/suonatore-voice`: NEUTRINO の AKANE で「さくらさくら」
+  の旋律。melody（ミュート）と melody (voice)・声の WAV 7.8 秒を約 8 秒で受け取る・書き出しの高さ 60 62 83 84 67 69 83 72＝8 音中 6 音が
+  楽譜どおり、2 音は子音で倍音を拾った）。
 
 ### 3.5 パッケージとこの PC への配置（2026-11-29）
 

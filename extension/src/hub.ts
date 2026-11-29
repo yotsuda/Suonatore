@@ -27,6 +27,7 @@ interface Peer {
     lastPart?: string;
     lastTempo?: string;
     lastStatus?: string;
+    lastAudio?: string;
     transport?: Transport;
 }
 
@@ -35,6 +36,13 @@ export function pathKey(path: string, platform: string = process.platform): stri
     const p = path.replace(/\\/g, '/').replace(/\/+$/, '');
     return platform === 'win32' || platform === 'darwin' ? p.toLowerCase() : p;
 }
+
+/** A voice of the song, as Lily#'s stems give it: its name (the part it sings, `melody#2` for a second), its WAV, and where it starts in the score's seconds. */
+export interface Voice { name: string; file: string; at: number }
+/** A voice's track is named after the part it sings and ` (voice)` (as Lily# names a chord track `NAME (chords)`). */
+export const VOICE_SUFFIX = ' (voice)';
+export const isVoice = (t: Track) => t.part.endsWith(VOICE_SUFFIX);
+export const voiceOf = (t: Track) => t.part.slice(0, -VOICE_SUFFIX.length);
 
 const songKey = (t: Track) => `${pathKey(t.path)}\n${t.score ?? ''}`;
 
@@ -50,6 +58,10 @@ export class Hub {
     onHello: (plugin: Plugin) => void = () => { };
     /** The sound font the plugins play the parts through (Lily#'s preview's); undefined: none to tell. */
     soundFont: () => string | undefined = () => undefined;
+    /** The voices of a song as audio (Lily#'s stems): each a WAV and the score's second it starts at. */
+    voices: (path: string, score: string | null) => Promise<Voice[]> = async () => [];
+    /** Voices being fetched, as songs are (the latest wins). */
+    private readonly fetchingVoices = new Map<string, { again: boolean }>();
 
     private readonly songs: SongSource;
     private readonly token: string;
@@ -99,6 +111,13 @@ export class Hub {
         for (const p of this.peers) { if (p.track) { p.conn.send({ type: 'sound', soundFont: font }); } }
     }
 
+    /** A song's voices may have changed (Lily#'s onDidChangeStems: sung again after an edit): its voice tracks hear them. */
+    async voicesChanged(path: string): Promise<void> {
+        const key = pathKey(path);
+        const keys = new Set([...this.peers].filter(p => p.track && isVoice(p.track) && pathKey(p.track.path) === key).map(p => songKey(p.track!)));
+        await Promise.all([...keys].map(k => this.refreshVoices(k)));
+    }
+
     /** A song may have changed (Lily#'s onDidChangeSong): every track on that file hears what changed. */
     async songChanged(path: string): Promise<void> {
         const key = pathKey(path);
@@ -126,7 +145,38 @@ export class Hub {
             if (font) { peer.conn.send({ type: 'sound', soundFont: font }); }
         }
         this.onTracksChanged();
+        peer.lastAudio = undefined;
         await this.refresh(songKey(peer.track));
+        if (isVoice(peer.track)) { await this.refreshVoices(songKey(peer.track)); }
+    }
+
+    private async refreshVoices(key: string): Promise<void> {
+        const busy = this.fetchingVoices.get(key);
+        if (busy) { busy.again = true; return; }
+        const state = { again: false };
+        this.fetchingVoices.set(key, state);
+        try {
+            do {
+                state.again = false;
+                const first = [...this.peers].find(p => p.track && isVoice(p.track) && songKey(p.track) === key);
+                if (!first) { return; }
+                let voices: Voice[] = [], problem: string | undefined;
+                try { voices = await this.voices(first.track!.path, first.track!.score); } catch (e) { problem = e instanceof Error ? e.message : String(e); }
+                for (const peer of [...this.peers].filter(p => p.track && isVoice(p.track) && songKey(p.track) === key)) {
+                    const name = voiceOf(peer.track!);
+                    const v = voices.find(x => x.name === name);
+                    if (!v) {
+                        this.status(peer, 'noVoice', problem ?? `${name}: no voice sings it (is the part sung, and Cantoria installed?)`);
+                        continue;
+                    }
+                    const text = JSON.stringify(v);
+                    if (text !== peer.lastAudio) { peer.conn.send({ type: 'audio', version: ++peer.version, file: v.file, at: v.at }); peer.lastAudio = text; }
+                    this.status(peer, 'ok', '');
+                }
+            } while (state.again);
+        } finally {
+            this.fetchingVoices.delete(key);
+        }
     }
 
     private refuse(peer: Peer, message: string): void {
@@ -165,6 +215,7 @@ export class Hub {
         if (song.Error) { this.status(peer, 'error', song.Error); return; }
         const tempo = tempoMessage(song), tempoText = JSON.stringify(tempo);
         if (tempoText !== peer.lastTempo) { peer.conn.send(tempo); peer.lastTempo = tempoText; }
+        if (isVoice(peer.track!)) { return; }   // (its voice comes from refreshVoices)
         const part = song.Parts.find(p => p.Name === peer.track!.part);
         if (!part) {
             this.status(peer, 'noPart', `${peer.track!.part}: no such part in this song (${song.Parts.map(p => p.Name).join(', ') || 'none'})`);

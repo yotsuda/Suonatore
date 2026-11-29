@@ -128,7 +128,7 @@ std::string frame (const std::string& json)
 	return out + json;
 }
 
-Link::Link (SnapshotSlot& s, Log l, SoundFont f) : slot (s), log (std::move (l)), soundFont (std::move (f))
+Link::Link (SnapshotSlot& s, Log l, Heard h) : slot (s), log (std::move (l)), heard (std::move (h))
 {
 #ifdef _WIN32
 	WSADATA wsa;
@@ -240,8 +240,12 @@ bool Link::handle (const std::string& text, bool& refused)
 	}
 	else if (type == "tempo")
 	{
-		std::lock_guard<std::mutex> g (lock);
-		lastTempo = text;
+		{
+			std::lock_guard<std::mutex> g (lock);
+			lastTempo = text;
+		}
+		if (heard)
+			heard (type, m);
 	}
 	else if (type == "part")
 	{
@@ -254,10 +258,10 @@ bool Link::handle (const std::string& text, bool& refused)
 			say ("playing " + m["name"].str () + " (version " + std::to_string (v) + ", " + std::to_string (n) + " notes)");
 		}
 	}
-	else if (type == "sound")
+	else if (type == "sound" || type == "audio")
 	{
-		if (soundFont && m["soundFont"].isString ())
-			soundFont (m["soundFont"].string);
+		if (heard)
+			heard (type, m);
 	}
 	else if (type == "status")
 	{
