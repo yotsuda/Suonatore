@@ -1,6 +1,6 @@
 # Suonatore — 引き継ぎ
 
-最終更新 2026-11-29（夜）。製品の絵と決定は Lily# の `docs/daw-link-design.md`、中身と経緯は `docs/DESIGN.md`（§3.x が段ごと、末尾に
+最終更新 2026-11-30（朝）。製品の絵と決定は Lily# の `docs/daw-link-design.md`、中身と経緯は `docs/DESIGN.md`（§3.x が段ごと、末尾に
 2026-11-29 の各節）。
 
 ## 今どこまで
@@ -13,7 +13,11 @@
 - **Cubase**: LE は .mid と手順・Pro は DAWproject（新しい空のプロジェクトに読み込む）＋テンポの読み直しは .smt（ファイル > 読み込み >
   テンポトラック）。手順は Suonatore の専用画面（パスの横に Copy）。**DAWproject の状態にパートを書かない**＝トラック名がパート
   （Cubase が 2 つのトラックの状態を取り違えた）。Cubase の音源で鳴らす＝新しいトラックの入力を Suonatore の「The part」に・モニター
-  オン（オーナーが鳴らせた）。▶ で Cubase を鳴らすのは **MMC の実験待ち**（下）。
+  オン（オーナーが鳴らせた）。**プレビューの ▶ で Cubase が鳴る**（2026-11-30、オーナーが確かめた）: MMC は Cubase 16 で効かず、
+  自作の MIDI Remote スクリプト（`cubaseBridge.ts`、起動時に Documents の MIDI Remote に置く＝書き換えたら Cubase を開き直す）へ
+  loopMIDI 経由で CC と SysEx（`midiOut.ts`＝PowerShell の常駐）。A-B だけ＝聞こえる位置が B に来たら停止を送る・繰り返し＝Cubase の
+  サイクル・一時停止＝停止して位置を覚え、もう一度でそこから（Cubase は停止で開始位置へ戻ることがある）。前提: loopMIDI と、
+  スタジオ > MIDI Remote で「Suonatore - Bridge」が見えること。▶ のツールチップが「Play in Cubase」ならつながっている。
 - **プラグイン**: サウンドフォント・16 bit・-10 dB・歌声のトラック。ループの終わりのブロックを分ける（`cycleSplit`）・巻き戻りで 1 ブロック
   前の音符も鳴らす・半拍以内の前への小さな飛びはシークにしない（`CatchUp`）・長さ 0 のブロックは何もしない・巻き戻りと停止で音源の
   全音を止める（`AllOff`）・止まって 1 秒鳴っていたらログ。位置に時刻（`at`）と先行時間（`lead`、`Ahead`）とループの範囲を付けて送る。
@@ -32,16 +36,16 @@
   閉じてから `plugin/tools/install.ps1`。入った版は `Get-FileHash` で build・同梱と比べる。
 - Lily# の拡張もデプロイが要る（オーナーの仕事・Deploy-Lsp）。入った版は `~/.vscode/extensions/yotsuda.lilysharp-*/out` を **その変更に
   固有の文字列**で grep して確かめる（似た文字列で「入っている」と誤った）。
-- 網: `extension` で `npm test`（59）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（166、validator 47）。cmake は VS 2026 の
+- 網: `extension` で `npm test`（63）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（171、validator 47）。cmake は VS 2026 の
   `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`。
 - 実機の確かめは Lily# の Lab `sessions/p1426/suonatore-*`（`go.ps1`）。**REAPER が開いていると走らない**。
   ⚠️ `go.ps1` を呼ぶ前に `plugin.log` を消すと、オーナーの REAPER のログまで消える＝REAPER が開いていないことを先に確かめてから消す。
 
 ## まだのこと（候補）
 
-- **Cubase の MMC の実験**（▶ で Cubase を鳴らす）: loopMIDI Port はこの PC にある。Lab `sessions/p1426/cubase-mmc/mmc.ps1`
-  （`-List`・`-Do locateplay -Seconds 8.571`・`-Do stop`）。オーナーが Cubase Pro の「プロジェクト同期設定」で MMC 入力を loopMIDI に
-  してから送る。
+- Cubase の Bridge スクリプトは名前に「loopMIDI」を含むポートにつながる＝ほかの用途の loopMIDI の MIDI も届く。専用のポート名にする案。
+  手で送る道具は Lab `sessions/p1426/cubase-mmc/mmc.ps1`（`-Do cc`・`-Do set`）。
+- 未確認: Cubase の `.smt` の読み込み・REAPER のループだけのボタン・曲の途中のループでの歌声。
 - Cubase の音源の音で MP4: Cubase でミックスダウン → Lily# の録音として付ける。小節の対応は楽譜のテンポから計算できる＝Suonatore が
   書き出す案（未決定）。
 - 歌声の 2 つ目（`melody#2`）のトラック・`bend`（四分音）・プラグインの画面・macOS／Linux のビルド。repo は private（オーナー決定）。
