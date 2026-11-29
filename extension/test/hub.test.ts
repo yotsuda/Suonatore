@@ -163,6 +163,9 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         assert.deepEqual([hub.tracks()[0].transport?.cycleStart, hub.tracks()[0].transport?.cycleEnd], [8, 16]);
         await hub.receive(c, { type: 'transport', playing: true, q: 9, bpm: 120, num: 4, den: 4, at: 1, cycleStart: 8, cycleEnd: 8 });
         assert.equal(hub.tracks()[0].transport?.cycleEnd, undefined);
+        // …and how far ahead of what is heard the DAW computes.
+        await hub.receive(c, { type: 'transport', playing: true, q: 9, bpm: 120, num: 4, den: 4, at: 1, lead: 195.5 });
+        assert.equal(hub.tracks()[0].transport?.lead, 195.5);
         hub.detach(c);
         assert.equal(hub.tracks().length, 0);
     });

@@ -281,6 +281,22 @@ static void testPlayer ()
 		CHECK (next.empty () && zp.sounding () == 1 && zp.jumps.load () == 0);
 	}
 
+	// How far ahead of what is heard the DAW computes: REAPER fills 0.2 s ahead at once as it starts, then keeps there;
+	// a jump keeps it; a stop starts it again from 0 (owner's report 2026-11-29: the first notes never lit).
+	{
+		Ahead a;
+		CHECK (a.block (true, 1000, 0.01) == 0);
+		double lead = 0;
+		for (int i = 1; i < 20; ++i)
+			lead = a.block (true, 1000 + i * 0.25, 0.01);   // (the 0.2 s ahead, computed in 5 ms)
+		CHECK (lead > 180 && lead < 190);
+		for (int i = 0; i < 100; ++i)
+			lead = a.block (true, 1005 + i * 10, 0.01);     // (then at the pace of the sound)
+		CHECK (lead > 190 && lead < 200);
+		CHECK (a.block (false, 3000, 0.01) == 0);
+		CHECK (a.block (true, 4000, 0.01) == 0);
+	}
+
 	// No snapshot yet: nothing, and nothing breaks.
 	Player p7;
 	CHECK (run (p7, nullptr, true, 0, qps, block).empty ());

@@ -124,4 +124,26 @@ private:
 	}
 };
 
+/** How far the DAW computes ahead of what is heard (ms): the blocks' length since the play began, less the time gone by.
+ *  A DAW computes ahead (REAPER's anticipative FX, Cubase's ASIO-Guard): the place a block tells is not yet heard, and
+ *  lit at once the notes ran ahead of the sound and the first ones were never lit (owner's report 2026-11-29, REAPER at
+ *  240 bpm: the first place told was q 0.77). Kept across a jump (the computing stays as far ahead); from 0 at a start. */
+class Ahead
+{
+public:
+	/** A block begins: playing or not, the wall clock (ms), its length (s). The lead before it, in ms (0 to 2000). */
+	double block (bool playing, double nowMs, double seconds)
+	{
+		if (!playing) { was = false; return 0; }
+		if (!was) { was = true; startMs = nowMs; done = 0; }
+		const double lead = done * 1000 - (nowMs - startMs);
+		done += seconds;
+		return lead < 0 ? 0 : lead > 2000 ? 2000 : lead;
+	}
+
+private:
+	bool was = false;
+	double startMs = 0, done = 0;
+};
+
 } // namespace suonatore

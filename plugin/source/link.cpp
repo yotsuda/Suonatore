@@ -183,7 +183,7 @@ std::string Link::partName () const
 	return stated.part.empty () ? trackName : stated.part;
 }
 
-void Link::setTransport (bool playing, double q, double bpm, int num, int den, double cycleStart, double cycleEnd)
+void Link::setTransport (bool playing, double q, double bpm, int num, int den, double cycleStart, double cycleEnd, double leadMs)
 {
 	tPlaying.store (playing, std::memory_order_relaxed);
 	tQ.store (q, std::memory_order_relaxed);
@@ -193,6 +193,7 @@ void Link::setTransport (bool playing, double q, double bpm, int num, int den, d
 	tDen.store (den, std::memory_order_relaxed);
 	tCycleStart.store (cycleStart, std::memory_order_relaxed);
 	tCycleEnd.store (cycleEnd, std::memory_order_relaxed);
+	tLead.store (leadMs, std::memory_order_relaxed);
 	tSerial.fetch_add (1, std::memory_order_release);
 }
 
@@ -394,8 +395,9 @@ void Link::run ()
 				char cycle[96] = "";
 				if (ce > cs)
 					std::snprintf (cycle, sizeof cycle, ",\"cycleStart\":%.6f,\"cycleEnd\":%.6f", cs, ce);
-				std::snprintf (text, sizeof text, "{\"type\":\"transport\",\"playing\":%s,\"q\":%.6f,\"bpm\":%.6f,\"num\":%d,\"den\":%d,\"at\":%.1f%s}",
-				               playing ? "true" : "false", tQ.load (), tBpm.load (), tNum.load (), tDen.load (), tAt.load (), cycle);
+				// (lead: how far ahead of what is heard the DAW computes — the preview places q that much later)
+				std::snprintf (text, sizeof text, "{\"type\":\"transport\",\"playing\":%s,\"q\":%.6f,\"bpm\":%.6f,\"num\":%d,\"den\":%d,\"at\":%.1f,\"lead\":%.1f%s}",
+				               playing ? "true" : "false", tQ.load (), tBpm.load (), tNum.load (), tDen.load (), tAt.load (), tLead.load (), cycle);
 				ok = send (text);
 				sentSerial = serial;
 				lastSent = steady_clock::now ();

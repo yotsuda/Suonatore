@@ -295,8 +295,10 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 	{
 		const bool sig = (ctx->state & ProcessContext::kTimeSigValid) != 0;
 		const bool looping = (ctx->state & ProcessContext::kCycleActive) != 0 && ctx->cycleEndMusic > ctx->cycleStartMusic;
+		const double nowMs = std::chrono::duration<double, std::milli> (std::chrono::system_clock::now ().time_since_epoch ()).count ();
+		const double lead = ahead.block (playing, nowMs, sampleRate > 0 ? data.numSamples / sampleRate : 0);
 		link->setTransport (playing, q, bpm, sig ? ctx->timeSigNumerator : 4, sig ? ctx->timeSigDenominator : 4,
-		                    looping ? ctx->cycleStartMusic : 0, looping ? ctx->cycleEndMusic : 0);
+		                    looping ? ctx->cycleStartMusic : 0, looping ? ctx->cycleEndMusic : 0, lead);
 	}
 	out.clear ();
 	// A block across the cycle's end: the part after it plays from the cycle's start (cycleSplit).
