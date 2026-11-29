@@ -9,6 +9,7 @@ import { DAWS, REAPER, dawOfHost, findDaws, inOffer, type Daw, type Found } from
 import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
+import { showGuide } from './guidePanel.ts';
 import { installPlugin } from './plugin.ts';
 import { Session } from './server.ts';
 import { TempoWarning, barAt, tempoDifference } from './tempoCheck.ts';
@@ -33,6 +34,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const out = vscode.window.createOutputChannel('Suonatore');
     context.subscriptions.push(out);
     const log = (s: string) => out.appendLine(s);
+
+    // (the steps' Markdown files an earlier build wrote for a preview: the steps have a panel now, and write none)
+    for (const daw of ['cubase', 'reaper']) {
+        void vscode.workspace.fs.delete(vscode.Uri.joinPath(context.globalStorageUri, daw, ` steps.md`)).then(undefined, () => undefined);
+    }
 
     // The plugin the package carries, into the user's VST3 folder (a build of the repository carries none).
     const plugin = installPlugin(path.join(context.extensionPath, 'plugin', 'Suonatore.vst3'));
@@ -264,15 +270,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                     await vscode.env.clipboard.writeText(text);
                     void vscode.window.showInformationMessage(`Suonatore: copied ${path.basename(text)}'s full path — paste it into ${chosen.daw.name}'s file dialog.`);
                 },
-                // The steps as a file of the extension's own, shown as its preview alone: an untitled document asked to
-                // be saved each time it was closed (owner's report 2026-11-29). One file per DAW, written anew each time.
-                guide: async markdown => {
-                    const folder = vscode.Uri.joinPath(context.globalStorageUri, chosen.daw.id);
-                    await vscode.workspace.fs.createDirectory(folder);
-                    const page = vscode.Uri.joinPath(folder, `${chosen.daw.name} steps.md`);
-                    await vscode.workspace.fs.writeFile(page, Buffer.from(markdown, 'utf8'));
-                    await vscode.commands.executeCommand('markdown.showPreview', page);
-                },
+                // The steps in a panel of their own, a Copy button beside each path (guidePanel.ts).
+                guide: markdown => showGuide(`${chosen.daw.name} steps for ${title}`, markdown),
             }));
         } catch (e) {
             void vscode.window.showErrorMessage(`Suonatore: ${chosen.daw.name} could not be set up — ${e instanceof Error ? e.message : String(e)}`);
