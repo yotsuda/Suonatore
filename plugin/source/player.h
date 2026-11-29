@@ -71,7 +71,9 @@ private:
 
 struct MidiOut
 {
-	enum class Kind : uint8_t { Off = 0, On = 1, Pedal = 2 };
+	// AllOff: every note the synth sounds let go, at a jump or a stop — whatever the player knows of (a note's end lost
+	// anywhere is ended there; owner's report 2026-11-29: REAPER's Play pressed again and again, the bass held a note).
+	enum class Kind : uint8_t { AllOff = 0, Off = 1, On = 2, Pedal = 3 };
 	int offset = 0; // the sample in the block
 	Kind kind = Kind::On;
 	uint8_t ch = 0, key = 0, vel = 0; // a pedal: key 64, vel its value

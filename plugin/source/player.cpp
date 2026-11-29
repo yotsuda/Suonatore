@@ -85,6 +85,7 @@ void Player::silence (std::vector<MidiOut>& out, int offset)
 			emit (out, {offset, MidiOut::Kind::Pedal, ch, 64, 0});
 			pedalDown[ch] = false;
 		}
+	emit (out, {offset, MidiOut::Kind::AllOff, 0, 0, 0});
 }
 
 int cycleSplit (double qStart, double qps, int samples, bool cycle, double cycleStart, double cycleEnd)

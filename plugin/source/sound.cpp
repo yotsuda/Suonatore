@@ -103,6 +103,7 @@ void Synth::noteOn (int ch, int key, int vel) { tsf_channel_note_on (voice, ch, 
 void Synth::noteOff (int ch, int key) { tsf_channel_note_off (voice, ch, key); }
 void Synth::pedal (int ch, int value) { tsf_channel_midi_control (voice, ch, 64, value); }
 void Synth::silence () { tsf_note_off_all (voice); }
+int Synth::voices () const { return tsf_active_voice_count (voice); }
 
 void Synth::render (float* left, float* right, int n)
 {

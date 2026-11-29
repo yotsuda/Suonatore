@@ -41,6 +41,8 @@ public:
 	void noteOff (int ch, int key);
 	void pedal (int ch, int value);
 	void silence ();
+	/** The voices sounding (a note's release too). */
+	int voices () const;
 	/** Renders `n` samples into two channels, added to nothing (it writes them). */
 	void render (float* left, float* right, int n);
 

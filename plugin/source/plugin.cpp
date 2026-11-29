@@ -175,6 +175,7 @@ void Plugin::loadFonts ()
 {
 	std::unique_lock<std::mutex> lock (loadLock);
 	int jumpsTold = 0;
+	bool heldTold = false;
 	for (;;)
 	{
 		const bool woken = loadWake.wait_for (lock, std::chrono::seconds (2),
@@ -190,6 +191,15 @@ void Plugin::loadFonts ()
 			writeLog ("[" + (link ? link->partName () : std::string ("?")) + line);
 			jumpsTold = jumps;
 		}
+		// The synth still sounding a second after the DAW stopped: a note held for ever, said once while it lasts.
+		if (const int held = heldVoices.load (std::memory_order_relaxed); held > 0 && !heldTold)
+		{
+			writeLog ("[" + (link ? link->partName () : std::string ("?")) + "] stopped, yet the synth sounds " + std::to_string (held) + " voice(s) (notes begun "
+			          + std::to_string (onsToSynth.load ()) + ", ended " + std::to_string (offsToSynth.load ()) + ", blocks of no samples " + std::to_string (emptyBlocks.load ()) + ")");
+			heldTold = true;
+		}
+		else if (held == 0)
+			heldTold = false;
 		if (!woken)
 			continue;
 		if (clipWanted != clipLoaded)
@@ -305,6 +315,8 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 	{
 		for (auto& e : out)
 		{
+			if (e.kind == MidiOut::Kind::AllOff)
+				continue;   // (the synth's alone: the notes' own ends went out already)
 			Event ev {};
 			ev.busIndex = 0;
 			ev.sampleOffset = e.offset;
@@ -373,10 +385,18 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 				s->render (left + at, right + at, e.offset - at);
 				at = e.offset;
 			}
-			if (e.kind == MidiOut::Kind::On)
+			if (e.kind == MidiOut::Kind::AllOff)
+				s->silence ();
+			else if (e.kind == MidiOut::Kind::On)
+			{
 				s->noteOn (e.ch, e.key, e.vel);
+				onsToSynth.fetch_add (1, std::memory_order_relaxed);
+			}
 			else if (e.kind == MidiOut::Kind::Off)
+			{
 				s->noteOff (e.ch, e.key);
+				offsToSynth.fetch_add (1, std::memory_order_relaxed);
+			}
 			else
 				s->pedal (e.ch, e.vel);
 		}
@@ -387,6 +407,10 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 			data.outputs[0].silenceFlags = 0;
 		}
 	}
+	if (data.numSamples <= 0)
+		emptyBlocks.fetch_add (1, std::memory_order_relaxed);
+	stoppedFor = playing ? 0 : stoppedFor + (sampleRate > 0 ? data.numSamples / sampleRate : 0);
+	heldVoices.store (s && stoppedFor > 1.0 ? s->voices () : 0, std::memory_order_relaxed);
 	// A voice's track: its WAV where the DAW is — the place in quarters put in the score's seconds. Sung at the
 	// score's tempo, it cannot follow another: while the DAW's tempo is not the score's here, it is silent (faded
 	// in 10 ms, no click) rather than torn at every block (owner's decision 2026-11-29; VS Code says why).
