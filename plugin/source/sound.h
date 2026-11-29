@@ -15,6 +15,14 @@ struct tsf;
 
 namespace suonatore {
 
+/** The level a track plays at, below the font's own (owner's report 2026-11-29: the score clipped in REAPER and
+ *  Cubase). TinySoundFont plays every channel at full volume — about 4 dB over a GM synth's default (CC 7 at
+ *  100) — and a flute alone at velocity 90 peaked at -6 dBFS: tracks added up on the DAW's master went over.
+ *  10 dB down leaves the headroom a DAW's track is given (a flute alone near -16 dBFS); the faders raise it. */
+constexpr float TrackGainDb = -10.0f;
+/** The same for a voice's track (Cantoria's voice peaked at -3 dBFS): the balance of voice and instruments kept. */
+constexpr float VoiceGain = 0.31622777f; // -10 dB
+
 /** One track's synth: a copy over a shared font. Used by the audio thread alone once handed over. */
 class Synth
 {

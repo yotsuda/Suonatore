@@ -83,7 +83,7 @@ Synth::~Synth ()
 
 void Synth::prepare (double sampleRate, int maxBlock)
 {
-	tsf_set_output (voice, TSF_STEREO_INTERLEAVED, static_cast<int> (sampleRate), 0.0f);
+	tsf_set_output (voice, TSF_STEREO_INTERLEAVED, static_cast<int> (sampleRate), TrackGainDb);
 	interleaved.assign (static_cast<size_t> (std::max (1, maxBlock)) * 2, 0.f);
 	for (int ch = 0; ch < 16; ++ch)
 		tsf_channel_set_pitchrange (voice, ch, 2.0f);

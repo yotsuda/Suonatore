@@ -360,9 +360,9 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 		if (const Clip* c = clip.load (); c)
 			if (const TempoMap* map = tempo.load (); map)
 			{
-				const float target = map->agrees (q, bpm) ? 1.f : 0.f;
+				const float target = map->agrees (q, bpm) ? VoiceGain : 0.f;
 				playClip (*c, map->secondsAt (q), sampleRate, data.outputs[0].channelBuffers32[0], data.outputs[0].channelBuffers32[1],
-				          data.numSamples, voiceGain, target, static_cast<float> (1.0 / (0.01 * sampleRate)));
+				          data.numSamples, voiceGain, target, static_cast<float> (VoiceGain / (0.01 * sampleRate)));
 				data.outputs[0].silenceFlags = 0;
 			}
 	return kResultOk;

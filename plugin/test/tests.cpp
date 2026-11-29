@@ -286,6 +286,12 @@ static void testSound ()
 			++crossings;
 	}
 	CHECK (energy > 1e-4);
+	// The level (TrackGainDb): a flute's A4 at velocity 100 well below full scale, so tracks added up do not clip.
+	float peak = 0;
+	for (int i = 0; i < n; ++i)
+		peak = std::max (peak, std::abs (l[i]));
+	std::printf ("(A4 on a flute at velocity 100: peak %.1f dBFS)\n", 20 * std::log10 (peak));
+	CHECK (peak > 0.02f && peak < 0.25f); // between -34 and -12 dBFS
 	// 440 Hz over 0.05 s: about 44 rising and falling crossings.
 	std::printf ("(A4 on a flute: %d zero crossings in 0.05 s)\n", crossings);
 	CHECK (crossings > 30 && crossings < 70);
