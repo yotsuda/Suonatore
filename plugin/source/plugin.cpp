@@ -283,7 +283,9 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 	if (link && known)
 	{
 		const bool sig = (ctx->state & ProcessContext::kTimeSigValid) != 0;
-		link->setTransport (playing, q, bpm, sig ? ctx->timeSigNumerator : 4, sig ? ctx->timeSigDenominator : 4);
+		const bool looping = (ctx->state & ProcessContext::kCycleActive) != 0 && ctx->cycleEndMusic > ctx->cycleStartMusic;
+		link->setTransport (playing, q, bpm, sig ? ctx->timeSigNumerator : 4, sig ? ctx->timeSigDenominator : 4,
+		                    looping ? ctx->cycleStartMusic : 0, looping ? ctx->cycleEndMusic : 0);
 	}
 	out.clear ();
 	// A block across the cycle's end: the part after it plays from the cycle's start (cycleSplit).

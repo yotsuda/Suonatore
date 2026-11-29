@@ -183,7 +183,7 @@ std::string Link::partName () const
 	return stated.part.empty () ? trackName : stated.part;
 }
 
-void Link::setTransport (bool playing, double q, double bpm, int num, int den)
+void Link::setTransport (bool playing, double q, double bpm, int num, int den, double cycleStart, double cycleEnd)
 {
 	tPlaying.store (playing, std::memory_order_relaxed);
 	tQ.store (q, std::memory_order_relaxed);
@@ -191,6 +191,8 @@ void Link::setTransport (bool playing, double q, double bpm, int num, int den)
 	tBpm.store (bpm, std::memory_order_relaxed);
 	tNum.store (num, std::memory_order_relaxed);
 	tDen.store (den, std::memory_order_relaxed);
+	tCycleStart.store (cycleStart, std::memory_order_relaxed);
+	tCycleEnd.store (cycleEnd, std::memory_order_relaxed);
 	tSerial.fetch_add (1, std::memory_order_release);
 }
 
@@ -384,9 +386,15 @@ void Link::run ()
 			if (serial != sentSerial && (playing || lastPlaying) && steady_clock::now () - lastSent >= milliseconds (33))
 			{
 				// (at: when q held, so the preview is not late by the way the word travelled — owner's report 2026-11-29)
-				char text[240];
-				std::snprintf (text, sizeof text, "{\"type\":\"transport\",\"playing\":%s,\"q\":%.6f,\"bpm\":%.6f,\"num\":%d,\"den\":%d,\"at\":%.1f}",
-				               playing ? "true" : "false", tQ.load (), tBpm.load (), tNum.load (), tDen.load (), tAt.load ());
+				// (cycle: the stretch the DAW loops, so the preview lights nothing past its end before the turn is told —
+				// owner's report 2026-11-29: bar 5's first note flashed at each turn of bars 3-4)
+				char text[320];
+				const double cs = tCycleStart.load (), ce = tCycleEnd.load ();
+				char cycle[96] = "";
+				if (ce > cs)
+					std::snprintf (cycle, sizeof cycle, ",\"cycleStart\":%.6f,\"cycleEnd\":%.6f", cs, ce);
+				std::snprintf (text, sizeof text, "{\"type\":\"transport\",\"playing\":%s,\"q\":%.6f,\"bpm\":%.6f,\"num\":%d,\"den\":%d,\"at\":%.1f%s}",
+				               playing ? "true" : "false", tQ.load (), tBpm.load (), tNum.load (), tDen.load (), tAt.load (), cycle);
 				ok = send (text);
 				sentSerial = serial;
 				lastSent = steady_clock::now ();

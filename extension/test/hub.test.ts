@@ -158,6 +158,11 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         await hub.receive(c, { type: 'transport', playing: true, q: 6, bpm: 120, num: 4, den: 4, at: 1795941994513.5 });
         assert.equal(hub.tracks()[0].transport?.at, 1795941994513.5);
         assert.equal('at' in (hub.tracks()[0].transport ?? {}), true);
+        // …and the stretch the DAW loops, when it loops.
+        await hub.receive(c, { type: 'transport', playing: true, q: 9, bpm: 120, num: 4, den: 4, at: 1, cycleStart: 8, cycleEnd: 16 });
+        assert.deepEqual([hub.tracks()[0].transport?.cycleStart, hub.tracks()[0].transport?.cycleEnd], [8, 16]);
+        await hub.receive(c, { type: 'transport', playing: true, q: 9, bpm: 120, num: 4, den: 4, at: 1, cycleStart: 8, cycleEnd: 8 });
+        assert.equal(hub.tracks()[0].transport?.cycleEnd, undefined);
         hub.detach(c);
         assert.equal(hub.tracks().length, 0);
     });

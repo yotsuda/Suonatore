@@ -70,7 +70,8 @@ public:
 	std::string partName () const;
 
 	/** From the audio thread: lock-free. */
-	void setTransport (bool playing, double q, double bpm, int num, int den);
+	/** cycleStart < cycleEnd: the DAW plays that stretch round and round (the preview lights nothing past its end). */
+	void setTransport (bool playing, double q, double bpm, int num, int den, double cycleStart = 0, double cycleEnd = 0);
 
 	/** What the session last said: "connected", "noPart: …", "error: …", "no session", … */
 	std::string status () const;
@@ -96,6 +97,7 @@ private:
 	std::atomic<double> tQ {0}, tBpm {120};
 	std::atomic<double> tAt {0};   // when tQ held: the system clock's milliseconds since 1970 (the preview places q at it)
 	std::atomic<int> tNum {4}, tDen {4};
+	std::atomic<double> tCycleStart {0}, tCycleEnd {0};
 	std::atomic<unsigned> tSerial {0};
 	std::thread thread;
 };
