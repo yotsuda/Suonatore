@@ -187,6 +187,7 @@ void Link::setTransport (bool playing, double q, double bpm, int num, int den)
 {
 	tPlaying.store (playing, std::memory_order_relaxed);
 	tQ.store (q, std::memory_order_relaxed);
+	tAt.store (std::chrono::duration<double, std::milli> (std::chrono::system_clock::now ().time_since_epoch ()).count (), std::memory_order_relaxed);
 	tBpm.store (bpm, std::memory_order_relaxed);
 	tNum.store (num, std::memory_order_relaxed);
 	tDen.store (den, std::memory_order_relaxed);
@@ -382,9 +383,10 @@ void Link::run ()
 			const bool playing = tPlaying.load (std::memory_order_relaxed);
 			if (serial != sentSerial && (playing || lastPlaying) && steady_clock::now () - lastSent >= milliseconds (33))
 			{
-				char text[200];
-				std::snprintf (text, sizeof text, "{\"type\":\"transport\",\"playing\":%s,\"q\":%.6f,\"bpm\":%.6f,\"num\":%d,\"den\":%d}",
-				               playing ? "true" : "false", tQ.load (), tBpm.load (), tNum.load (), tDen.load ());
+				// (at: when q held, so the preview is not late by the way the word travelled — owner's report 2026-11-29)
+				char text[240];
+				std::snprintf (text, sizeof text, "{\"type\":\"transport\",\"playing\":%s,\"q\":%.6f,\"bpm\":%.6f,\"num\":%d,\"den\":%d,\"at\":%.1f}",
+				               playing ? "true" : "false", tQ.load (), tBpm.load (), tNum.load (), tDen.load (), tAt.load ());
 				ok = send (text);
 				sentSerial = serial;
 				lastSent = steady_clock::now ();

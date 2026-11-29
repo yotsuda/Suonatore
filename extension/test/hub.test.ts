@@ -154,6 +154,10 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         assert.equal(hub.tracks()[0].transport?.q, 4.5);
         // When it was told: a track the DAW stops processing (muted) tells no stop, and its "playing" goes stale.
         assert.ok(Math.abs(Date.now() - (hub.tracks()[0].transportAt ?? 0)) < 1000);
+        // …and when the DAW was there, as the plugin says (the preview places the place then).
+        await hub.receive(c, { type: 'transport', playing: true, q: 6, bpm: 120, num: 4, den: 4, at: 1795941994513.5 });
+        assert.equal(hub.tracks()[0].transport?.at, 1795941994513.5);
+        assert.equal('at' in (hub.tracks()[0].transport ?? {}), true);
         hub.detach(c);
         assert.equal(hub.tracks().length, 0);
     });

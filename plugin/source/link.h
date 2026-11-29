@@ -94,6 +94,7 @@ private:
 	std::atomic<bool> stopping {false};
 	std::atomic<bool> tPlaying {false};
 	std::atomic<double> tQ {0}, tBpm {120};
+	std::atomic<double> tAt {0};   // when tQ held: the system clock's milliseconds since 1970 (the preview places q at it)
 	std::atomic<int> tNum {4}, tDen {4};
 	std::atomic<unsigned> tSerial {0};
 	std::thread thread;
