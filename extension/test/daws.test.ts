@@ -110,13 +110,18 @@ describe('the DAWs (one button for them all)', () => {
         assert.deepEqual(inOffer(found, undefined).map(f => f.daw.id), ['reaper', 'other']);
         assert.deepEqual(await findDaws(() => '', [fake('cubase')], at()), []);
     });
-    it('plays REAPER for the preview\'s Play: stopped, the edit cursor to the quarter, played; and stops it', () => {
+    it('plays REAPER for the preview\'s Play from the quarter — moved there while it plays — and stops it', () => {
         // (owner's request 2026-11-29: the preview's Play plays the DAW)
+        // (playing: moved, not stopped and played again — owner's report 2026-11-29: Play pressed while it played)
         assert.equal(reaperPlayScript(16.0000004), [
             '-- Suonatore: the Lily# preview\'s Play, from its A flag\'s bar',
-            'reaper.OnStopButton()',
-            'reaper.SetEditCurPos(reaper.TimeMap2_QNToTime(0, 16), true, true)',
-            'reaper.OnPlayButton()',
+            'local at = reaper.TimeMap2_QNToTime(0, 16)',
+            'if reaper.GetPlayState() & 1 == 1 then',
+            '  reaper.SetEditCurPos(at, true, true)',
+            'else',
+            '  reaper.SetEditCurPos(at, true, false)',
+            '  reaper.OnPlayButton()',
+            'end',
             '',
         ].join('\n'));
         assert.match(reaperPlayScript(-1), /TimeMap2_QNToTime\(0, 0\)/);

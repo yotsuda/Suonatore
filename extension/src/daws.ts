@@ -58,14 +58,20 @@ export async function runInReaper(program: string, storage: string, name: string
     return file;
 }
 
-/** The preview's Play in REAPER (owner's request 2026-11-29; Lily#'s setDawPlayer): stopped first, the edit cursor to the
- *  quarter (the project's tempo map is the score's: set up by Suonatore), and played from there. */
+/** The preview's Play in REAPER (owner's request 2026-11-29; Lily#'s setDawPlayer): the edit cursor to the quarter (the
+ *  project's tempo map is the score's: set up by Suonatore) — playing, the play moved there (a seek: the plugins take it
+ *  as a jump), else played from there. Not stopped and played again: pressed while it played, the stop and the play came
+ *  at once and REAPER's computing ahead mixed the two places (owner's report: the bass held one strange note). */
 export function reaperPlayScript(q: number): string {
     return [
         '-- Suonatore: the Lily# preview\'s Play, from its A flag\'s bar',
-        'reaper.OnStopButton()',
-        `reaper.SetEditCurPos(reaper.TimeMap2_QNToTime(0, ${Math.max(0, Math.round(q * 1e6) / 1e6)}), true, true)`,
-        'reaper.OnPlayButton()',
+        `local at = reaper.TimeMap2_QNToTime(0, ${Math.max(0, Math.round(q * 1e6) / 1e6)})`,
+        'if reaper.GetPlayState() & 1 == 1 then',
+        '  reaper.SetEditCurPos(at, true, true)',
+        'else',
+        '  reaper.SetEditCurPos(at, true, false)',
+        '  reaper.OnPlayButton()',
+        'end',
         '',
     ].join('\n');
 }
