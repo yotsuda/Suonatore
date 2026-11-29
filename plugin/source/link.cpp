@@ -258,7 +258,8 @@ bool Link::handle (const std::string& text, bool& refused)
 			const auto n = next->notes.size ();
 			const auto v = next->version;
 			slot.publish (std::move (next));
-			say ("playing " + m["name"].str () + " (version " + std::to_string (v) + ", " + std::to_string (n) + " notes)");
+		// (and its sound and channel, as told: what it plays with — 2026-11-29, a part heard with another's sound)
+		say ("playing " + m["name"].str () + " (version " + std::to_string (v) + ", " + std::to_string (n) + " notes, program " + (m["program"].isNumber () ? std::to_string (static_cast<int> (m["program"].number)) : std::string ("none")) + ", channel " + std::to_string (static_cast<int> (m["channel"].num ()) + 1) + ")");
 		}
 	}
 	else if (type == "sound" || type == "audio")
