@@ -137,7 +137,7 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, pr
         ...(projectFile ? [
             '## Cubase Pro or Artist (14.0.20 and later): one import',
             '',
-            '**File > Import > DAWproject…**, and paste the path below into the dialog (its Copy button copies it). It makes the tracks with Suonatore on them, each named after its part (a track plays the part of its name: renamed, it plays the part of its new name), mutes them as the score has it, and brings the tempo map and the section markers.',
+            'In a new, empty project (**File > New Project**: imported into a project that has the tracks already, every track comes twice, each part played by both), **File > Import > DAWproject…**, and paste the path below into the dialog (its Copy button copies it). It makes the tracks with Suonatore on them, each named after its part (a track plays the part of its name: renamed, it plays the part of its new name), mutes them as the score has it, and brings the tempo map and the section markers.',
             '',
             `\`${projectFile}\``,
             '',

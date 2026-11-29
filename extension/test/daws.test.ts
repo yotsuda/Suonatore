@@ -96,6 +96,8 @@ describe('the DAWs (one button for them all)', () => {
         await CUBASE.setUp('Cubase.exe', request(['melody', 'bass'], false));
         assert.match(shown[2], /^# Cubase for book/);
         assert.match(shown[0], /## Cubase Pro or Artist \(14\.0\.20 and later\): one import[\s\S]*book\.dawproject[\s\S]*## Cubase LE or Elements: by hand/);
+        // (into a new, empty project: into one with the tracks, every track came twice — owner's report 2026-11-29)
+        assert.match(shown[0], /In a new, empty project \(\*\*File > New Project\*\*/);
         fs.rmSync(storage, { recursive: true, force: true });
     });
 
