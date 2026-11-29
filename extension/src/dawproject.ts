@@ -81,6 +81,17 @@ export function dawProjectTracks(lys: string, score: string | null, song: LinkSo
     ]);
 }
 
+/** The score's second at a quarter, by its tempo map (each tempo held to the next). */
+export function secondsAt(song: LinkSong, q: number): number {
+    let s = 0, from = 0, bpm = song.Tempo[0]?.Bpm ?? 120;
+    for (const t of song.Tempo) {
+        if (t.Q >= q) { break; }
+        if (t.Q > from) { s += (t.Q - from) * 60 / bpm; from = t.Q; }
+        bpm = t.Bpm;
+    }
+    return s + (q - from) * 60 / bpm;
+}
+
 export function dawProject(lys: string, score: string | null, song: LinkSong, title: string): Uint8Array {
     const tracks = dawProjectTracks(lys, score, song);
     let id = 0;
@@ -118,18 +129,22 @@ export function dawProject(lys: string, score: string | null, song: LinkSong, ti
         `    <Lanes timeUnit="beats" id="${next()}">`,
         ...parts.map(p => `      <Lanes track="${p.track}" id="${next()}"><Clips id="${next()}"/></Lanes>`),
         '    </Lanes>',
+        // The markers, the tempo map and the meters at their places in SECONDS (the score's, by its tempo map):
+        // Cubase Pro 16 read a tempo point's time as seconds whatever its timeUnit said — the points written in
+        // beats (16, 28, 32) landed at 16, 28 and 32 s, bars 11, 16 and 17 instead of 5, 8 and 9 (owner's report
+        // 2026-11-29). In seconds, and said so, they land right whichever way they are read.
         ...(song.Markers.length > 0 ? [
-            `    <Markers timeUnit="beats" id="${next()}">`,
-            ...song.Markers.map(m => `      <Marker time="${num(m.Q)}" name="${esc(m.Name)}"/>`),
+            `    <Markers timeUnit="seconds" id="${next()}">`,
+            ...song.Markers.map(m => `      <Marker time="${num(secondsAt(song, m.Q))}" name="${esc(m.Name)}"/>`),
             '    </Markers>',
         ] : []),
-        `    <TempoAutomation timeUnit="beats" unit="bpm" id="${next()}">`,
+        `    <TempoAutomation timeUnit="seconds" unit="bpm" id="${next()}">`,
         `      <Target parameter="${tempoId}"/>`,
-        ...song.Tempo.map(t => `      <RealPoint time="${num(t.Q)}" value="${num(t.Bpm)}" interpolation="hold"/>`),
+        ...song.Tempo.map(t => `      <RealPoint time="${num(secondsAt(song, t.Q))}" value="${num(t.Bpm)}" interpolation="hold"/>`),
         '    </TempoAutomation>',
-        `    <TimeSignatureAutomation timeUnit="beats" id="${next()}">`,
+        `    <TimeSignatureAutomation timeUnit="seconds" id="${next()}">`,
         `      <Target parameter="${meterId}"/>`,
-        ...song.Meters.map(m => `      <TimeSignaturePoint time="${num(m.Q)}" numerator="${m.Num}" denominator="${m.Den}"/>`),
+        ...song.Meters.map(m => `      <TimeSignaturePoint time="${num(secondsAt(song, m.Q))}" numerator="${m.Num}" denominator="${m.Den}"/>`),
         '    </TimeSignatureAutomation>',
         '  </Arrangement>',
         '  <Scenes/>',

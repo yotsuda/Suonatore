@@ -240,6 +240,15 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   （手でテンポを変えたときと同じ。オーナーに説明して決めた）。
 - Cubase は外から書けない＝今までどおり警告と .mid。
 
+### 3.10 Cubase Pro: DAWproject（体験版・2026-11-29〜12-29）
+
+- `dawproject.ts`: 楽譜を DAWproject（ZIP を無圧縮で: `project.xml`・`metadata.xml`・トラックごとの VST3 プリセット）に。トラックごとに
+  Suonatore（`deviceID` はクラス ID の 32 桁）・パートはプリセット（Suonatore の状態＝`VST3`・版 1・クラス・`Comp`・`List`）で伝える・
+  ミュート・テンポ・拍子・マーカー。音符は入れない。Cubase を選ぶと .mid と並べて書き、最初の準備ではこのパスをコピー、手順の先頭に。
+- オーナーが Pro で読み込めた（トラック・Suonatore・パート）。ただし (1) テンポトラックが非アクティブ＝最初のテンポ（151）の固定で鳴った
+  （テンポトラックエディターなどでアクティブにする）、(2) **Cubase はテンポの点の位置を `timeUnit="beats"` でも秒として読んだ**（16・28・32 拍が
+  16・28・32 秒＝11・16・17 小節目に入った）。⇒ テンポ・拍子・マーカーは秒（楽譜のテンポの地図で直した値）で書き、`timeUnit="seconds"` とする。
+
 ### 3.5 パッケージとこの PC への配置（2026-11-29）
 
 - `tools/pack-extension.ps1`: プラグイン（SDK を取る・CMake は PATH に無ければ Visual Studio 同梱のもの・ビルドの validator・

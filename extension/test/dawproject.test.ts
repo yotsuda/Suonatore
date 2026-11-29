@@ -43,12 +43,13 @@ describe('the score as a DAWproject (Cubase Pro and Artist)', () => {
         assert.match(xml, /<State path="plugins\/suonatore-2\.vstpreset"\/>/);
     });
 
-    it('carries the tempo map, the meters and the markers, in beats', () => {
+    it('carries the tempo map, the meters and the markers, in seconds (Cubase reads a tempo point\'s time as seconds)', () => {
         assert.match(xml, /<Tempo [^>]*unit="bpm" value="110" id="(id\d+)" name="Tempo"\/>/);
         const tempoId = /<Tempo [^>]*id="(id\d+)"/.exec(xml)![1];
-        assert.match(xml, new RegExp(`<TempoAutomation timeUnit="beats" unit="bpm" id="id\\d+">\\n      <Target parameter="${tempoId}"/>\\n      <RealPoint time="0" value="110" interpolation="hold"/>\\n      <RealPoint time="16" value="80.00008" interpolation="hold"/>`));
-        assert.match(xml, /<TimeSignaturePoint time="24" numerator="3" denominator="4"\/>/);
-        assert.match(xml, /<Marker time="16" name="B &amp; C"\/>/);
+        // 16 quarters at 110 bpm: 8.727273 s; 8 more at 80.00008: 6 s more.
+        assert.match(xml, new RegExp(`<TempoAutomation timeUnit="seconds" unit="bpm" id="id\\d+">\\n      <Target parameter="${tempoId}"/>\\n      <RealPoint time="0" value="110" interpolation="hold"/>\\n      <RealPoint time="8.727273" value="80.00008" interpolation="hold"/>`));
+        assert.match(xml, /<TimeSignatureAutomation timeUnit="seconds"[\s\S]*<TimeSignaturePoint time="14.727267" numerator="3" denominator="4"\/>/);
+        assert.match(xml, /<Markers timeUnit="seconds"[\s\S]*<Marker time="8.727273" name="B &amp; C"\/>/);
     });
 
     it('tells each track its part through a VST3 preset: Suonatore\'s state, as the plugin reads it', () => {
