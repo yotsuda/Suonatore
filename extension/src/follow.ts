@@ -9,17 +9,26 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 /** A leader silent this long is replaced by the next track that speaks. */
-export const LEADER_SILENT_MS = 1000;
+export const LEADER_SILENT_MS = 300;
+/** A track this far (quarters) ahead of where the leader should be by now takes over: the leader lags. A DAW may
+ *  process a muted track fitfully (Cubase Pro: the muted melody's place stood still 0.4 s, and the preview fell
+ *  behind — owner's report 2026-11-29); the tracks' own spread (computing ahead) stays well under it. */
+export const LEADER_LAG_Q = 0.25;
 
 export class Leader<T> {
     private leader: T | undefined;
     private heard = 0;
+    private q = 0;
+    private qps = 0;
 
-    /** Whether this track's word is the one to follow. */
-    accept(track: T, now: number): boolean {
-        if (this.leader === undefined || this.leader === track || now - this.heard > LEADER_SILENT_MS) {
+    /** Whether this track's word is the one to follow (its place and pace, when known, to see a lagging leader). */
+    accept(track: T, now: number, q?: number, qps?: number): boolean {
+        const lagging = q !== undefined && this.leader !== track && this.qps > 0 && q > this.q + (now - this.heard) / 1000 * this.qps + LEADER_LAG_Q;
+        if (this.leader === undefined || this.leader === track || now - this.heard > LEADER_SILENT_MS || lagging) {
             this.leader = track;
             this.heard = now;
+            this.q = q ?? 0;
+            this.qps = qps ?? 0;
             return true;
         }
         return false;

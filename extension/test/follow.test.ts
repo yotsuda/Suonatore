@@ -24,6 +24,17 @@ describe('the place the preview follows: one track\'s word', () => {
         assert.equal(l.accept('melody', LEADER_SILENT_MS + 3), true);
     });
 
+    it('hands over to a track ahead of where a lagging leader should be (a muted track processed fitfully)', () => {
+        const l = new Leader<string>();
+        // 120 bpm: 2 quarters a second.
+        assert.equal(l.accept('melody', 0, 10, 2), true);
+        assert.equal(l.accept('bass', 100, 10.25, 2), false, 'the spread of tracks computed ahead: not a lag');
+        assert.equal(l.accept('melody', 200, 10.4, 2), true);
+        // melody stands still; bass, at 400 ms, is at 11.1 — melody should be near 10.8.
+        assert.equal(l.accept('bass', 400, 11.1, 2), true);
+        assert.equal(l.accept('melody', 450, 10.5, 2), false);
+    });
+
     it('writes what was told, the last ones, when the DAW stops', () => {
         const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'suonatore-log-')), 'logs', 'transport.log');
         const log = new TransportLog(file, 3);
