@@ -57,6 +57,11 @@
             "default": "",
             "markdownDescription": "REAPER's program (`reaper.exe`). Empty: where REAPER installs itself."
           },
+          "suonatore.reaper.autoTempo": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "When the score's tempo, meters or sections change, write its tempo map and section markers into the REAPER that plays it, by itself — once the edit rests, and not while REAPER plays. Only the tempo map and the markers: no track is made or touched. One undo step each time. Off: the status bar's *DAW tempo* warning says when to set REAPER up again."
+          },
           "suonatore.reaper.instrument": {
             "type": "string",
             "default": "",

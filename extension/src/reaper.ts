@@ -16,6 +16,8 @@ export interface ReaperSetup {
     /** The instrument put after Suonatore on a new track, as REAPER names it in its FX list. */
     instrument: string;
     title: string;
+    /** The tempo map and the markers alone: no track made or touched (the score's tempo changed: autoTempo.ts). */
+    tempoOnly?: boolean;
 }
 
 export const SUONATORE_FX = 'VST3i: Suonatore (Yoshifumi Tsuda)';
@@ -52,7 +54,7 @@ export function reaperSetupScript(o: ReaperSetup): string {
     const tempo = [...rows.entries()].sort((a, b) => a[0] - b[0]);
     // Each part's track; a sung part's voice on a track of its own after it (`NAME (voice)`), and the part's
     // instrument muted, as the preview has a voice stand in for its instrument (owner's request 2026-11-29).
-    const parts = s.Parts.flatMap(p => [
+    const parts = o.tempoOnly ? [] : s.Parts.flatMap(p => [
         `  { name = ${lua(p.Name)}, muted = ${p.Muted || p.Sung}, voice = false, state = ${lua(stateJson(o.path, o.score, p.Name))} },`,
         ...(p.Sung ? [`  { name = ${lua(p.Name + VOICE_SUFFIX)}, muted = ${p.Muted}, voice = true, state = ${lua(stateJson(o.path, o.score, p.Name + VOICE_SUFFIX))} },`] : []),
     ]);
@@ -185,8 +187,8 @@ reaper.SetProjExtState(proj, ${lua(EXT_SECTION)}, "markers", table.concat(mine, 
 reaper.PreventUIRefresh(-1)
 reaper.UpdateArrange()
 reaper.UpdateTimeline()
-reaper.Undo_EndBlock(${lua(`Suonatore: ready for ${o.title}`)}, -1)
-local msg = string.format("Suonatore: REAPER is ready for %s - %d new track(s), %d kept, %d tempo / meter marker(s), %d section marker(s). Undo takes it back.\\n",
+reaper.Undo_EndBlock(${lua(o.tempoOnly ? `Suonatore: the tempo map of ${o.title}` : `Suonatore: ready for ${o.title}`)}, -1)
+local msg = string.format(${lua(o.tempoOnly ? 'Suonatore: the score\'s tempo changed - the tempo map of %s is written again (the tracks untouched: %d new, %d kept), %d tempo / meter marker(s), %d section marker(s). Undo takes it back.\n' : 'Suonatore: REAPER is ready for %s - %d new track(s), %d kept, %d tempo / meter marker(s), %d section marker(s). Undo takes it back.\n')},
   ${lua(o.title)}, made, kept, #tempo, #markers)
 if #missing > 0 then msg = msg .. "Not found in REAPER's FX list: " .. table.concat(missing, ", ") .. "\\n" end
 reaper.ShowConsoleMsg(msg)

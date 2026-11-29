@@ -4,7 +4,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { DAWS, dawOfHost, findDaws, inOffer, type Daw, type Found } from './daws.ts';
+import { AutoTempo } from './autoTempo.ts';
+import { DAWS, REAPER, dawOfHost, findDaws, inOffer, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
 import { pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
@@ -54,11 +55,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     // The last song of each file and score, for the tempo check.
     const songs = new Map<string, LinkSong>();
+    // The score's tempo map into REAPER by itself (autoTempo.ts), set below; a file's path as it was spelt.
+    let autoTempo: AutoTempo<LinkSong> | undefined;
+    const paths = new Map<string, string>();
     session = await Session.open({
         songs: {
             song: async (path, score) => {
                 const song = await api.song(vscode.Uri.file(path), score ? { score } : undefined);
-                if (!song.Error) { songs.set(`${pathKey(path)}\n${score ?? ''}`, song); }
+                if (!song.Error) {
+                    songs.set(`${pathKey(path)}\n${score ?? ''}`, song);
+                    if (!score) { paths.set(pathKey(path), path); autoTempo?.seen(pathKey(path), song); }
+                }
                 return song;
             },
         },
@@ -245,9 +252,39 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             void vscode.window.showErrorMessage(`Suonatore: ${chosen.daw.name} could not be set up — ${e instanceof Error ? e.message : String(e)}`);
             return;
         }
+        if (chosen.daw === REAPER) { autoTempo?.written(pathKey(doc.uri.fsPath), song); }
         warning.reset();
         showWarning();
     }));
+
+    // The score's tempo changed: written into REAPER by itself (owner's decision 2026-11-29) — the tempo map
+    // and the markers alone, into a REAPER whose plugins play this file, once the change rests, not while it
+    // plays. The setting suonatore.reaper.autoTempo turns it off (the warning then says to set up again).
+    autoTempo = new AutoTempo<LinkSong>({
+        restMs: 2000, retryMs: 1000, keyOf: s => s.TempoKey,
+        reaperFor: key => {
+            if (!vscode.workspace.getConfiguration('suonatore.reaper').get<boolean>('autoTempo', true)) { return undefined; }
+            const t = (session?.hub.tracks() ?? []).find(x => pathKey(x.track.path) === key && x.plugin && dawOfHost(x.plugin.host)?.daw === REAPER);
+            return t ? (found.find(f => f.daw === REAPER)?.program ?? t.plugin!.host.program) : undefined;
+        },
+        playing: key => (session?.hub.tracks() ?? []).some(x => pathKey(x.track.path) === key && x.transport?.playing),
+        write: async (key, song, program) => {
+            const lys = paths.get(key) ?? key;
+            const title = path.basename(lys, path.extname(lys));
+            try {
+                log(await REAPER.setUp(program, {
+                    lys, score: null, song, title, setting: k => setting(REAPER, k), storage: context.globalStorageUri.fsPath,
+                    connected: [], copy: async () => { }, guide: async () => { }, tempoOnly: true,
+                }));
+                warning.reset();
+                showWarning();
+                vscode.window.setStatusBarMessage(`$(sync) Suonatore: the tempo map of ${title} written into REAPER`, 4000);
+            } catch (e) {
+                log(`the tempo map could not be written into REAPER: ${e instanceof Error ? e.message : String(e)}`);
+            }
+        },
+    });
+    context.subscriptions.push({ dispose: () => autoTempo?.dispose() });
 
     context.subscriptions.push(vscode.commands.registerCommand('suonatore.showTracks', async () => {
         const tracks = session?.hub.tracks() ?? [];

@@ -27,6 +27,8 @@ export interface SetUpRequest {
     connected: string[];
     /** Puts text on the clipboard (a file's path, to paste into the DAW's file dialog). */
     copy: (text: string) => Promise<void>;
+    /** The tempo map alone (the score's tempo changed; autoTempo.ts): no track made or touched. */
+    tempoOnly?: boolean;
 }
 
 export interface Daw {
@@ -55,14 +57,14 @@ export const REAPER: Daw = {
                 : ['/usr/local/bin/reaper', `${env.HOME ?? ''}/opt/REAPER/reaper`];
     },
     async setUp(program, r) {
-        const script = reaperSetupScript({ path: r.lys, score: r.score, song: r.song, instrument: r.setting('instrument') || DEFAULT_INSTRUMENT, title: r.title });
+        const script = reaperSetupScript({ path: r.lys, score: r.score, song: r.song, instrument: r.setting('instrument') || DEFAULT_INSTRUMENT, title: r.title, tempoOnly: r.tempoOnly });
         const folder = path.join(r.storage, 'reaper');
         await fs.promises.mkdir(folder, { recursive: true });
-        const file = path.join(folder, 'set-up.lua');
+        const file = path.join(folder, r.tempoOnly ? 'tempo.lua' : 'set-up.lua');
         await fs.promises.writeFile(file, script, 'utf8');
         // -nonewinst: into the REAPER already open (its project), else a new one.
         spawn(program, ['-nonewinst', file], { detached: true, stdio: 'ignore' }).unref();
-        return `REAPER set up for ${r.title}: ${file}`;
+        return r.tempoOnly ? `REAPER: the tempo map of ${r.title} written again: ${file}` : `REAPER set up for ${r.title}: ${file}`;
     },
     recognizes: host => /^reaper\b/i.test(host.name) || ['reaper.exe', 'reaper'].includes(baseName(host.program)),
 };
