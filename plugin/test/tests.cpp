@@ -297,6 +297,32 @@ static void testPlayer ()
 		CHECK (a.block (true, 4000, 0.01) == 0);
 	}
 
+	// …counted anew at a seek (REAPER fills ahead again) and after a pause of the blocks; kept at a cycle's turn
+	// (owner's report 2026-11-30: Play pressed again and again while it played, the lead grew past a second).
+	{
+		Ahead a;
+		const double bq = 0.04;   // (a block: 10 ms at 240 bpm)
+		double t = 0, q = 0, lead = 0;
+		for (int i = 0; i < 40; ++i, q += bq)
+			lead = a.block (true, t += (i < 20 ? 0.25 : 10), 0.01, q, q + bq, 0, 16);
+		CHECK (lead > 150);
+		lead = a.block (true, t += 10, 0.01, 0, bq, 0, 16);            // (a seek back to 0, not a cycle's turn: q was 1.6)
+		CHECK (lead == 0);
+		q = bq;
+		for (int i = 0; i < 20; ++i, q += bq)
+			lead = a.block (true, t += 0.25, 0.01, q, q + bq, 0, 16);
+		const double filled = a.block (true, t += 10, 0.01, q, q + bq, 0, 16);
+		q += bq;
+		CHECK (filled > 150);
+		CHECK (a.block (true, t += 400, 0.01, q, q + bq, 0, 16) == 0);  // (a pause of the blocks: counted anew)
+		Ahead c;
+		q = 15.8;
+		for (int i = 0; i < 20; ++i, q += bq)
+			lead = c.block (true, t += 0.25, 0.01, q, q + bq, 8, 16.6);
+		const double before = c.block (true, t += 10, 0.01, q, q + bq, 8, 16.6);
+		CHECK (c.block (true, t += 10, 0.01, 8.0, 8.0 + bq, 8, 16.6) > before - 20);   // (the cycle turned: kept)
+	}
+
 	// No snapshot yet: nothing, and nothing breaks.
 	Player p7;
 	CHECK (run (p7, nullptr, true, 0, qps, block).empty ());

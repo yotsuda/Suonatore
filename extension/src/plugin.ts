@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { retryHeld } from './retry.ts';
 
 export function vst3Folder(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
     if (platform === 'win32') { return path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Programs', 'Common', 'VST3'); }
@@ -49,10 +50,11 @@ export function installPlugin(carried: string, folder: string = vst3Folder()): I
         fs.mkdirSync(folder, { recursive: true });
         // The new one beside, then in place: a DAW scanning meanwhile never sees half of it.
         const next = `${at}.new`;
-        fs.rmSync(next, { recursive: true, force: true });
+        retryHeld(() => fs.rmSync(next, { recursive: true, force: true }));
         fs.cpSync(carried, next, { recursive: true, preserveTimestamps: true });
-        fs.rmSync(at, { recursive: true, force: true });
-        fs.renameSync(next, at);
+        // (a DAW holding the plugin keeps failing: given up after the tries, "busy")
+        retryHeld(() => fs.rmSync(at, { recursive: true, force: true }));
+        retryHeld(() => fs.renameSync(next, at));
         return { state: 'installed', at };
     } catch (e) {
         return { state: 'busy', at, error: e instanceof Error ? e.message : String(e) };

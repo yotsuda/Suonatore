@@ -4,6 +4,8 @@
 // own end; what is not yet sounding comes from the new one. No VST3 here: the tests drive it directly.
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -127,15 +129,28 @@ private:
 /** How far the DAW computes ahead of what is heard (ms): the blocks' length since the play began, less the time gone by.
  *  A DAW computes ahead (REAPER's anticipative FX, Cubase's ASIO-Guard): the place a block tells is not yet heard, and
  *  lit at once the notes ran ahead of the sound and the first ones were never lit (owner's report 2026-11-29, REAPER at
- *  240 bpm: the first place told was q 0.77). Kept across a jump (the computing stays as far ahead); from 0 at a start. */
+ *  240 bpm: the first place told was q 0.77). Counted from 0 again where the DAW computes ahead anew: a start, a seek
+ *  (REAPER fills ahead again — counted on, the lead grew by 0.2 s at every Play pressed while it played), a block after a
+ *  pause of the blocks (a pause: the time went on, nothing computed — counted on, it fell below 0 and stayed). A cycle's
+ *  turn is computed on without a pause: kept. */
 class Ahead
 {
 public:
-	/** A block begins: playing or not, the wall clock (ms), its length (s). The lead before it, in ms (0 to 2000). */
-	double block (bool playing, double nowMs, double seconds)
+	/** A block begins at q, ending at qEnd: playing or not, the wall clock (ms), its length (s), the cycle (start < end:
+	 *  on). The lead before it, in ms (0 to 2000). */
+	double block (bool playing, double nowMs, double seconds, double q = 0, double qEnd = 0, double cycleStart = 0, double cycleEnd = 0)
 	{
 		if (!playing) { was = false; return 0; }
-		if (!was) { was = true; startMs = nowMs; done = 0; }
+		const double blockQ = qEnd - q;
+		const bool jumped = was && std::abs (q - lastEnd) > std::max (0.02, 2 * std::max (blockQ, lastBlockQ));
+		// (a turn: from the cycle's end to its start — a seek to the cycle's start from inside it is a seek)
+		const double room = 2 * std::max (blockQ, lastBlockQ) + 0.02;
+		const bool turned = jumped && cycleEnd > cycleStart && lastEnd >= cycleEnd - room && q >= cycleStart - 1e-6 && q < cycleStart + room;
+		const bool paused = was && nowMs - lastMs > 250;
+		if (!was || (jumped && !turned) || paused) { was = true; startMs = nowMs; done = 0; }
+		lastEnd = qEnd;
+		lastBlockQ = blockQ;
+		lastMs = nowMs;
 		const double lead = done * 1000 - (nowMs - startMs);
 		done += seconds;
 		return lead < 0 ? 0 : lead > 2000 ? 2000 : lead;
@@ -143,7 +158,7 @@ public:
 
 private:
 	bool was = false;
-	double startMs = 0, done = 0;
+	double startMs = 0, done = 0, lastEnd = 0, lastBlockQ = 0, lastMs = 0;
 };
 
 } // namespace suonatore

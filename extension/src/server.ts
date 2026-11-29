@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import { Hub } from './hub.ts';
 import type { SongSource } from './lily.ts';
 import { Decoder, PROTOCOL, encode } from './protocol.ts';
+import { retryHeld } from './retry.ts';
 
 /** The folder of the sessions' files, per user (docs/DESIGN.md §2.1). */
 export function sessionsFolder(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
@@ -78,7 +79,7 @@ export class Session {
         // Written whole, then put in place: a plugin never reads half a file.
         const temp = `${this.file}.${randomBytes(4).toString('hex')}.tmp`;
         fs.writeFileSync(temp, JSON.stringify(body, null, 2) + '\n', { mode: 0o600 });
-        fs.renameSync(temp, this.file);
+        retryHeld(() => fs.renameSync(temp, this.file));
     }
 
     private accept(socket: net.Socket): void {
