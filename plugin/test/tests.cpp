@@ -9,6 +9,13 @@
 
 #include <chrono>
 #include <cstdlib>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
+#endif
 
 #include "audio.h"
 #include "json.h"
@@ -251,6 +258,14 @@ static void testSound ()
 	auto f = loadFont (font, why);
 	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now () - t0).count ();
 	std::printf ("(the font read in %lld ms)\n", static_cast<long long> (ms));
+#ifdef _WIN32
+	{
+		PROCESS_MEMORY_COUNTERS_EX pmc {};
+		if (GetProcessMemoryInfo (GetCurrentProcess (), reinterpret_cast<PROCESS_MEMORY_COUNTERS*> (&pmc), sizeof pmc))
+			std::printf ("(memory once it is read: %llu MB in use, %llu MB at the most)\n",
+			             static_cast<unsigned long long> (pmc.PrivateUsage >> 20), static_cast<unsigned long long> (pmc.PeakWorkingSetSize >> 20));
+	}
+#endif
 	CHECK (f != nullptr);
 	if (!f)
 		return;

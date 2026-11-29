@@ -5,7 +5,8 @@
 The plugin plays the parts through a sound font with TinySoundFont (`plugin/third_party/tsf.h`),
 Copyright (C) 2017-2023 Bernhard Schelling, MIT License (its text is at the top of the file), and reads a
 compressed (.sf3) font's samples with stb_vorbis (`plugin/third_party/stb_vorbis.c`) by Sean Barrett,
-public domain or MIT License (its text is at the end of the file).
+public domain or MIT License (its text is at the end of the file). Suonatore changed TinySoundFont to keep
+a font's samples as 16-bit rather than float (half the memory); the changes are marked `SUONATORE` in the file.
 <https://github.com/schellingb/TinySoundFont> <https://github.com/nothings/stb>
 
 ## The VST3 SDK

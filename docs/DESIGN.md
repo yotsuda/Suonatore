@@ -171,8 +171,9 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   送り直す。プレビューが .sf2/.sf3 以外（Windows の gm.dls）なら Lily# Sound Font 拡張のものを、それも無ければ 1 度だけ知らせて MIDI だけ。
 - 準備のスクリプト: 新しいトラックは Suonatore だけ（設定 `suonatore.reaper.instrument` の既定は空）。前の版が入れた ReaSynth は外す。
   Suonatore の後ろに音源（FX 名が `VSTi:`・`VST3i:` などで始まる）があれば Sound をオフ、無ければオン。
-- メモリ: 圧縮の解けたサンプルは float で持つ＝MuseScore_General で約 0.4〜0.85 GB（テストの実行の最大）。DAW のプロセスに 1 つ。気になれば
-  16 bit で持つよう TinySoundFont を直す（後で）。
+- メモリ（オーナーの依頼「半分にして」2026-11-29）: TinySoundFont はサンプルを float で持っていた＝16 bit で持つよう直した（読み終えたら
+  その場で詰めて半分に縮める・再生で 1/32767 を掛けて戻す。印 `SUONATORE`。サウンドフォントは 16 bit なので音は変わらない）。MuseScore_General で
+  読み終えたあと **490 MB → 247 MB**（テストで測った `PrivateUsage`）。読む最中の一時の最大は 867 MB のまま（圧縮を解く作業の場所・読み終えれば返す）。
 - 確かめ: `suonatore-tests`（フルートの A4 が 440 Hz・打楽器が鳴る・DLS と無いファイルは理由つきで断る）・REAPER（Lily# の Lab
   `sessions/p1426/suonatore-sound`: 準備で Suonatore だけのトラック・Sound オン・読み終えて書き出した旋律の高さが Lily# の音のとおり 72…84）。
 
