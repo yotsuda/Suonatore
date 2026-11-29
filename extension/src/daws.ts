@@ -58,18 +58,23 @@ export async function runInReaper(program: string, storage: string, name: string
     return file;
 }
 
-/** The preview's Play in REAPER (owner's request 2026-11-29; Lily#'s setDawPlayer): the edit cursor to the quarter (the
- *  project's tempo map is the score's: set up by Suonatore) — playing, the play moved there (a seek: the plugins take it
- *  as a jump), else played from there. Not stopped and played again: pressed while it played, the stop and the play came
- *  at once and REAPER's computing ahead mixed the two places (owner's report: the bass held one strange note). */
-export function reaperPlayScript(q: number, loopTo: number | null = null): string {
+/** The preview's Play in REAPER (owner's requests 2026-11-29; Lily#'s setDawPlayer): from the quarter q (the project's tempo
+ *  map is the score's: set up by Suonatore) — playing, the play moved there (a seek: the plugins take it as a jump), else
+ *  played from there; not stopped and played again (pressed while it played, the stop and the play came at once and
+ *  REAPER's computing ahead mixed the two places). To `to` (null: on to the end): `repeat`, REAPER loops q to `to`; else
+ *  its repeat off, and a watcher in REAPER stops it at `to` (REAPER cannot be told to stop at a place: the A-B flags alone
+ *  play the bars once, as the preview does). Each Play and Stop marks REAPER (the ExtState Suonatore/play): a watcher of
+ *  an older one lets go. */
+export function reaperPlayScript(q: number, to: number | null = null, repeat = false): string {
     const qn = (x: number) => Math.max(0, Math.round(x * 1e6) / 1e6);
+    const until = to !== null && to > q ? to : null;
     return [
         '-- Suonatore: the Lily# preview\'s Play, from its A flag\'s bar',
+        'local id = tostring(reaper.time_precise())',
+        'reaper.SetExtState("Suonatore", "play", id, false)',
         `local at = reaper.TimeMap2_QNToTime(0, ${qn(q)})`,
-        // (A-B on: the loop A to B and the repeat on; off: the repeat off — REAPER as the preview has it, owner 2026-11-29)
-        ...(loopTo !== null && loopTo > q
-            ? [`reaper.GetSet_LoopTimeRange(true, true, at, reaper.TimeMap2_QNToTime(0, ${qn(loopTo)}), false)`, 'reaper.GetSetRepeat(1)']
+        ...(until !== null && repeat
+            ? [`reaper.GetSet_LoopTimeRange(true, true, at, reaper.TimeMap2_QNToTime(0, ${qn(until)}), false)`, 'reaper.GetSetRepeat(1)']
             : ['reaper.GetSetRepeat(0)']),
         'if reaper.GetPlayState() & 1 == 1 then',
         '  reaper.SetEditCurPos(at, true, true)',
@@ -77,15 +82,30 @@ export function reaperPlayScript(q: number, loopTo: number | null = null): strin
         '  reaper.SetEditCurPos(at, true, false)',
         '  reaper.OnPlayButton()',
         'end',
+        ...(until !== null && !repeat ? [
+            `local stopAt = reaper.TimeMap2_QNToTime(0, ${qn(until)})`,
+            'local waits = 0',
+            'local function watch()',
+            '  if reaper.GetExtState("Suonatore", "play") ~= id then return end',
+            '  waits = waits + 1',
+            '  if waits > 6 then',
+            '    if reaper.GetPlayState() & 1 ~= 1 then return end',
+            '    local pos = reaper.GetPlayPosition()',
+            '    if pos >= stopAt - 0.02 and pos < stopAt + 0.5 then reaper.OnStopButton() return end',
+            '    if pos >= stopAt + 0.5 or pos < at - 0.5 then return end',
+            '  end',
+            '  reaper.defer(watch)',
+            'end',
+            'reaper.defer(watch)',
+        ] : []),
         '',
     ].join('\n');
 }
 
-/** …and its Stop. */
+/** …and its Stop (an older Play's watcher lets go). */
 export function reaperStopScript(): string {
-    return ['-- Suonatore: the Lily# preview\'s Stop', 'reaper.OnStopButton()', ''].join('\n');
+    return ['-- Suonatore: the Lily# preview\'s Stop', 'reaper.SetExtState("Suonatore", "play", tostring(reaper.time_precise()), false)', 'reaper.OnStopButton()', ''].join('\n');
 }
-
 export const REAPER: Daw = {
     id: 'reaper',
     name: 'REAPER',

@@ -111,23 +111,18 @@ describe('the DAWs (one button for them all)', () => {
         assert.deepEqual(await findDaws(() => '', [fake('cubase')], at()), []);
     });
     it('plays REAPER for the preview\'s Play from the quarter — moved there while it plays — and stops it', () => {
-        // (owner's request 2026-11-29: the preview's Play plays the DAW)
-        // (playing: moved, not stopped and played again — owner's report 2026-11-29: Play pressed while it played)
-        assert.equal(reaperPlayScript(16.0000004), [
-            '-- Suonatore: the Lily# preview\'s Play, from its A flag\'s bar',
-            'local at = reaper.TimeMap2_QNToTime(0, 16)',
-            'reaper.GetSetRepeat(0)',
-            'if reaper.GetPlayState() & 1 == 1 then',
-            '  reaper.SetEditCurPos(at, true, true)',
-            'else',
-            '  reaper.SetEditCurPos(at, true, false)',
-            '  reaper.OnPlayButton()',
-            'end',
-            '',
-        ].join('\n'));
+        // (owner's requests 2026-11-29: the preview's Play plays the DAW; pressed while it plays, moved, not stopped and played)
+        const plain = reaperPlayScript(16.0000004);
+        assert.match(plain, /^-- Suonatore: the Lily# preview's Play, from its A flag's bar\nlocal id = tostring\(reaper\.time_precise\(\)\)\nreaper\.SetExtState\("Suonatore", "play", id, false\)\nlocal at = reaper\.TimeMap2_QNToTime\(0, 16\)\nreaper\.GetSetRepeat\(0\)\nif reaper\.GetPlayState\(\) & 1 == 1 then\n  reaper\.SetEditCurPos\(at, true, true\)\nelse\n  reaper\.SetEditCurPos\(at, true, false\)\n  reaper\.OnPlayButton\(\)\nend\n$/);
         assert.match(reaperPlayScript(-1), /TimeMap2_QNToTime\(0, 0\)/);
-        // A-B on: REAPER loops A to B, the repeat on (owner's decision 2026-11-29).
-        assert.match(reaperPlayScript(8, 16), /local at = reaper\.TimeMap2_QNToTime\(0, 8\)\nreaper\.GetSet_LoopTimeRange\(true, true, at, reaper\.TimeMap2_QNToTime\(0, 16\), false\)\nreaper\.GetSetRepeat\(1\)\nif /);
-        assert.match(reaperStopScript(), /^-- Suonatore[^\n]*\nreaper\.OnStopButton\(\)\n$/);
+        // A-B with the loop button in: REAPER loops A to B, the repeat on.
+        const round = reaperPlayScript(8, 16, true);
+        assert.match(round, /reaper\.GetSet_LoopTimeRange\(true, true, at, reaper\.TimeMap2_QNToTime\(0, 16\), false\)\nreaper\.GetSetRepeat\(1\)\n/);
+        assert.doesNotMatch(round, /watch/);
+        // A-B alone: once, the repeat off, a watcher stopping REAPER at B — letting go when another Play or Stop marks REAPER.
+        const once = reaperPlayScript(8, 16, false);
+        assert.match(once, /reaper\.GetSetRepeat\(0\)/);
+        assert.match(once, /local stopAt = reaper\.TimeMap2_QNToTime\(0, 16\)[\s\S]*if reaper\.GetExtState\("Suonatore", "play"\) ~= id then return end[\s\S]*if pos >= stopAt - 0\.02 and pos < stopAt \+ 0\.5 then reaper\.OnStopButton\(\) return end[\s\S]*reaper\.defer\(watch\)\n$/);
+        assert.match(reaperStopScript(), /^-- Suonatore[^\n]*\nreaper\.SetExtState\("Suonatore", "play", tostring\(reaper\.time_precise\(\)\), false\)\nreaper\.OnStopButton\(\)\n$/);
     });
 });
