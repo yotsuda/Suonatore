@@ -1,31 +1,48 @@
 # Suonatore — 引き継ぎ
 
-最終更新 2026-11-29。製品の絵と決定は Lily# の `docs/daw-link-design.md`、中身と経緯は `docs/DESIGN.md`（§3.x が段ごと）。
+最終更新 2026-11-29（夜）。製品の絵と決定は Lily# の `docs/daw-link-design.md`、中身と経緯は `docs/DESIGN.md`（§3.x が段ごと、末尾に
+2026-11-29 の各節）。
 
 ## 今どこまで
 
 - **REAPER**: プラグのボタン 1 つで準備（トラック・Suonatore・テンポの地図・マーカー・既定のミュート・歌声のトラック）。楽譜のテンポが
-  変われば自動で書き直す（§3.9）。オーナーが「いったんこれで良い」（2026-11-29）。
-- **Cubase（LE 16 で確かめた）**: 外から準備できない＝ボタンでテンポの地図の .mid を書き、パスをクリップボードへ、手順を Markdown で出す
-  （§3.8）。オーナーが楽器・歌声・テンポの読み込み・追従・歌声を黙らせたときの知らせまで確かめた。設定「テンポトラックのイベントを無視」を外す必要がある・
-  LE の楽器トラックは 8 本まで（どちらも手順に書いた）。次は Pro の体験版で DAWproject・MIDI の回し方・テンポ（Lily# の設計の L4）。
-- プラグイン: サウンドフォント（プレビューのもの）で鳴らす・メモリは 16 bit（§3.6）・既定 -10 dB・歌声のトラック（§3.7）・DAW のテンポが
-  楽譜と違う間は歌声を黙らせる（VS Code に理由を一度知らせる）・テンポの変わり目で音を切らない。
-- プレビューの追従: 位置は 1 トラックからだけ（§3.8 の Leader）・届いた位置は `%LOCALAPPDATA%\Suonatore\logs\transport.log`。
+  変われば自動で書き直す（§3.9）。**プレビューの ▶ で REAPER が鳴る**（Lily# の `setDawPlayer`）: A のしるしの小節から・A-B と繰り返しボタンは
+  プレビューと同じ（A-B だけ＝B で止める見張り、繰り返し＝REAPER のループ）・再生中の ▶ は止めずにシーク・■ と一時停止で止まる・
+  再生中に繰り返しボタンを切り替えるとその場で伝える。B で止める見張りは ~33 ms おき＝次の小節の頭がわずかに鳴ることがある
+  （50 ms 手前で止める・予測は効かず外した。オーナー「これくらいにしておこう」）。
+- **Cubase**: LE は .mid と手順・Pro は DAWproject（新しい空のプロジェクトに読み込む）＋テンポの読み直しは .smt（ファイル > 読み込み >
+  テンポトラック）。手順は Suonatore の専用画面（パスの横に Copy）。**DAWproject の状態にパートを書かない**＝トラック名がパート
+  （Cubase が 2 つのトラックの状態を取り違えた）。Cubase の音源で鳴らす＝新しいトラックの入力を Suonatore の「The part」に・モニター
+  オン（オーナーが鳴らせた）。▶ で Cubase を鳴らすのは **MMC の実験待ち**（下）。
+- **プラグイン**: サウンドフォント・16 bit・-10 dB・歌声のトラック。ループの終わりのブロックを分ける（`cycleSplit`）・巻き戻りで 1 ブロック
+  前の音符も鳴らす・半拍以内の前への小さな飛びはシークにしない（`CatchUp`）・長さ 0 のブロックは何もしない・巻き戻りと停止で音源の
+  全音を止める（`AllOff`）・止まって 1 秒鳴っていたらログ。位置に時刻（`at`）と先行時間（`lead`、`Ahead`）とループの範囲を付けて送る。
+  歌声: DAW のループの終わりを 0.12 s 早くフェード・曲頭からのループは次の回の子音を前から（`VoiceTailS`）。
+- **拡張**: 同梱のプラグインは**新しいときだけ**入れる（手で入れた新しいビルドを上書きしていた）。DAW の場所はレジストリも探す
+  （`dawRegistry.ts`＝Lily# にも同じファイル、両方直す）。
+- **プレビューの追従（Lily# 側）**: 位置は 1 トラックから（Leader、詰まった語と 2 拍より先は取らない）・`at` と `lead` で聞こえる位置に・
+  ループの終わりで止める・追い始めは手元の音符で・ワーカーでも刻む・組み直すとき前のタイマーを止める（遅れの主因だった）・
+  すべてのパートの音符が光る（鳴っているかによらない）。記録: `globalStorage/yotsuda.lilysharp/logs/daw-follow.jsonl`（Lily#）と
+  `%LOCALAPPDATA%\Suonatore\logs\transport.log`・`plugin.log`（ここ）。
 
 ## 作り方・入れ方
 
-- `tools/deploy-extension.ps1`（パック＝プラグインのビルドと検査・拡張の網と型検査 → この PC の VS Code へ・プラグインは VST3 フォルダへ）。
-  DAW が開いているとプラグインは置き換えられない（拡張が次の起動で入れる）。Lily# の拡張も新しいもの（exports の `song`・`follow`・
-  `soundFont`・stems の `voicesOnly`）が要る。
-- 網: `extension` で `npm test`（42）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（140、validator 47）。
-- 実機の確かめは Lily# の Lab `sessions/p1426/suonatore-*`（`go.ps1`）。**REAPER が開いていると走らない**（テストが REAPER を起動して閉じる）。
+- `tools/deploy-extension.ps1`（パック＝プラグインのビルドと検査・拡張の網と型検査 → この PC の VS Code へ）。**入れ直したら VS Code の
+  Reload Window**（古い版が動き続ける＝今日何度もこれで「直っていない」に見えた）。DAW が開いているとプラグインは置き換えられない＝
+  閉じてから `plugin/tools/install.ps1`。入った版は `Get-FileHash` で build・同梱と比べる。
+- Lily# の拡張もデプロイが要る（オーナーの仕事・Deploy-Lsp）。入った版は `~/.vscode/extensions/yotsuda.lilysharp-*/out` を **その変更に
+  固有の文字列**で grep して確かめる（似た文字列で「入っている」と誤った）。
+- 網: `extension` で `npm test`（59）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（166、validator 47）。cmake は VS 2026 の
+  `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`。
+- 実機の確かめは Lily# の Lab `sessions/p1426/suonatore-*`（`go.ps1`）。**REAPER が開いていると走らない**。
   ⚠️ `go.ps1` を呼ぶ前に `plugin.log` を消すと、オーナーの REAPER のログまで消える＝REAPER が開いていないことを先に確かめてから消す。
 
 ## まだのこと（候補）
 
-- Cubase の自動化（DAWproject は Pro／Artist 14.0.20 から・LE は不可）。体験版で確かめるなら Lily# の設計 §9 の L4。
-- 歌声の 2 つ目（`melody#2`）のトラック・`bend`（四分音）・曲の途中からの再生で鳴っている音を追いかける・プラグインの画面。
-- macOS／Linux のビルド。repo は private（オーナー決定）・公開の時期は未定。
-- **メッセージは今は英語だけ**（オーナー決定 2026-11-29）: 手順のページ・通知・設定の説明。VS Code の表示言語に合わせたローカライズは、メッセージと
-  実装が落ち着いてから全部まとめて（一部だけ日本語を添える形はやめた）。Cubase のメニュー名は英語版の名前で書く。
+- **Cubase の MMC の実験**（▶ で Cubase を鳴らす）: loopMIDI Port はこの PC にある。Lab `sessions/p1426/cubase-mmc/mmc.ps1`
+  （`-List`・`-Do locateplay -Seconds 8.571`・`-Do stop`）。オーナーが Cubase Pro の「プロジェクト同期設定」で MMC 入力を loopMIDI に
+  してから送る。
+- Cubase の音源の音で MP4: Cubase でミックスダウン → Lily# の録音として付ける。小節の対応は楽譜のテンポから計算できる＝Suonatore が
+  書き出す案（未決定）。
+- 歌声の 2 つ目（`melody#2`）のトラック・`bend`（四分音）・プラグインの画面・macOS／Linux のビルド。repo は private（オーナー決定）。
+- **メッセージは今は英語だけ**（オーナー決定 2026-11-29）。ローカライズはメッセージと実装が落ち着いてから全部まとめて。
