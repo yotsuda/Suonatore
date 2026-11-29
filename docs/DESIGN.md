@@ -301,5 +301,5 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   `Documents\Steinberg\Cubase\MIDI Remote\Driver Scripts\Local\Suonatore\Bridge`）。仮想ポート（loopMIDI）の CC 20／21／22（チャンネル 16）で再生・停止・サイクル、
   SysEx `F0 7D 53 <1 カーソル|2 左|3 右> 00 <時刻> F7` で `setTime`。時刻は上段の表示の書式「小節. 拍. 16 分. ティック」（`barsBeats`）。Lab p1426/cubase-mmc で
   4 つとも効いた（再生・停止・5 小節目へ・3〜4 小節のサイクル）。
-- 送り手は `midiOut.ts`（PowerShell の常駐＝winmm）。A-B を 1 回だけ＝聞こえる位置（位置 − lead）が B に来たら Suonatore が停止を送る。一時停止は無い＝停止（カーソルは
-  止めた位置）／もう一度で再生。スクリプトは Cubase のフォルダがある Documents（OneDrive 含む）に置く・書き換えたら Cubase の次の起動で効く。
+- 送り手は `midiOut.ts`（PowerShell の常駐＝winmm）。A-B を 1 回だけ＝聞こえる位置（位置 − lead）が B に来たら Suonatore が停止を送る。一時停止は無い＝停止し、聞こえていた位置を
+  覚える（`pausedAt`）／もう一度でカーソルをそこへ置いて再生（Cubase は停止で開始位置へ戻ることがある：2026-11-30、先頭から鳴った）。スクリプトは Cubase のフォルダがある Documents（OneDrive 含む）に置く・書き換えたら Cubase の次の起動で効く。
