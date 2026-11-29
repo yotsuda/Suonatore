@@ -130,6 +130,9 @@ export const CUBASE: Daw = {
 /** How many instrument tracks Cubase LE makes (the owner found, Cubase LE 16, 2026-11-29). */
 export const CUBASE_LE_INSTRUMENT_TRACKS = 8;
 
+// The steps are in English alone: messages are put in the user's language once they and the code have settled
+// (owner's decision 2026-11-29). Cubase's menus are named as its English version names them.
+
 /** The steps for Cubase, for the score's parts. */
 export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, projectFile?: string): string {
     const rows = song.Parts.flatMap(p => [
@@ -142,7 +145,7 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, pr
         ...(projectFile ? [
             '## Cubase Pro or Artist (14.0.20 and later): one import',
             '',
-            '**File > Import > DAWproject…** (ファイル > 読み込み > DAWproject…), and paste the path below into the dialog (it is on the clipboard). It makes the tracks with Suonatore on them, each told its part, mutes them as the score has it, and brings the tempo map and the section markers.',
+            '**File > Import > DAWproject…**, and paste the path below into the dialog (it is on the clipboard). It makes the tracks with Suonatore on them, each told its part, mutes them as the score has it, and brings the tempo map and the section markers.',
             '',
             `\`${projectFile}\``,
             '',
@@ -161,7 +164,7 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, pr
         // Cubase LE makes 8 instrument tracks at the most (the owner found, LE 16): one part a track.
         ...(rows.length > CUBASE_LE_INSTRUMENT_TRACKS ? [`> **Cubase LE makes ${CUBASE_LE_INSTRUMENT_TRACKS} instrument tracks at the most**, and this score has ${rows.length}. In LE, make the tracks of the parts you most want to hear (a muted one can be left out); Cubase Elements, Artist and Pro make more.`, ''] : []),
         `3. The tempo map: **File > Import > MIDI File…**, paste the file's path below into the dialog (it is on the clipboard), and let Cubase import its tempo track (it carries the score's tempos, meters and section markers; the import makes no notes).`,
-        '   Once, before the first import: **Edit > Preferences > MIDI > Import and Export**, under the MIDI file import options, turn **Ignore Tempo Track Events** off (編集 > 設定… > MIDI > 読み込みと書き出し、MIDI ファイルの読み込みオプションの「テンポトラックのイベントを無視」を外す) — with it on, a MIDI file imported into a project brings no tempo. And let the tempo follow the tempo track, not a fixed tempo (the transport\'s tempo mode).',
+        '   Once, before the first import: **Edit > Preferences > MIDI > Import and Export**, under the MIDI file import options, turn **Ignore Tempo Track Events** off — with it on, a MIDI file imported into a project brings no tempo. And let the tempo follow the tempo track, not a fixed tempo (the transport\'s tempo mode).',
         '',
         `   \`${tempoFile}\``,
         '',
@@ -181,7 +184,7 @@ export function cubaseTempoGuide(title: string, tempoFile: string, tempoTrackFil
         ...(tempoTrackFile ? [
             '## Cubase Pro',
             '',
-            '**File > Import > Tempo Track…** (ファイル > 読み込み > テンポトラック…), and paste the path below into the dialog (it is on the clipboard). It replaces the tempo track and the meters.',
+            '**File > Import > Tempo Track…**, and paste the path below into the dialog (it is on the clipboard). It replaces the tempo track and the meters.',
             '',
             `\`${tempoTrackFile}\``,
             '',
@@ -192,7 +195,7 @@ export function cubaseTempoGuide(title: string, tempoFile: string, tempoTrackFil
         '',
         `\`${tempoFile}\``,
         '',
-        'If the tempo does not change after the import: **Edit > Preferences > MIDI > Import and Export** — turn **Ignore Tempo Track Events** off (編集 > 設定… > MIDI > 読み込みと書き出し、「テンポトラックのイベントを無視」を外す), and let the tempo follow the tempo track, not a fixed tempo.',
+        'If the tempo does not change after the import: **Edit > Preferences > MIDI > Import and Export** — turn **Ignore Tempo Track Events** off, and let the tempo follow the tempo track, not a fixed tempo.',
         '',
         'The tracks stay as they are: they already play the score.',
     ].join('\n');

@@ -65,8 +65,9 @@ describe('the DAWs (one button for them all)', () => {
         assert.doesNotMatch(md, /instrument tracks at the most/, 'four tracks: no word of the limit');
         const many = cubaseGuide('big', { ...song, Parts: Array.from({ length: 9 }, (_, i) => part('p' + i)) }, 'x.mid');
         assert.match(many, /Cubase LE makes 8 instrument tracks at the most\*\*, and this score has 9/);
-        // The preference that drops an imported file's tempo (the owner found it, Cubase LE 16 in Japanese).
-        assert.match(md, /Ignore Tempo Track Events\*\* off \(編集 > 設定… > MIDI > 読み込みと書き出し/);
+        // The preference that drops an imported file's tempo (the owner found it, Cubase LE 16), named in English alone.
+        assert.match(md, /Edit > Preferences > MIDI > Import and Export\*\*, under the MIDI file import options, turn \*\*Ignore Tempo Track Events\*\* off — /);
+        assert.doesNotMatch(md, /[ぁ-んァ-ヶ一-龠]/, 'English alone, for now');
     });
 
     it('asks only for the tempo map again when the score\'s tracks already play in Cubase', async () => {
