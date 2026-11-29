@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AutoTempo } from './autoTempo.ts';
-import { BRIDGE, bridgeFile, documentsFolders, installBridge, playMessages, press } from './cubaseBridge.ts';
+import { BRIDGE, barsBeats, bridgeFile, documentsFolders, installBridge, playMessages, press, setTime } from './cubaseBridge.ts';
 import { MidiOut } from './midiOut.ts';
 import { CUBASE, DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
@@ -147,6 +147,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push({ dispose: () => midi.dispose() });
     for (const docs of documentsFolders()) { if (installBridge(docs)) { log(`Cubase: the Suonatore Bridge script written to ${bridgeFile(docs)} (Cubase takes it at its next start)`); } }
     const stopAt = new Map<string, number>();
+    const pausedAt = new Map<string, number>();
     const songOf = async (uri: vscode.Uri) => api.song(uri);
     const setPlayers = () => {
         if (!api.setDawPlayer) { return; }
@@ -162,7 +163,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             try { program = found.find(f => f.daw === daw)?.program ?? program; } catch { /* not yet */ }
             now.set(key, { uri: vscode.Uri.file(t.track.path), daw, program });
         }
-        for (const [key, p] of players) { if (now.get(key)?.daw !== p.daw) { api.setDawPlayer(p.uri, undefined); players.delete(key); stopAt.delete(key); } }
+        for (const [key, p] of players) { if (now.get(key)?.daw !== p.daw) { api.setDawPlayer(p.uri, undefined); players.delete(key); stopAt.delete(key); pausedAt.delete(key); } }
         for (const [key, p] of now) {
             if (players.has(key)) { continue; }
             players.set(key, { uri: p.uri, daw: p.daw });
@@ -171,6 +172,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                 const playing = () => (session?.hub.tracks() ?? []).some(x => pathKey(x.track.path) === key && x.transport?.playing && Date.now() - (x.transportAt ?? 0) < 1500);
                 const send = (what: string, q: number, to: number | null | undefined, repeat: boolean | undefined, move: boolean) => {
                     void songOf(p.uri).then(song => {
+                        if (move) { pausedAt.delete(key); }
                         midi.send(...playMessages(song, q, to ?? null, repeat === true, move));
                         if (to && !repeat) { stopAt.set(key, to); } else { stopAt.delete(key); }
                         log(`Cubase: ${what} from q ${q}${to ? (repeat ? `, round to ${to}` : `, stopped at ${to}`) : ''}`);
@@ -180,9 +182,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                     name: 'Cubase',
                     play: (q, to, repeat) => send('play', q, to, repeat, true),
                     loop: (q, to, repeat) => send('set the loop', q, to, repeat, false),
-                    // (no pause in Cubase: stopped, its cursor kept where it stopped; pressed again, it plays on from there)
-                    pause: () => { if (playing()) { midi.send(...press(BRIDGE.stop)); } else { midi.send(...press(BRIDGE.play)); } },
-                    stop: () => { stopAt.delete(key); midi.send(...press(BRIDGE.stop)); },
+                    // (no pause in Cubase: stopped, the place heard kept; pressed again, the cursor put there and played — Cubase
+                    // may have taken its cursor back on Stop: owner's report 2026-11-30, paused, it played on from the start)
+                    pause: () => {
+                        const t = (session?.hub.tracks() ?? []).find(x => pathKey(x.track.path) === key && x.transport)?.transport;
+                        if (playing()) {
+                            if (t) { pausedAt.set(key, Math.max(0, t.q - (t.lead ?? 0) / 1000 * (t.bpm / 60))); }
+                            midi.send(...press(BRIDGE.stop));
+                            return;
+                        }
+                        const q = pausedAt.get(key);
+                        if (q === undefined) { midi.send(...press(BRIDGE.play)); return; }
+                        void songOf(p.uri).then(song => midi.send(setTime(1, barsBeats(song, q)), ...press(BRIDGE.play)), () => midi.send(...press(BRIDGE.play)));
+                    },
+                    stop: () => { stopAt.delete(key); pausedAt.delete(key); midi.send(...press(BRIDGE.stop)); },
                 });
                 continue;
             }
