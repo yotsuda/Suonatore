@@ -21,6 +21,12 @@ describe('the DAWs (one button for them all)', () => {
         assert.deepEqual(await findDaws((_, k) => (k === 'program' ? 'D:\\none.exe' : ''), [REAPER], at(x64)), []);
     });
 
+    it('finds it where Windows says it was installed (a folder of the user\'s choosing)', async () => {
+        const mine = 'E:\\Audio\\REAPER (x64)\\reaper.exe';
+        const found = await findDaws(() => '', [REAPER], at(mine), {}, { reaper: [mine] });
+        assert.deepEqual(found.map(f => f.program), [mine]);
+    });
+
     it('does not wait on one slow place to answer the others', async () => {
         const slow: Daw = { id: 'slow', name: 'slow', candidates: () => ['\\\\gone\\x.exe'], setUp: async () => '', recognizes: () => false };
         const quick: Daw = { id: 'quick', name: 'quick', candidates: () => ['q.exe'], setUp: async () => '', recognizes: () => false };

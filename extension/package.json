@@ -55,7 +55,12 @@
           "suonatore.reaper.program": {
             "type": "string",
             "default": "",
-            "markdownDescription": "REAPER's program (`reaper.exe`). Empty: where REAPER installs itself."
+            "markdownDescription": "REAPER's program (`reaper.exe`). Empty: where Windows says REAPER was installed, else where REAPER installs itself."
+          },
+          "suonatore.cubase.program": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Cubase's program (for example `D:\\Steinberg\\Cubase 16\\Cubase 16.exe`). Empty: where Windows says Cubase was installed, else where Steinberg installs it."
           },
           "suonatore.reaper.autoTempo": {
             "type": "boolean",

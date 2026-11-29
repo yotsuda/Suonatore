@@ -13,6 +13,7 @@ import { showGuide } from './guidePanel.ts';
 import { installPlugin } from './plugin.ts';
 import { Session } from './server.ts';
 import { TempoWarning, barAt, tempoDifference } from './tempoCheck.ts';
+import { registeredPrograms } from './dawRegistry.ts';
 
 interface LilySharpLink {
     linkVersion: number;
@@ -209,12 +210,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Nothing waits on it (findDaws asks the file system without blocking; a network path that is not
     // there takes a second); a look while one is under way asks for one more after it, not a second at once.
     let looking: Promise<void> | undefined, again = false;
+    // Where Windows says the DAWs were installed (dawRegistry.ts, about 0.2 s through reg.exe): read at the start
+    // and on a setting's change, and again on the window's focus only when it is a few minutes old.
+    let registry: Promise<Record<string, string[]>> | undefined, registryAt = 0;
+    const registered = (fresh: boolean) => {
+        if (!registry || fresh || Date.now() - registryAt > 5 * 60 * 1000) { registry = registeredPrograms(); registryAt = Date.now(); }
+        return registry;
+    };
+    let freshRegistry = true;
     const look = (): Promise<void> => {
         if (looking) { again = true; return looking; }
         looking = (async () => {
             do {
                 again = false;
-                found = await findDaws(setting, DAWS, undefined, context.globalState.get<Record<string, string>>('dawPrograms') ?? {});
+                const fresh = freshRegistry;
+                freshRegistry = false;
+                found = await findDaws(setting, DAWS, undefined, context.globalState.get<Record<string, string>>('dawPrograms') ?? {}, await registered(fresh));
             } while (again);
             void vscode.commands.executeCommand('setContext', 'suonatore.dawFound', found.length > 0);
             const now = found.length > 0 ? `DAWs found: ${found.map(f => `${f.daw.name} (${f.program})`).join(', ')}` : 'no DAW Suonatore knows is installed';
@@ -224,7 +235,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     };
     void look();
     context.subscriptions.push(
-        vscode.workspace.onDidChangeConfiguration(e => { if (DAWS.some(d => e.affectsConfiguration(`suonatore.${d.id}`))) { void look(); } }),
+        vscode.workspace.onDidChangeConfiguration(e => { if (DAWS.some(d => e.affectsConfiguration(`suonatore.${d.id}`))) { freshRegistry = true; void look(); } }),
         vscode.window.onDidChangeWindowState(s => { if (s.focused) { void look(); } }),
     );
     session.hub.onHello = plugin => {

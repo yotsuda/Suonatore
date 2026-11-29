@@ -276,3 +276,9 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
 - 拡張は起動のたびに、同梱のプラグインと VST3 フォルダのものを比べ（ファイル名と中身のハッシュ）、違えば入れ替える（`src/plugin.ts`）。
   DAW が読み込んでいて替えられないときは、DAW を閉じて窓を再読み込みするよう言う。
 - Suonatore は Lily# の `linkVersion` 1（`follow` つき）を要る＝Lily# も L3 以降のものを入れておく。
+
+### DAW の場所（オーナー 2026-11-29）
+
+- 探す順: 設定（`suonatore.reaper.program`／`suonatore.cubase.program`。Cubase の設定はコードだけにあって package.json に無かった — オーナーの指摘で足した）→ インストーラーの決まった場所 →
+  Windows のアンインストール情報（`dawRegistry.ts`: DisplayName で REAPER／Cubase を見分け、DisplayIcon か InstallLocation からプログラム。reg.exe で約 0.2 秒、起動時と設定の変更時、フォーカス時は 5 分より古いときだけ読み直す）→ プラグインの hello が言った場所。
+- ポータブル版の REAPER はどこにも記録が無く見つからない（設定か hello で）。`dawRegistry.ts` は Lily# の editors/vscode/src にも同じものがある（Suonatore が無い人へのプラグのボタン）。両方を直す。

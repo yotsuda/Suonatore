@@ -202,12 +202,13 @@ export interface Found { daw: Daw; program: string }
  *  (measured 1.2 s), and the extension host must not stop for it. */
 export const fileThere = (p: string): Promise<boolean> => fs.promises.access(p).then(() => true, () => false);
 
-/** The DAWs installed on this machine: where their settings or their own installers put them, else where a
+/** The DAWs installed on this machine: where their settings or their own installers put them, else where Windows
+ *  says they were installed (`registered`, by DAW id — dawRegistry.ts: a folder of the user's choosing), else where a
  *  plugin's hello last said it ran (`remembered`, by DAW id — a DAW installed in a place of its own). Every
  *  place is asked at once; each DAW takes the first of its own that is there. */
 export async function findDaws(setting: (daw: Daw, key: string) => string, daws: readonly Daw[] = DAWS, exists: (p: string) => Promise<boolean> = fileThere,
-    remembered: Record<string, string> = {}): Promise<Found[]> {
-    const lists = daws.map(daw => [...daw.candidates(key => setting(daw, key)), ...(remembered[daw.id] ? [remembered[daw.id]] : [])]);
+    remembered: Record<string, string> = {}, registered: Record<string, string[]> = {}): Promise<Found[]> {
+    const lists = daws.map(daw => [...daw.candidates(key => setting(daw, key)), ...(registered[daw.id] ?? []), ...(remembered[daw.id] ? [remembered[daw.id]] : [])]);
     const there = await Promise.all(lists.map(list => Promise.all(list.map(exists))));
     return daws.flatMap((daw, i) => {
         const at = there[i].indexOf(true);
