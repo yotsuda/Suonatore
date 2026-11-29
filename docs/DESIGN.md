@@ -287,3 +287,10 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
 
 - 「melody2」トラックが bass を、「bass」トラックが melody2 を鳴らした（bass のソロで melody2 のピアノ）。DAWproject の中は正しく対応していた（`melody2 -> suonatore-3.vstpreset`、その状態の part は melody2）のに、Cubase の読み込みで取り違えた。⇒ 状態にパートを書かない（プラグインはトラック名をパートにする: `stateJson(lys, score, '')`）、プリセットのファイル名にトラック名を入れる（`suonatore-3-melody2.vstpreset`）。トラック名を変えると、そのトラックは新しい名前のパートを鳴らす。
 - 既存のプロジェクトに読み込むとトラックが倍になる: 手順は「新しい空のプロジェクトに」。
+
+### プレビューの再生ボタンで DAW を鳴らす（オーナー要望 2026-11-29）
+
+- Lily# の `setDawPlayer(lys, { name, play(q), stop() })`（link.ts）: 設定中はプレビューの ▶ が自分では鳴らさず、A のしるしの小節の拍（`barStartIn`→`qOfSeconds`）で `play(q)`、■ で `stop()`。ハイライトは今までどおり DAW の位置に追従。
+- REAPER: その .lys の REAPER のトラックがつながっている間だけ登録（`extension.ts` の `setPlayers`）。`reaperPlayScript`＝停止→`SetEditCurPos(TimeMap2_QNToTime(0, q))`→再生、`-nonewinst` で実行（起動のたびに 0.2〜0.5 秒ほどかかる見込み・未測定）。
+- Cubase: 外からのスクリプトが無い。MMC（仮想 MIDI ポート loopMIDI 経由）を試験中＝Lab `sessions/p1426/cubase-mmc/mmc.ps1`。
+- 最初の版は A-B のループを DAW のループに写さない（A から再生だけ）。

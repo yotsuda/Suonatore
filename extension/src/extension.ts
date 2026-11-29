@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AutoTempo } from './autoTempo.ts';
-import { DAWS, REAPER, dawOfHost, findDaws, inOffer, type Daw, type Found } from './daws.ts';
+import { DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
@@ -24,6 +24,8 @@ interface LilySharpLink {
     follow?(lys: vscode.Uri, at: { playing: boolean; q: number; bpm: number } | null): void;
     /** The sound font the preview plays: the plugins play the parts through it (a Lily# before it has none). */
     soundFont?(): string | undefined;
+    /** The preview's Play plays the DAW (owner's request 2026-11-29): a player set for a .lys while a DAW plays it. */
+    setDawPlayer?(lys: vscode.Uri, player: { name: string; play(q: number): void; stop(): void } | undefined): void;
     /** The stems (Lily# docs/stems-api-design.md): the voices as audio for the voices' tracks. */
     renderStems?(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
     onDidChangeStems?: vscode.Event<vscode.Uri>;
@@ -133,7 +135,36 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             : `Suonatore: ${tracks.length} DAW track(s)\n` + tracks.map(t => `${t.track.part} — ${vscode.workspace.asRelativePath(t.track.path)}`).join('\n');
         if (tracks.length > 0) { bar.show(); } else { bar.hide(); }
     };
-    session.hub.onTracksChanged = show;
+    // The preview's Play plays the REAPER whose tracks play the file (owner's request 2026-11-29; Lily#'s setDawPlayer):
+    // set while a track of that file in REAPER is connected, unset when none is. Cubase takes no script from outside.
+    const players = new Map<string, vscode.Uri>();
+    const setPlayers = () => {
+        if (!api.setDawPlayer) { return; }
+        const now = new Map<string, { uri: vscode.Uri; program: string }>();
+        for (const t of session?.hub.tracks() ?? []) {
+            if (!t.plugin || dawOfHost(t.plugin.host)?.daw !== REAPER) { continue; }
+            const key = pathKey(t.track.path);
+            if (now.has(key)) { continue; }
+            // (the REAPER found here, else the one the plugin says it runs in; found is declared further down — a hello
+            // may come before its line is reached)
+            let program = t.plugin.host.program;
+            try { program = found.find(f => f.daw === REAPER)?.program ?? program; } catch { /* not yet */ }
+            now.set(key, { uri: vscode.Uri.file(t.track.path), program });
+        }
+        for (const [key, uri] of players) { if (!now.has(key)) { api.setDawPlayer(uri, undefined); players.delete(key); } }
+        for (const [key, p] of now) {
+            if (players.has(key)) { continue; }
+            players.set(key, p.uri);
+            const storage = context.globalStorageUri.fsPath;
+            api.setDawPlayer(p.uri, {
+                name: 'REAPER',
+                play: q => { void runInReaper(p.program, storage, 'play.lua', reaperPlayScript(q)).then(f => log(`REAPER: play from q ${q} (${f})`), e => log(`REAPER: could not play — ${e}`)); },
+                stop: () => { void runInReaper(p.program, storage, 'stop.lua', reaperStopScript()).then(undefined, e => log(`REAPER: could not stop — ${e}`)); },
+            });
+        }
+    };
+    context.subscriptions.push({ dispose: () => { for (const uri of players.values()) { api.setDawPlayer?.(uri, undefined); } players.clear(); } });
+    session.hub.onTracksChanged = () => { show(); setPlayers(); };
     show();
 
     // The DAW's tempo against the score's (Lily# docs/daw-link-design.md §7): told once it differs twice

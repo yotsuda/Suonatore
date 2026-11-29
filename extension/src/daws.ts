@@ -48,6 +48,33 @@ const baseName = (p: string) => p.replace(/\\/g, '/').split('/').pop()!.toLowerC
 
 const programFiles = (env: NodeJS.ProcessEnv) => env.ProgramFiles ?? 'C:\\Program Files';
 
+/** Runs a script in the REAPER already open (-nonewinst; else a new one), written to the extension's storage. */
+export async function runInReaper(program: string, storage: string, name: string, script: string): Promise<string> {
+    const folder = path.join(storage, 'reaper');
+    await fs.promises.mkdir(folder, { recursive: true });
+    const file = path.join(folder, name);
+    await fs.promises.writeFile(file, script, 'utf8');
+    spawn(program, ['-nonewinst', file], { detached: true, stdio: 'ignore' }).unref();
+    return file;
+}
+
+/** The preview's Play in REAPER (owner's request 2026-11-29; Lily#'s setDawPlayer): stopped first, the edit cursor to the
+ *  quarter (the project's tempo map is the score's: set up by Suonatore), and played from there. */
+export function reaperPlayScript(q: number): string {
+    return [
+        '-- Suonatore: the Lily# preview\'s Play, from its A flag\'s bar',
+        'reaper.OnStopButton()',
+        `reaper.SetEditCurPos(reaper.TimeMap2_QNToTime(0, ${Math.max(0, Math.round(q * 1e6) / 1e6)}), true, true)`,
+        'reaper.OnPlayButton()',
+        '',
+    ].join('\n');
+}
+
+/** …and its Stop. */
+export function reaperStopScript(): string {
+    return ['-- Suonatore: the Lily# preview\'s Stop', 'reaper.OnStopButton()', ''].join('\n');
+}
+
 export const REAPER: Daw = {
     id: 'reaper',
     name: 'REAPER',

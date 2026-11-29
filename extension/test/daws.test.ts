@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw } from '../src/daws.ts';
+import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw, reaperPlayScript, reaperStopScript } from '../src/daws.ts';
 
 describe('the DAWs (one button for them all)', () => {
     const env = { ProgramFiles: 'C:\\Program Files' };
@@ -109,5 +109,17 @@ describe('the DAWs (one button for them all)', () => {
         assert.deepEqual(inOffer(found, 'other').map(f => f.daw.id), ['other', 'reaper']);
         assert.deepEqual(inOffer(found, undefined).map(f => f.daw.id), ['reaper', 'other']);
         assert.deepEqual(await findDaws(() => '', [fake('cubase')], at()), []);
+    });
+    it('plays REAPER for the preview\'s Play: stopped, the edit cursor to the quarter, played; and stops it', () => {
+        // (owner's request 2026-11-29: the preview's Play plays the DAW)
+        assert.equal(reaperPlayScript(16.0000004), [
+            '-- Suonatore: the Lily# preview\'s Play, from its A flag\'s bar',
+            'reaper.OnStopButton()',
+            'reaper.SetEditCurPos(reaper.TimeMap2_QNToTime(0, 16), true, true)',
+            'reaper.OnPlayButton()',
+            '',
+        ].join('\n'));
+        assert.match(reaperPlayScript(-1), /TimeMap2_QNToTime\(0, 0\)/);
+        assert.match(reaperStopScript(), /^-- Suonatore[^\n]*\nreaper\.OnStopButton\(\)\n$/);
     });
 });
