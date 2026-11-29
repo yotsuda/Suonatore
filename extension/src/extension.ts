@@ -172,7 +172,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         let leader = leaders.get(key);
         if (!leader) { leader = new Leader<object>(); leaders.set(key, leader); }
         const leads = leader.accept(track, now, t.playing ? t.q : undefined, t.playing ? t.bpm / 60 : 0);
-        transportLog.add(now, track.part, t.q, t.bpm, t.playing, leads);
+        transportLog.add(now, track.part, t.q, t.bpm, t.playing, leads, t.at);
         if (!leads) { return; }
         if (api.follow && (!t.playing || now - lastFollow >= 100)) {
             lastFollow = now;
