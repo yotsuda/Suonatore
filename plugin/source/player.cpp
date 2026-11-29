@@ -22,6 +22,7 @@ bool snapshotOf (const json::Value& m, std::string message, Snapshot& out)
 	out.version = static_cast<int> (m["version"].num ());
 	out.name = m["name"].str ();
 	out.channel = byte (m["channel"], 0, 15, 0);
+	out.program = m["program"].isNumber () ? byte (m["program"], 0, 127, 0) : -1;
 	out.muted = m["muted"].isBool () && m["muted"].boolean;
 	out.notes.reserve (m["notes"].array.size ());
 	for (auto& n : m["notes"].array)

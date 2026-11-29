@@ -10,6 +10,7 @@
 
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
+#include "pluginterfaces/vst/ivstparameterchanges.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -97,12 +98,14 @@ tresult PLUGIN_API Plugin::initialize (FUnknown* context)
 	tresult r = SingleComponentEffect::initialize (context);
 	if (r != kResultOk)
 		return r;
-	// The sound comes from the instrument after this one; the output is there because a DAW wants an
-	// instrument to have one, and stays silent.
-	addAudioOutput (STR16 ("Silent"), SpeakerArr::kStereo);
+	// The part sounds here through the preview's sound font (sound.h), and goes out as MIDI too — for an
+	// instrument after it, with the Sound parameter off.
+	addAudioOutput (STR16 ("Sound"), SpeakerArr::kStereo);
 	addEventInput (STR16 ("MIDI In"), 16);
 	addEventOutput (STR16 ("The part"), 16);
-	link = std::make_unique<Link> (slot, writeLog);
+	parameters.addParameter (STR16 ("Sound"), nullptr, 1, 1, ParameterInfo::kCanAutomate, SoundParam);
+	loader = std::thread ([this] { loadFonts (); });
+	link = std::make_unique<Link> (slot, writeLog, [this] (const std::string& font) { wantFont (font); });
 	// The DAW: its name, as it gives it, and its program — the plugin runs inside it.
 	std::string hostName;
 	if (FUnknownPtr<IHostApplication> host {context})
@@ -118,7 +121,53 @@ tresult PLUGIN_API Plugin::initialize (FUnknown* context)
 tresult PLUGIN_API Plugin::terminate ()
 {
 	link.reset ();
+	{
+		std::lock_guard<std::mutex> g (loadLock);
+		loaderStop = true;
+	}
+	loadWake.notify_all ();
+	if (loader.joinable ())
+		loader.join ();
 	return SingleComponentEffect::terminate ();
+}
+
+void Plugin::wantFont (const std::string& path)
+{
+	{
+		std::lock_guard<std::mutex> g (loadLock);
+		if (path == fontWanted)
+			return;
+		fontWanted = path;
+	}
+	loadWake.notify_all ();
+}
+
+// The font is read here, not on the audio thread nor the link's: a compressed one takes seconds. The track
+// plays with the synth it has (or none) meanwhile.
+void Plugin::loadFonts ()
+{
+	std::unique_lock<std::mutex> lock (loadLock);
+	for (;;)
+	{
+		loadWake.wait (lock, [this] { return loaderStop || fontWanted != fontLoaded; });
+		if (loaderStop)
+			return;
+		const std::string path = fontWanted;
+		fontLoaded = path;
+		lock.unlock ();
+		std::string why;
+		auto font = path.empty () ? nullptr : loadFont (path, why);
+		if (font)
+		{
+			auto next = std::make_unique<Synth> (font, path);
+			next->prepare (sampleRate, maxBlock);
+			synth.publish (std::move (next));
+			writeLog ("[sound] " + path);
+		}
+		else if (!path.empty ())
+			writeLog ("[sound] " + why);
+		lock.lock ();
+	}
 }
 
 tresult PLUGIN_API Plugin::setActive (TBool state)
@@ -135,12 +184,16 @@ tresult PLUGIN_API Plugin::setActive (TBool state)
 tresult PLUGIN_API Plugin::setupProcessing (ProcessSetup& setup)
 {
 	sampleRate = setup.sampleRate > 0 ? setup.sampleRate : 44100;
+	maxBlock = setup.maxSamplesPerBlock > 0 ? setup.maxSamplesPerBlock : 4096;
+	// (not processing now: the synth it has may be set up for the new rate here)
+	if (Synth* s = synth.load ())
+		s->prepare (sampleRate, maxBlock);
 	return SingleComponentEffect::setupProcessing (setup);
 }
 
 tresult PLUGIN_API Plugin::canProcessSampleSize (int32 size)
 {
-	return size == kSample32 || size == kSample64 ? kResultTrue : kResultFalse;
+	return size == kSample32 ? kResultTrue : kResultFalse;   // (the synth renders 32-bit floats)
 }
 
 tresult PLUGIN_API Plugin::setBusArrangements (SpeakerArrangement*, int32 numIns, SpeakerArrangement* outputs, int32 numOuts)
@@ -210,6 +263,49 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 			events->addEvent (ev);
 		}
 	}
+
+	// The Sound parameter: its last value in this block.
+	if (IParameterChanges* changes = data.inputParameterChanges)
+		for (int32 i = 0; i < changes->getParameterCount (); ++i)
+			if (IParamValueQueue* queue = changes->getParameterData (i); queue && queue->getParameterId () == SoundParam)
+			{
+				int32 offset;
+				ParamValue value;
+				if (queue->getPoint (queue->getPointCount () - 1, offset, value) == kResultTrue)
+					soundOn.store (value > 0.5);
+			}
+	Synth* s = synth.load ();
+	const bool on = soundOn.load ();
+	if (s && soundWasOn && !on)
+		s->silence ();   // turned off: its notes let go
+	soundWasOn = on;
+	// The part through the sound font, the events at their samples.
+	if (s && on && data.numOutputs > 0 && data.outputs[0].numChannels >= 2 && data.symbolicSampleSize == kSample32 &&
+	    data.outputs[0].channelBuffers32 && data.numSamples <= maxBlock)
+	{
+		if (const Snapshot* snap = slot.load ())
+			s->program (snap->program);
+		float* left = data.outputs[0].channelBuffers32[0];
+		float* right = data.outputs[0].channelBuffers32[1];
+		int at = 0;
+		for (auto& e : out)
+		{
+			if (e.offset > at)
+			{
+				s->render (left + at, right + at, e.offset - at);
+				at = e.offset;
+			}
+			if (e.kind == MidiOut::Kind::On)
+				s->noteOn (e.ch, e.key, e.vel);
+			else if (e.kind == MidiOut::Kind::Off)
+				s->noteOff (e.ch, e.key);
+			else
+				s->pedal (e.ch, e.vel);
+		}
+		if (at < data.numSamples)
+			s->render (left + at, right + at, data.numSamples - at);
+		data.outputs[0].silenceFlags = 0;
+	}
 	return kResultOk;
 }
 
@@ -221,8 +317,14 @@ tresult PLUGIN_API Plugin::getState (IBStream* state)
 		return kResultFalse;
 	const TrackRef t = link->track ();
 	const Snapshot* s = slot.load ();
+	std::string font;
+	{
+		std::lock_guard<std::mutex> g (loadLock);
+		font = fontWanted;
+	}
 	std::string text = "{\"suonatore\":1,\"path\":" + json::quote (t.path) + ",\"score\":" + json::quote (t.score) +
-	                   ",\"part\":" + json::quote (t.part) + ",\"snapshot\":" + (s && !s->message.empty () ? s->message : std::string ("null")) + "}";
+	                   ",\"part\":" + json::quote (t.part) + ",\"sound\":" + (soundOn.load () ? "true" : "false") +
+	                   ",\"soundFont\":" + json::quote (font) + ",\"snapshot\":" + (s && !s->message.empty () ? s->message : std::string ("null")) + "}";
 	int32 written = 0;
 	return state->write (text.data (), static_cast<int32> (text.size ()), &written);
 }
@@ -244,6 +346,12 @@ tresult PLUGIN_API Plugin::setState (IBStream* state)
 	if (!json::parse (text, v) || v["suonatore"].num () != 1)
 		return kResultFalse;
 	link->setTrack ({v["path"].str (), v["score"].str (), v["part"].str ()});
+	// The sound as the project saved it (absent: on), and its font, read now — VS Code may not be open.
+	const bool on = !v["sound"].isBool () || v["sound"].boolean;
+	soundOn.store (on);
+	setParamNormalized (SoundParam, on ? 1.0 : 0.0);
+	if (!v["soundFont"].str ().empty ())
+		wantFont (v["soundFont"].str ());
 	const json::Value& snap = v["snapshot"];
 	if (snap.isObject ())
 	{

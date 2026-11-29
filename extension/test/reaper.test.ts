@@ -18,7 +18,11 @@ describe('the REAPER set-up script (Lily# docs/daw-link-design.md §8)', () => {
     it('gives each part a track with its state and its default mute', () => {
         assert.match(script, /\{ name = "melody", muted = false, state = "\{\\"suonatore\\":1,\\"path\\":\\"C:\\\\\\\\songs\\\\\\\\book\.lys\\",\\"score\\":\\"\\",\\"part\\":\\"melody\\",\\"snapshot\\":null\}" \},/);
         assert.match(script, /\{ name = "extra", muted = true, /);
-        assert.match(script, /local INSTRUMENT = "VSTi: ReaSynth \(Cockos\)"/);
+        // Suonatore sounds itself: no instrument by default; the ReaSynth an earlier set-up put there goes.
+        assert.match(script, /local INSTRUMENT = ""\nlocal OLD_INSTRUMENT = "VSTi: ReaSynth \(Cockos\)"/);
+        assert.match(script, /if n == OLD_INSTRUMENT and INSTRUMENT ~= OLD_INSTRUMENT then reaper\.TrackFX_Delete\(track, i\) end/);
+        // An instrument after it: Suonatore's Sound (its parameter 0) off; none: on.
+        assert.match(script, /reaper\.TrackFX_SetParam\(track, fx, 0, after and 0 or 1\)/);
         assert.match(script, /reaper\.SetMediaTrackInfo_Value\(track, "B_MUTE", p\.muted and 1 or 0\)/);
         assert.match(script, /TrackFX_SetNamedConfigParm\(track, fx, "vst_chunk", chunkOf\(p\.state\)\)/);
     });

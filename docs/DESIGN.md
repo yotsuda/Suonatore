@@ -52,6 +52,7 @@ TCP の上に、**4 バイトの長さ（リトルエンディアンの符号な
 | `error` | `message` | `hello` が正しくない（合言葉・版）。送ったあと切る |
 | `tempo` | `key`（地図の指紋）・`tempo`: `[[q, bpm], …]`・`meters`: `[[q, num, den], …]`・`markers`: `[[q, name], …]`・`end` | `welcome` の直後と、地図・マーカー・終わりが変わったとき |
 | `part` | `version`（このつなぎで 1 から増える）・`name`・`channel`（0–15）・`program`（GM 0–127 か null）・`muted`（既定でミュート）・`inScore`・`notes`: `[[q, len, key, vel, ch, bend], …]`（q の順）・`pedals`: `[[q, down], …]` | `welcome` の直後と、そのパートの中身が変わったとき（変わらなければ送らない） |
+| `sound` | `soundFont`（ファイルの場所） | `welcome` の直後と、Lily# のサウンドフォントが変わったとき。プラグインはこれで鳴らす（.sf2・.sf3。§3.6） |
 | `status` | `state`: `"ok"`・`"noPart"`（その名前のパートが無い）・`"error"`（楽譜にエラー・ファイルが無い）・`message` | 状態が変わったとき。`noPart`・`error` のあいだ、プラグインは最後の `part` で鳴らし続けてよい |
 
 - 位置と長さは四分音符（小数）。音の高さは MIDI のノート番号、`bend` は四分音の曲げ（Lily# の `.mid` と同じ）。
@@ -153,6 +154,26 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
 - **待たない**（オーナーの問い「VS Code が重くならないか」2026-11-29）: 1 回の確認は REAPER の 3 か所で約 0.04 ms（測った）。ただ、つながらない
   ネットワークの場所（`\\host\...`）は 1 回 1.2 秒かかった＝確認は非同期（`fs.promises.access`・全部の場所を一度に訊く）。確認の最中に
   もう 1 回来たら、終わってからもう 1 回だけ。拡張のプロセスも止めない。
+
+### 3.6 プラグインがサウンドフォントで鳴らす（オーナーの決定 2026-11-29）
+
+- 経緯: REAPER の付属の音源（ReaSynth）は楽器の音色を持たず「ひどく汚い」（オーナー）。REAPER 自体にサウンドフォントを鳴らす機能は無い＝
+  他社の音源を入れてもらうか、Suonatore が音源を兼ねるか → 後者（②）。Lily# の「プラグインのホストを作らない」には反しない（ホストでは
+  なく、自分で鳴らす）。分担は「既定の音は Suonatore・こだわる人は DAW の音源に替える」。
+- プラグイン（`plugin/source/sound.cpp`）: TinySoundFont（MIT）＋ stb_vorbis（.sf3 の圧縮を解く）。パートの GM の音色を全チャンネルに、
+  チャンネル 10 は打楽器。サウンドフォントは DAW のプロセスで 1 度だけ読み、全トラックで共有（`tsf_copy`＝サンプルは 1 つ）。読むのは
+  専用のスレッド（MuseScore_General.sf3 で約 9 秒・その間そのトラックは鳴らない）。読めたらポインタの差し替えで音声のスレッドへ。
+  声は先に 96 確保（再生中にメモリを取らない）。音は 32 bit で書く（64 bit の処理は断る）。
+- つまみ「Sound」（パラメーター 0・既定オン）: オフで MIDI だけ＝後ろの音源が鳴らす。MIDI はいつも出す。状態に `sound` と `soundFont` を
+  保存＝VS Code 無しでも開き直したプロジェクトは同じ音で鳴る。
+- 拡張: Lily# の exports の `soundFont()`（プレビューのもの）を `sound` で送る。Lily# の設定 `lilysharp.playback.soundFont` が変われば
+  送り直す。プレビューが .sf2/.sf3 以外（Windows の gm.dls）なら Lily# Sound Font 拡張のものを、それも無ければ 1 度だけ知らせて MIDI だけ。
+- 準備のスクリプト: 新しいトラックは Suonatore だけ（設定 `suonatore.reaper.instrument` の既定は空）。前の版が入れた ReaSynth は外す。
+  Suonatore の後ろに音源（FX 名が `VSTi:`・`VST3i:` などで始まる）があれば Sound をオフ、無ければオン。
+- メモリ: 圧縮の解けたサンプルは float で持つ＝MuseScore_General で約 0.4〜0.85 GB（テストの実行の最大）。DAW のプロセスに 1 つ。気になれば
+  16 bit で持つよう TinySoundFont を直す（後で）。
+- 確かめ: `suonatore-tests`（フルートの A4 が 440 Hz・打楽器が鳴る・DLS と無いファイルは理由つきで断る）・REAPER（Lily# の Lab
+  `sessions/p1426/suonatore-sound`: 準備で Suonatore だけのトラック・Sound オン・読み終えて書き出した旋律の高さが Lily# の音のとおり 72…84）。
 
 ### 3.5 パッケージとこの PC への配置（2026-11-29）
 

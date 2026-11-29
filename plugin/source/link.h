@@ -54,7 +54,9 @@ class Link
 {
 public:
 	using Log = std::function<void (const std::string&)>;
-	Link (SnapshotSlot& slot, Log log);
+	using SoundFont = std::function<void (const std::string&)>;
+	/** soundFont: told the session's sound font (docs/DESIGN.md §2.4 `sound`), on the link's thread. */
+	Link (SnapshotSlot& slot, Log log, SoundFont soundFont = {});
 	~Link ();
 
 	/** The track as the state says it; and the DAW's name for the track (the part when the state names none). */
@@ -82,6 +84,7 @@ private:
 
 	SnapshotSlot& slot;
 	Log log;
+	SoundFont soundFont;
 	mutable std::mutex lock;
 	TrackRef stated;
 	std::string trackName;

@@ -1,6 +1,7 @@
 // REAPER made ready for a score in one go (Lily# docs/daw-link-design.md §8): a ReaScript (Lua) that gives
 // each part a track named after it with Suonatore on it — told the .lys, the score and the part through
-// the plugin's state ("vst_chunk") — and an instrument after it, mutes the parts the score does not sound,
+// the plugin's state ("vst_chunk"), and sounding the part itself through Lily#'s sound font, or an
+// instrument of the user's after it (then Suonatore's Sound is off) — mutes the parts the score does not sound,
 // and writes the tempo map and the section markers. Run again, it keeps the tracks it made (and the
 // instrument and mute the user chose) and adds what is new. One undo step.
 
@@ -17,7 +18,10 @@ export interface ReaperSetup {
 }
 
 export const SUONATORE_FX = 'VST3i: Suonatore (Yoshifumi Tsuda)';
-export const DEFAULT_INSTRUMENT = 'VSTi: ReaSynth (Cockos)';
+/** None: Suonatore plays the part itself, through Lily#'s sound font (owner's decision 2026-11-29). */
+export const DEFAULT_INSTRUMENT = '';
+/** What earlier set-ups put after Suonatore: taken off again (it was this script's, not the user's). */
+export const OLD_DEFAULT_INSTRUMENT = 'VSTi: ReaSynth (Cockos)';
 /** Where the markers the script made are remembered, so that a second run takes back only its own. */
 export const EXT_SECTION = 'Suonatore';
 
@@ -60,6 +64,7 @@ ${s.Markers.map(m => `  { ${num(m.Q)}, ${lua(m.Name)} },`).join('\n')}
 }
 local SUONATORE = ${lua(SUONATORE_FX)}
 local INSTRUMENT = ${lua(o.instrument)}
+local OLD_INSTRUMENT = ${lua(OLD_DEFAULT_INSTRUMENT)}
 
 local b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local function base64(data)
@@ -101,6 +106,11 @@ for _, p in ipairs(parts) do
   local fx
   if track then
     kept = kept + 1
+    -- What an earlier set-up put after Suonatore (ReaSynth) goes: Suonatore sounds itself now.
+    for i = reaper.TrackFX_GetCount(track) - 1, 0, -1 do
+      local _, n = reaper.TrackFX_GetFXName(track, i, "")
+      if n == OLD_INSTRUMENT and INSTRUMENT ~= OLD_INSTRUMENT then reaper.TrackFX_Delete(track, i) end
+    end
     fx = findFx(track, "VST3i: Suonatore")
   else
     reaper.InsertTrackAtIndex(reaper.CountTracks(proj), true)
@@ -108,12 +118,21 @@ for _, p in ipairs(parts) do
     reaper.GetSetMediaTrackInfo_String(track, "P_NAME", p.name, true)
     fx = reaper.TrackFX_AddByName(track, SUONATORE, false, -1)
     if fx < 0 then missing[#missing + 1] = "Suonatore" end
-    if reaper.TrackFX_AddByName(track, INSTRUMENT, false, -1) < 0 then missing[#missing + 1] = INSTRUMENT end
+    if INSTRUMENT ~= "" and reaper.TrackFX_AddByName(track, INSTRUMENT, false, -1) < 0 then missing[#missing + 1] = INSTRUMENT end
     -- As the score has it: a part the score does not sound starts muted.
     reaper.SetMediaTrackInfo_Value(track, "B_MUTE", p.muted and 1 or 0)
     made = made + 1
   end
-  if fx >= 0 then reaper.TrackFX_SetNamedConfigParm(track, fx, "vst_chunk", chunkOf(p.state)) end
+  if fx >= 0 then
+    reaper.TrackFX_SetNamedConfigParm(track, fx, "vst_chunk", chunkOf(p.state))
+    -- An instrument after Suonatore (the user's, or the setting's): it plays the part, Suonatore's own sound is off.
+    local after = false
+    for i = fx + 1, reaper.TrackFX_GetCount(track) - 1 do
+      local _, n = reaper.TrackFX_GetFXName(track, i, "")
+      if n:match("^%a+i: ") then after = true end
+    end
+    reaper.TrackFX_SetParam(track, fx, 0, after and 0 or 1)
+  end
 end
 
 -- The tempo map: every tempo and meter marker replaced by the score's, each placed by its quarter on the

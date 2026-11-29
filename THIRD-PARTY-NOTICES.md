@@ -1,5 +1,17 @@
 # Third-party notices
 
+## The plugin's sound
+
+The plugin plays the parts through a sound font with TinySoundFont (`plugin/third_party/tsf.h`),
+Copyright (C) 2017-2023 Bernhard Schelling, MIT License (its text is at the top of the file), and reads a
+compressed (.sf3) font's samples with stb_vorbis (`plugin/third_party/stb_vorbis.c`) by Sean Barrett,
+public domain or MIT License (its text is at the end of the file).
+<https://github.com/schellingb/TinySoundFont> <https://github.com/nothings/stb>
+
+## The VST3 SDK
+
+The plugin is built with the Steinberg VST3 SDK, MIT License (`plugin/VST3-SDK-LICENSE.txt` in the package).
+
 ## The icon
 
 The icon is the segno of Emmentaler, LilyPond's music font.

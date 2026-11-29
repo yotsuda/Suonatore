@@ -3,7 +3,12 @@
 // notes, to the instrument after it. One component (processor and controller together).
 #pragma once
 
+#include <atomic>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <vector>
 
 #include "pluginterfaces/vst/ivstchannelcontextinfo.h"
@@ -11,6 +16,7 @@
 
 #include "link.h"
 #include "player.h"
+#include "sound.h"
 
 namespace suonatore {
 
@@ -42,12 +48,28 @@ public:
 	END_DEFINE_INTERFACES (SingleComponentEffect)
 	REFCOUNT_METHODS (SingleComponentEffect)
 
+	/** The parameter that turns the plugin's own sound on and off (off: MIDI alone, for an instrument after it). */
+	static constexpr Steinberg::Vst::ParamID SoundParam = 0;
+
 private:
 	SnapshotSlot slot;
 	std::unique_ptr<Link> link;
 	Player player;
 	std::vector<MidiOut> out;
 	double sampleRate = 44100;
+	int maxBlock = 4096;
+
+	// The sound (sound.h): the font wanted, read by a thread of its own, the synth handed to the audio thread.
+	SynthSlot synth;
+	std::atomic<bool> soundOn {true};
+	bool soundWasOn = true;            // (the audio thread's: the sound turned off lets go of its notes)
+	std::mutex loadLock;
+	std::condition_variable loadWake;
+	std::string fontWanted, fontLoaded;
+	bool loaderStop = false;
+	std::thread loader;
+	void wantFont (const std::string& path);
+	void loadFonts ();
 };
 
 } // namespace suonatore

@@ -59,8 +59,8 @@
           },
           "suonatore.reaper.instrument": {
             "type": "string",
-            "default": "VSTi: ReaSynth (Cockos)",
-            "markdownDescription": "The instrument put after Suonatore on each new track, as REAPER's FX list names it (for example `VST3i: Spitfire Audio LABS (Spitfire Audio)`). Change it in REAPER afterwards as you like: running the set-up again keeps a track's instrument."
+            "default": "",
+            "markdownDescription": "An instrument to put after Suonatore on each new track, as REAPER's FX list names it (for example `VST3i: Spitfire Audio LABS (Spitfire Audio)`). Empty: none — Suonatore plays the part itself through Lily#'s sound font. With an instrument after it (put by this, or by you in REAPER), Suonatore's own Sound is turned off and the instrument plays the part."
           }
         }
       }

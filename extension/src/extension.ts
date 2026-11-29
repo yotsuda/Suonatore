@@ -1,6 +1,7 @@
 // Suonatore in VS Code: the session the DAW's plugins reach (docs/DESIGN.md §2), with the songs from
 // Lily#'s exports (Lily# docs/daw-link-design.md §4) and the status bar saying how many tracks listen.
 
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { DAWS, dawOfHost, findDaws, inOffer, type Daw, type Found } from './daws.ts';
@@ -17,6 +18,8 @@ interface LilySharpLink {
     /** The preview lights the notes where the DAW plays (Lily# docs/daw-link-design.md §6); a Lily#
      *  before it has none. */
     follow?(lys: vscode.Uri, at: { playing: boolean; q: number; bpm: number } | null): void;
+    /** The sound font the preview plays: the plugins play the parts through it (a Lily# before it has none). */
+    soundFont?(): string | undefined;
 }
 
 let session: Session | undefined;
@@ -58,6 +61,28 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         log,
     });
     log(`listening on 127.0.0.1:${session.port}; the session's file: ${session.file}`);
+
+    // The plugins play the parts through the preview's sound font: told on hello, and again when it changes.
+    // They read .sf2 and .sf3 (TinySoundFont): a preview on another kind (the OS's gm.dls) gives them the Lily#
+    // Sound Font extension's font when it is installed, else none — said once.
+    let toldNoFont = false;
+    session.hub.soundFont = () => {
+        const preview = api.soundFont?.();
+        if (preview && /\.sf[23]$/i.test(preview)) { return preview; }
+        const own = vscode.extensions.getExtension('yotsuda.lilysharp-soundfont');
+        const packaged = own ? fs.readdirSync(path.join(own.extensionPath, 'soundfont'), { withFileTypes: true })
+            .filter(e => e.isFile() && /\.sf[23]$/i.test(e.name)).map(e => path.join(own.extensionPath, 'soundfont', e.name))[0] : undefined;
+        if (packaged) { return packaged; }
+        if (!toldNoFont) {
+            toldNoFont = true;
+            log(`no sound font the plugin reads: the preview plays ${preview ?? 'none'}`);
+            void vscode.window.showWarningMessage(`Suonatore plays the parts through an .sf2 or .sf3 sound font; the preview plays ${preview ? path.basename(preview) : 'none'}. Install the Lily# Sound Font extension, or choose an .sf2 / .sf3 (Lily#: Choose Sound Font). Meanwhile the DAW gets the notes as MIDI only.`);
+        }
+        return undefined;
+    };
+    context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
+        if (e.affectsConfiguration('lilysharp.playback.soundFont')) { session?.hub.soundFontChanged(); }
+    }));
 
     const documents = () => vscode.workspace.textDocuments
         .filter(d => d.languageId === 'lilysharp' && d.uri.scheme === 'file').map(d => d.uri.fsPath);

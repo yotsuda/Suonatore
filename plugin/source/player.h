@@ -35,6 +35,8 @@ struct Snapshot
 	int version = 0;
 	std::string name;
 	int channel = 0;
+	/** The part's General MIDI program (0–127); -1: none (drums alone). */
+	int program = -1;
 	bool muted = false;
 	std::vector<Note> notes;   // by place
 	std::vector<Pedal> pedals; // by place

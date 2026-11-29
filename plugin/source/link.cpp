@@ -128,7 +128,7 @@ std::string frame (const std::string& json)
 	return out + json;
 }
 
-Link::Link (SnapshotSlot& s, Log l) : slot (s), log (std::move (l))
+Link::Link (SnapshotSlot& s, Log l, SoundFont f) : slot (s), log (std::move (l)), soundFont (std::move (f))
 {
 #ifdef _WIN32
 	WSADATA wsa;
@@ -253,6 +253,11 @@ bool Link::handle (const std::string& text, bool& refused)
 			slot.publish (std::move (next));
 			say ("playing " + m["name"].str () + " (version " + std::to_string (v) + ", " + std::to_string (n) + " notes)");
 		}
+	}
+	else if (type == "sound")
+	{
+		if (soundFont && m["soundFont"].isString ())
+			soundFont (m["soundFont"].string);
 	}
 	else if (type == "status")
 	{

@@ -156,6 +156,18 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         assert.equal(hub.tracks().length, 0);
     });
 
+    it('tells the sound font after the welcome, and again when it changes', async () => {
+        const hub = setup({ song: song([60]) }), c = new Conn();
+        let font = 'C:\\fonts\\a.sf3';
+        hub.soundFont = () => font;
+        hub.attach(c);
+        await hub.receive(c, hello());
+        assert.deepEqual(c.take().slice(0, 2), [{ type: 'welcome', protocol: 1, server: { name: 'Suonatore', version: '0.0.1' } }, { type: 'sound', soundFont: 'C:\\fonts\\a.sf3' }]);
+        font = 'C:\\fonts\\b.sf2';
+        hub.soundFontChanged();
+        assert.deepEqual(c.take(), [{ type: 'sound', soundFont: 'C:\\fonts\\b.sf2' }]);
+    });
+
     it('reads a path the same whatever its spelling', () => {
         assert.equal(pathKey('C:\\Songs\\Book.lys', 'win32'), pathKey('c:/songs/book.lys', 'win32'));
         assert.notEqual(pathKey('/songs/Book.lys', 'linux'), pathKey('/songs/book.lys', 'linux'));

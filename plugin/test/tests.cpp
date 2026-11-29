@@ -7,9 +7,13 @@
 #include <string>
 #include <vector>
 
+#include <chrono>
+#include <cstdlib>
+
 #include "json.h"
 #include "link.h"
 #include "player.h"
+#include "sound.h"
 
 using namespace suonatore;
 
@@ -229,8 +233,61 @@ static void testSessions ()
 	CHECK (!sessionsFolder ().empty ());
 }
 
+// The sound (sound.h): the font Lily#'s Sound Font extension carries, read once and shared; a note on a flute
+// (program 73) sounds at its pitch, the kit sounds on channel 10, and a kind it does not read is said so.
+// The font is the repository's next door (skipped when it is not there).
+static void testSound ()
+{
+	const char* path = std::getenv ("SUONATORE_TEST_FONT");
+	std::string font = path ? path : "C:/MyProj/LilySharp/editors/vscode-soundfont/soundfont/MuseScore_General.sf3";
+	if (!std::filesystem::exists (font))
+	{
+		std::printf ("(no sound font at %s: the sound is not tested)\n", font.c_str ());
+		return;
+	}
+	std::string why;
+	const auto t0 = std::chrono::steady_clock::now ();
+	auto f = loadFont (font, why);
+	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now () - t0).count ();
+	std::printf ("(the font read in %lld ms)\n", static_cast<long long> (ms));
+	CHECK (f != nullptr);
+	if (!f)
+		return;
+	CHECK (loadFont (font, why).get () == f.get ()); // read once, shared
+	const int rate = 48000, n = 4800;
+	Synth s (f, font);
+	s.prepare (rate, 1024);
+	s.program (73);
+	std::vector<float> l (n), r (n);
+	s.noteOn (0, 69, 100); // A4, 440 Hz
+	s.render (l.data (), r.data (), n);
+	double energy = 0;
+	int crossings = 0;
+	for (int i = 2400; i < n; ++i)
+	{
+		energy += l[i] * l[i];
+		if ((l[i - 1] < 0) != (l[i] < 0))
+			++crossings;
+	}
+	CHECK (energy > 1e-4);
+	// 440 Hz over 0.05 s: about 44 rising and falling crossings.
+	std::printf ("(A4 on a flute: %d zero crossings in 0.05 s)\n", crossings);
+	CHECK (crossings > 30 && crossings < 70);
+	s.noteOff (0, 69);
+	s.silence ();
+	s.noteOn (9, 38, 100); // a snare on the kit
+	s.render (l.data (), r.data (), 2400);
+	double kit = 0;
+	for (int i = 0; i < 2400; ++i)
+		kit += l[i] * l[i];
+	CHECK (kit > 1e-4);
+	CHECK (loadFont ("C:/Windows/System32/drivers/gm.dls", why) == nullptr && why.find (".dls") != std::string::npos);
+	CHECK (loadFont ("C:/nowhere/none.sf2", why) == nullptr && why.find ("no sound font") != std::string::npos);
+}
+
 int main ()
 {
+	testSound ();
 	testJson ();
 	testSnapshot ();
 	testPlayer ();

@@ -48,6 +48,8 @@ export class Hub {
     onTransport: (track: Track, t: Transport) => void = () => { };
     /** A plugin said hello (the DAW it is in: VS Code then knows that DAW is installed). */
     onHello: (plugin: Plugin) => void = () => { };
+    /** The sound font the plugins play the parts through (Lily#'s preview's); undefined: none to tell. */
+    soundFont: () => string | undefined = () => undefined;
 
     private readonly songs: SongSource;
     private readonly token: string;
@@ -90,6 +92,13 @@ export class Hub {
         this.log(`a message of an unknown type: ${message.type}`);
     }
 
+    /** The sound font changed (Lily#'s setting): every track is told it. */
+    soundFontChanged(): void {
+        const font = this.soundFont();
+        if (!font) { return; }
+        for (const p of this.peers) { if (p.track) { p.conn.send({ type: 'sound', soundFont: font }); } }
+    }
+
     /** A song may have changed (Lily#'s onDidChangeSong): every track on that file hears what changed. */
     async songChanged(path: string): Promise<void> {
         const key = pathKey(path);
@@ -111,7 +120,11 @@ export class Hub {
         this.onHello(peer.plugin);
         // A new track: what it was told of the old one says nothing.
         peer.lastPart = peer.lastTempo = peer.lastStatus = undefined;
-        if (first) { peer.conn.send({ type: 'welcome', protocol: PROTOCOL, server: SERVER }); }
+        if (first) {
+            peer.conn.send({ type: 'welcome', protocol: PROTOCOL, server: SERVER });
+            const font = this.soundFont();
+            if (font) { peer.conn.send({ type: 'sound', soundFont: font }); }
+        }
         this.onTracksChanged();
         await this.refresh(songKey(peer.track));
     }
