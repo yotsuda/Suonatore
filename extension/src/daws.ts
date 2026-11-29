@@ -105,18 +105,16 @@ function reaperLoop(until: number | null, repeat: boolean): string[] {
 function reaperWatch(until: number | null, repeat: boolean): string[] {
     return until !== null && !repeat ? [
         `local stopAt = reaper.TimeMap2_QNToTime(0, ${qn(until)})`,
-        'local waits, last, step = 0, nil, 0.04',
+        'local waits = 0',
         'local function watch()',
         '  if reaper.GetExtState("Suonatore", "play") ~= id then return end',
         '  waits = waits + 1',
         '  if waits > 6 then',
         '    if reaper.GetPlayState() & 1 ~= 1 then return end',
         '    local pos = reaper.GetPlayPosition()',
-        // (stopped when the next look would come past it: a look every ~33 ms let the next bar's first note sound — owner's
-        // report 2026-11-29)
-        '    if last and pos > last and pos - last < 0.2 then step = pos - last end',
-        '    last = pos',
-        '    if pos + step * 1.2 >= stopAt and pos < stopAt + 0.5 then reaper.OnStopButton() return end',
+        // (50 ms early: a look comes every ~33 ms, and the next bar's first note sounded a little — owner's report 2026-11-29;
+        // a guess at the next look did no better, and was let go)
+        '    if pos >= stopAt - 0.05 and pos < stopAt + 0.5 then reaper.OnStopButton() return end',
         '    if pos >= stopAt + 0.5 or pos < at - 0.5 then return end',
         '  end',
         '  reaper.defer(watch)',

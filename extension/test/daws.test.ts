@@ -122,7 +122,7 @@ describe('the DAWs (one button for them all)', () => {
         // A-B alone: once, the repeat off, a watcher stopping REAPER at B — letting go when another Play or Stop marks REAPER.
         const once = reaperPlayScript(8, 16, false);
         assert.match(once, /reaper\.GetSetRepeat\(0\)/);
-        assert.match(once, /local stopAt = reaper\.TimeMap2_QNToTime\(0, 16\)[\s\S]*if reaper\.GetExtState\("Suonatore", "play"\) ~= id then return end[\s\S]*if pos \+ step \* 1\.2 >= stopAt and pos < stopAt \+ 0\.5 then reaper\.OnStopButton\(\) return end[\s\S]*reaper\.defer\(watch\)\n$/);
+        assert.match(once, /local stopAt = reaper\.TimeMap2_QNToTime\(0, 16\)[\s\S]*if reaper\.GetExtState\("Suonatore", "play"\) ~= id then return end[\s\S]*if pos >= stopAt - 0\.05 and pos < stopAt \+ 0\.5 then reaper\.OnStopButton\(\) return end[\s\S]*reaper\.defer\(watch\)\n$/);
         // The loop button turned while it plays: no seek, no play — the repeat off and a watcher, or the loop on.
         const off = reaperLoopScript(8, 16, false);
         assert.doesNotMatch(off, /SetEditCurPos|OnPlayButton/);
