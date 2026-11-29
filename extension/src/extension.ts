@@ -5,7 +5,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AutoTempo } from './autoTempo.ts';
-import { DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
+import { BRIDGE, bridgeFile, documentsFolders, installBridge, playMessages, press } from './cubaseBridge.ts';
+import { MidiOut } from './midiOut.ts';
+import { CUBASE, DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
@@ -137,25 +139,53 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     };
     // The preview's Play plays the REAPER whose tracks play the file (owner's request 2026-11-29; Lily#'s setDawPlayer):
     // set while a track of that file in REAPER is connected, unset when none is. Cubase takes no script from outside.
-    const players = new Map<string, vscode.Uri>();
+    const players = new Map<string, { uri: vscode.Uri; daw: Daw }>();
+    // Cubase (cubaseBridge.ts): our MIDI Remote script, put where Cubase looks (every Documents folder Cubase has made its
+    // own in), and the MIDI to it. A-B played once is stopped here when the place heard reaches B (stopAt, by file).
+    const midi = new MidiOut(path.join(context.globalStorageUri.fsPath, 'cubase'),
+        () => vscode.workspace.getConfiguration('suonatore.cubase').get<string>('midiPort') || 'loopMIDI', log);
+    context.subscriptions.push({ dispose: () => midi.dispose() });
+    for (const docs of documentsFolders()) { if (installBridge(docs)) { log(`Cubase: the Suonatore Bridge script written to ${bridgeFile(docs)} (Cubase takes it at its next start)`); } }
+    const stopAt = new Map<string, number>();
+    const songOf = async (uri: vscode.Uri) => api.song(uri);
     const setPlayers = () => {
         if (!api.setDawPlayer) { return; }
-        const now = new Map<string, { uri: vscode.Uri; program: string }>();
+        const now = new Map<string, { uri: vscode.Uri; daw: Daw; program: string }>();
         for (const t of session?.hub.tracks() ?? []) {
-            if (!t.plugin || dawOfHost(t.plugin.host)?.daw !== REAPER) { continue; }
+            const daw = t.plugin ? dawOfHost(t.plugin.host)?.daw : undefined;
+            if (!t.plugin || (daw !== REAPER && daw !== CUBASE)) { continue; }
             const key = pathKey(t.track.path);
             if (now.has(key)) { continue; }
             // (the REAPER found here, else the one the plugin says it runs in; found is declared further down — a hello
             // may come before its line is reached)
             let program = t.plugin.host.program;
-            try { program = found.find(f => f.daw === REAPER)?.program ?? program; } catch { /* not yet */ }
-            now.set(key, { uri: vscode.Uri.file(t.track.path), program });
+            try { program = found.find(f => f.daw === daw)?.program ?? program; } catch { /* not yet */ }
+            now.set(key, { uri: vscode.Uri.file(t.track.path), daw, program });
         }
-        for (const [key, uri] of players) { if (!now.has(key)) { api.setDawPlayer(uri, undefined); players.delete(key); } }
+        for (const [key, p] of players) { if (now.get(key)?.daw !== p.daw) { api.setDawPlayer(p.uri, undefined); players.delete(key); stopAt.delete(key); } }
         for (const [key, p] of now) {
             if (players.has(key)) { continue; }
-            players.set(key, p.uri);
+            players.set(key, { uri: p.uri, daw: p.daw });
             const storage = context.globalStorageUri.fsPath;
+            if (p.daw === CUBASE) {
+                const playing = () => (session?.hub.tracks() ?? []).some(x => pathKey(x.track.path) === key && x.transport?.playing && Date.now() - (x.transportAt ?? 0) < 1500);
+                const send = (what: string, q: number, to: number | null | undefined, repeat: boolean | undefined, move: boolean) => {
+                    void songOf(p.uri).then(song => {
+                        midi.send(...playMessages(song, q, to ?? null, repeat === true, move));
+                        if (to && !repeat) { stopAt.set(key, to); } else { stopAt.delete(key); }
+                        log(`Cubase: ${what} from q ${q}${to ? (repeat ? `, round to ${to}` : `, stopped at ${to}`) : ''}`);
+                    }, e => log(`Cubase: could not ${what} — ${e}`));
+                };
+                api.setDawPlayer(p.uri, {
+                    name: 'Cubase',
+                    play: (q, to, repeat) => send('play', q, to, repeat, true),
+                    loop: (q, to, repeat) => send('set the loop', q, to, repeat, false),
+                    // (no pause in Cubase: stopped, its cursor kept where it stopped; pressed again, it plays on from there)
+                    pause: () => { if (playing()) { midi.send(...press(BRIDGE.stop)); } else { midi.send(...press(BRIDGE.play)); } },
+                    stop: () => { stopAt.delete(key); midi.send(...press(BRIDGE.stop)); },
+                });
+                continue;
+            }
             api.setDawPlayer(p.uri, {
                 name: 'REAPER',
                 play: (q, to, repeat) => { void runInReaper(p.program, storage, 'play.lua', reaperPlayScript(q, to ?? null, repeat === true)).then(f => log(`REAPER: play from q ${q}${to ? (repeat ? `, round to ${to}` : `, stopped at ${to}`) : ''} (${f})`), e => log(`REAPER: could not play — ${e}`)); },
@@ -164,8 +194,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                 stop: () => { void runInReaper(p.program, storage, 'stop.lua', reaperStopScript()).then(undefined, e => log(`REAPER: could not stop — ${e}`)); },
             });
         }
-    };
-    context.subscriptions.push({ dispose: () => { for (const uri of players.values()) { api.setDawPlayer?.(uri, undefined); } players.clear(); } });
+    };    context.subscriptions.push({ dispose: () => { for (const p of players.values()) { api.setDawPlayer?.(p.uri, undefined); } players.clear(); } });
     session.hub.onTracksChanged = () => { show(); setPlayers(); };
     show();
 
@@ -207,6 +236,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const leads = leader.accept(track, now, t.playing ? t.q : undefined, t.playing ? t.bpm / 60 : 0);
         transportLog.add(now, track.part, t.q, t.bpm, t.playing, leads, t.at, t.lead);
         if (!leads) { return; }
+        // A-B played once in Cubase: stopped as the place heard (the place told, less the DAW's lead) reaches B.
+        const until = stopAt.get(key);
+        if (until !== undefined && t.playing && t.q - (t.lead ?? 0) / 1000 * (t.bpm / 60) >= until - 0.02) { stopAt.delete(key); midi.send(...press(BRIDGE.stop)); }
         if (api.follow && (!t.playing || now - lastFollow >= 100)) {
             lastFollow = now;
             api.follow(vscode.Uri.file(track.path), t.playing ? t : null);

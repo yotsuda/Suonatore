@@ -62,6 +62,11 @@
             "default": "",
             "markdownDescription": "Cubase's program (for example `D:\\Steinberg\\Cubase 16\\Cubase 16.exe`). Empty: where Windows says Cubase was installed, else where Steinberg installs it."
           },
+          "suonatore.cubase.midiPort": {
+            "type": "string",
+            "default": "loopMIDI",
+            "markdownDescription": "The virtual MIDI port the preview's Play, Stop and A-B go to Cubase through (part of its name; a loopMIDI port by default). Suonatore puts a MIDI Remote script, Suonatore Bridge, where Cubase looks for one; Cubase takes it at its next start."
+          },
           "suonatore.reaper.autoTempo": {
             "type": "boolean",
             "default": true,
