@@ -252,6 +252,11 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
 - 「プレビューのハイライトが付いて行かない所がある」（オーナー・Pro）: 基準のトラック（Leader）がミュートの melody で、Cubase がその処理を
   間引き 0.4 秒位置が止まった（transport.log）。⇒ 基準が 0.3 秒黙れば替える（1 秒から）・他のトラックが基準の見込みより 0.25 拍以上先なら
   基準が遅れているとみて替える（`LEADER_LAG_Q`）。
+- 「テンポを変えて .mid を読み込み直しても効かない」（オーナー・Pro・DAWproject から作ったプロジェクト）: 設定「テンポトラックのイベントを無視」は
+  外れていて、ダイアログも「いいえ」なのに、テンポトラックが置き換わらない（テンポトラックを消して読み込んでも戻らない）。⇒ Cubase Pro の
+  `ファイル > 読み込み > テンポトラック` の .smt（Cubase の XML: `MTempoEvent` の BPM と PPQ＝四分音符 480・`MTimeSignatureEvent` の小節と拍子。
+  オーナーが書き出したもので書式を知った）を `cubaseTempo.ts` で書く（`<題>.tempo.smt`）。テンポだけの手順は Pro なら .smt、LE・Elements・
+  Artist なら .mid。クリップボードには、プラグインの hello の DAW 名が LE／AI／Elements なら .mid、ほかは .smt。
 
 ### 3.5 パッケージとこの PC への配置（2026-11-29）
 

@@ -75,7 +75,8 @@ describe('the DAWs (one button for them all)', () => {
         const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'suonatore-cubase-'));
         const shown: string[] = [];
         const copied: string[] = [];
-        const request = (connected: string[]) => ({ lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected, copy: async (t: string) => { copied.push(t); } });
+        let hosts = ['Cubase Pro'];
+        const request = (connected: string[]) => ({ lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected, hosts, copy: async (t: string) => { copied.push(t); } });
         await CUBASE.setUp('Cubase.exe', request(['melody']));
         await CUBASE.setUp('Cubase.exe', request(['melody', 'bass']));   // (the muted extra need not be made)
         assert.match(shown[0], /^# Cubase for book/);
@@ -84,7 +85,12 @@ describe('the DAWs (one button for them all)', () => {
         assert.ok(fs.existsSync(path.join(storage, 'cubase', 'book.dawproject')));
         // A path on the clipboard each time, to paste into Cubase's Import dialog: the DAWproject's for a first set-up,
         // the tempo map's to import again.
-        assert.deepEqual(copied, [path.join(storage, 'cubase', 'book.dawproject'), path.join(storage, 'cubase', 'book.tempo.mid')]);
+        assert.deepEqual(copied, [path.join(storage, 'cubase', 'book.dawproject'), path.join(storage, 'cubase', 'book.tempo.smt')]);
+        assert.match(shown[1], /## Cubase Pro[\s\S]*File > Import > Tempo Track[\s\S]*book\.tempo\.smt[\s\S]*## Cubase LE, Elements, Artist[\s\S]*book\.tempo\.mid/);
+        // In LE (its plugins say so) the MIDI file's path, which LE imports.
+        hosts = ['Cubase LE AI Elements 16'];
+        await CUBASE.setUp('Cubase.exe', request(['melody', 'bass']));
+        assert.equal(copied[2], path.join(storage, 'cubase', 'book.tempo.mid'));
         assert.match(shown[0], /## Cubase Pro or Artist \(14\.0\.20 and later\): one import[\s\S]*book\.dawproject[\s\S]*## Cubase LE or Elements: by hand/);
         fs.rmSync(storage, { recursive: true, force: true });
     });

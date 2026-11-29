@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { LinkSong } from './lily.ts';
 import { VOICE_SUFFIX } from './hub.ts';
+import { cubaseTempoTrack } from './cubaseTempo.ts';
 import { dawProject } from './dawproject.ts';
 import { DEFAULT_INSTRUMENT, reaperSetupScript } from './reaper.ts';
 import { tempoMidi } from './tempoMidi.ts';
@@ -28,6 +29,8 @@ export interface SetUpRequest {
     connected: string[];
     /** Puts text on the clipboard (a file's path, to paste into the DAW's file dialog). */
     copy: (text: string) => Promise<void>;
+    /** The names of the DAWs this file's plugins say they run in ("Cubase LE", …). */
+    hosts: string[];
     /** The tempo map alone (the score's tempo changed; autoTempo.ts): no track made or touched. */
     tempoOnly?: boolean;
 }
@@ -103,14 +106,20 @@ export const CUBASE: Daw = {
         // And the whole set-up as a DAWproject, for Cubase Pro and Artist (14.0.20 on): one import.
         const project = path.join(folder, `${r.title}.dawproject`);
         await fs.promises.writeFile(project, dawProject(r.lys, r.score, r.song, r.title));
+        // And the tempo map as Cubase Pro's own tempo track file: File > Import > Tempo Track replaces the tempo track,
+        // where a MIDI file's tempo did not take in a project a DAWproject made (owner's report 2026-11-29).
+        const track = path.join(folder, `${r.title}.tempo.smt`);
+        await fs.promises.writeFile(track, cubaseTempoTrack(r.song), 'utf8');
         // Its tracks already playing (the tempo changed in the score, say): only the tempo map to import again.
         const tracks = r.song.Parts.flatMap(p => (p.Sung ? [p.Name, p.Name + VOICE_SUFFIX] : [p.Name]));
         const made = tracks.length > 0 && tracks.filter(t => !r.song.Parts.find(p => p.Name === t)?.Muted).every(t => r.connected.includes(t));
-        // The full path on the clipboard, to paste into Cubase's Import dialog (owner's request 2026-11-29): the tempo
-        // map's to import again; the DAWproject's for a first set-up.
-        await r.copy(made ? file : project);
-        await r.guide(made ? cubaseTempoGuide(r.title, file) : cubaseGuide(r.title, r.song, file, project));
-        return `Cubase: ${r.title}'s tempo map ${file} and DAWproject ${project}; the steps are shown`;
+        // The full path on the clipboard, to paste into Cubase's Import dialog (owner's request 2026-11-29): for a first
+        // set-up the DAWproject's; to import the tempo again the tempo track file's — the MIDI file's where the Cubase
+        // the plugins run in says it is LE or Elements (they import no tempo track file).
+        const lower = r.hosts.some(h => /\b(LE|AI|Elements)\b/i.test(h));
+        await r.copy(made ? (lower ? file : track) : project);
+        await r.guide(made ? cubaseTempoGuide(r.title, file, track) : cubaseGuide(r.title, r.song, file, project));
+        return `Cubase: ${r.title}'s tempo map ${file} / ${track} and DAWproject ${project}; the steps are shown`;
     },
     recognizes: host => /^cubase\b/i.test(host.name) || /^cubase/i.test(baseName(host.program)),
 };
@@ -160,13 +169,23 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, pr
 }
 
 /** The tempo map alone, for a Cubase whose tracks are made (the score's tempo or meters changed). */
-export function cubaseTempoGuide(title: string, tempoFile: string): string {
+export function cubaseTempoGuide(title: string, tempoFile: string, tempoTrackFile?: string): string {
     return [
         `# Cubase: the tempo map of ${title}, again`,
         '',
         'The score\'s tempo map has changed (its tempos, meters or sections). Cubase cannot be told from outside, so import it again:',
         '',
-        '**File > Import > MIDI File…**, paste the file\'s path below into the dialog (it is on the clipboard), and let Cubase import its tempo track (it replaces the tempo track; the import makes no notes).',
+        ...(tempoTrackFile ? [
+            '## Cubase Pro',
+            '',
+            '**File > Import > Tempo Track…** (ファイル > 読み込み > テンポトラック…), and paste the path below into the dialog (it is on the clipboard). It replaces the tempo track and the meters.',
+            '',
+            `\`${tempoTrackFile}\``,
+            '',
+            '## Cubase LE, Elements, Artist',
+            '',
+        ] : []),
+        '**File > Import > MIDI File…**, paste the file\'s path below into the dialog (in LE and Elements it is on the clipboard), and let Cubase import its tempo track (it replaces the tempo track; the import makes no notes).',
         '',
         `\`${tempoFile}\``,
         '',

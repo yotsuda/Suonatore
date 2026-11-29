@@ -252,6 +252,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             log(await chosen.daw.setUp(chosen.program, {
                 lys: doc.uri.fsPath, score: null, song, title, setting: key => setting(chosen.daw, key), storage: context.globalStorageUri.fsPath,
                 connected: (session?.hub.tracks() ?? []).filter(t => pathKey(t.track.path) === pathKey(doc.uri.fsPath)).map(t => t.track.part),
+                hosts: [...new Set((session?.hub.tracks() ?? []).filter(t => pathKey(t.track.path) === pathKey(doc.uri.fsPath)).map(t => t.plugin?.host.name ?? '').filter(Boolean))],
                 copy: async text => {
                     await vscode.env.clipboard.writeText(text);
                     void vscode.window.showInformationMessage(`Suonatore: copied ${path.basename(text)}'s full path — paste it into ${chosen.daw.name}'s file dialog.`);
@@ -289,7 +290,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             try {
                 log(await REAPER.setUp(program, {
                     lys, score: null, song, title, setting: k => setting(REAPER, k), storage: context.globalStorageUri.fsPath,
-                    connected: [], copy: async () => { }, guide: async () => { }, tempoOnly: true,
+                    connected: [], hosts: [], copy: async () => { }, guide: async () => { }, tempoOnly: true,
                 }));
                 warning.reset();
                 showWarning();
