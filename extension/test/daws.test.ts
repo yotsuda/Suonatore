@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as path from 'node:path';
-import { REAPER, dawOfHost, findDaws, inOffer, type Daw } from '../src/daws.ts';
+import { CUBASE, REAPER, cubaseGuide, dawOfHost, findDaws, inOffer, type Daw } from '../src/daws.ts';
 
 describe('the DAWs (one button for them all)', () => {
     const env = { ProgramFiles: 'C:\\Program Files' };
@@ -34,12 +34,30 @@ describe('the DAWs (one button for them all)', () => {
     it('knows a DAW by the hello of a plugin inside it, and finds it there afterwards', async () => {
         const odd = 'E:\\Music\\REAPER7\\reaper.exe';
         assert.deepEqual(dawOfHost({ name: 'REAPER', program: odd }), { daw: REAPER, program: odd });
-        assert.equal(dawOfHost({ name: 'Cubase', program: 'C:\\Program Files\\Steinberg\\Cubase 15\\Cubase15.exe' }), undefined);
+        assert.equal(dawOfHost({ name: 'Bitwig Studio', program: 'C:\\Program Files\\Bitwig Studio\\Bitwig Studio.exe' }), undefined);
         assert.equal(dawOfHost({ name: '', program: '' }), undefined);
         assert.equal(dawOfHost({ name: '', program: 'D:\\x\\reaper.exe' })?.daw, REAPER);
         // Not where REAPER installs itself, but where its plugin said it ran.
         assert.deepEqual((await findDaws(() => '', [REAPER], at(odd), { reaper: odd })).map(f => f.program), [odd]);
         assert.deepEqual(await findDaws(() => '', [REAPER], at(), { reaper: odd }), []);   // gone since
+    });
+
+    it('finds Cubase where Steinberg installs it, the newest first, and knows its plugins\' hello', async () => {
+        const list = CUBASE.candidates(() => '', 'win32', env);
+        // (the machine's own folder is listed: here the list's shape is what counts)
+        assert.ok(list.every(p => /Steinberg\\Cubase \d+[^\\]*\\Cubase \d+[^\\]*\.exe$/.test(p)), list.join('; '));
+        assert.deepEqual(CUBASE.candidates(k => (k === 'program' ? 'D:\\Cubase.exe' : ''), 'win32', env), ['D:\\Cubase.exe']);
+        assert.equal(dawOfHost({ name: 'Cubase LE', program: 'C:\\Program Files\\Steinberg\\Cubase 16\\Cubase 16.exe' })?.daw, CUBASE);
+        assert.equal(dawOfHost({ name: '', program: 'C:\\Program Files\\Steinberg\\Cubase 16\\Cubase 16.exe' })?.daw, CUBASE);
+    });
+
+    it('shows the Cubase steps for the score: a track per part, the voices, the mutes, the tempo map', () => {
+        const part = (Name: string, Muted = false, Sung = false) => ({ Name, Channel: 0, Program: 0, Sung, InScore: !Muted, Muted, Notes: [], Pedals: [] });
+        const song = { Parts: [part('melody', false, true), part('bass'), part('extra', true)], Tempo: [], Meters: [], Markers: [], End: 0, TempoKey: '', Error: null };
+        const md = cubaseGuide('book', song, 'C:\\x\\book.tempo.mid');
+        assert.match(md, /\| melody \| yes \(its voice sings it\) \|\n\| melody \(voice\) \| no \|\n\| bass \| no \|\n\| extra \| yes \(the score does not sound it\) \|/);
+        assert.match(md, /Project > Add Track > Instrument/);
+        assert.match(md, /`C:\\x\\book\.tempo\.mid`/);
     });
 
     it('lists only the installed ones, and offers the one chosen last first', async () => {

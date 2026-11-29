@@ -195,6 +195,14 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   の旋律。melody（ミュート）と melody (voice)・声の WAV 7.8 秒を約 8 秒で受け取る・書き出しの高さ 60 62 83 84 67 69 83 72＝8 音中 6 音が
   楽譜どおり、2 音は子音で倍音を拾った）。
 
+### 3.8 Cubase（オーナーの報告 2026-11-29「ボタンで REAPER が起動する。Cubase を検出していない」・Cubase LE 16）
+
+- `DAWS` に Cubase を足した: `C:\Program Files\Steinberg\Cubase <版>\Cubase <版>.exe`（新しい版から・macOS は `/Applications/Cubase *.app`）・
+  プラグインの hello の DAW 名 `Cubase…`／プログラム `Cubase*.exe`。REAPER と両方あればボタンでどちらか選ぶ（前回のものが先）。
+- Cubase は外から準備できない（スクリプトが無い・DAWproject は Pro／Artist の 14.0.20 から・LE と Elements は無い）＝選ぶと、楽譜のテンポの地図
+  （テンポ・拍子・マーカー）を .mid（`tempoMidi.ts`・形式 0・480 tick）に書き、手順を VS Code の Markdown のプレビューに出す（作る楽器トラックの
+  名前とミュートの表・歌声のトラック・.mid の読み込み）。Suonatore の MIDI を別の楽器トラックへ回すのは Pro／Artist だけ（LE は不可）。
+
 ### 3.5 パッケージとこの PC への配置（2026-11-29）
 
 - `tools/pack-extension.ps1`: プラグイン（SDK を取る・CMake は PATH に無ければ Visual Studio 同梱のもの・ビルドの validator・

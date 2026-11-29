@@ -7,7 +7,9 @@ import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { LinkSong } from './lily.ts';
+import { VOICE_SUFFIX } from './hub.ts';
 import { DEFAULT_INSTRUMENT, reaperSetupScript } from './reaper.ts';
+import { tempoMidi } from './tempoMidi.ts';
 
 export interface SetUpRequest {
     /** The .lys (its path is what the plugins are told). */
@@ -19,6 +21,8 @@ export interface SetUpRequest {
     setting: (key: string) => string;
     /** A folder of the extension's own, for what it writes. */
     storage: string;
+    /** Shows the user what to do by hand (Markdown), where a DAW cannot be set up from outside. */
+    guide: (markdown: string) => Promise<void>;
 }
 
 export interface Daw {
@@ -59,8 +63,72 @@ export const REAPER: Daw = {
     recognizes: host => /^reaper\b/i.test(host.name) || ['reaper.exe', 'reaper'].includes(baseName(host.program)),
 };
 
+/** Cubase's programs where Steinberg installs them, the newest first (`Cubase 16\Cubase 16.exe`, …). */
+function cubasePrograms(platform: string, env: NodeJS.ProcessEnv, list: (dir: string) => string[]): string[] {
+    const byVersion = (names: string[]) => names.filter(n => /^Cubase \d+/i.test(n)).sort((a, b) => parseInt(b.replace(/\D+/g, ' ').trim()) - parseInt(a.replace(/\D+/g, ' ').trim()));
+    if (platform === 'win32') {
+        const root = path.join(programFiles(env), 'Steinberg');
+        return byVersion(list(root)).map(n => path.join(root, n, `${n}.exe`));
+    }
+    if (platform === 'darwin') { return byVersion(list('/Applications').map(n => n.replace(/\.app$/i, ''))).map(n => `/Applications/${n}.app/Contents/MacOS/${n}`); }
+    return [];
+}
+const listDir = (dir: string) => { try { return fs.readdirSync(dir); } catch { return []; } };
+
+/**
+ * Cubase: nothing sets it up from outside — no script, and DAWproject (Pro and Artist alone, from 14.0.20)
+ * is not in LE or Elements. So the score's tempo map goes into a MIDI file to import, and the user is shown
+ * the tracks to make (an instrument track with Suonatore, named after each part; the voices' tracks) and which
+ * to mute (Lily# docs/daw-link-design.md §8; owner 2026-11-29, Cubase LE 16).
+ */
+export const CUBASE: Daw = {
+    id: 'cubase',
+    name: 'Cubase',
+    candidates(setting, platform = process.platform, env = process.env) {
+        const own = setting('program');
+        return own ? [own] : cubasePrograms(platform, env, listDir);
+    },
+    async setUp(_program, r) {
+        const folder = path.join(r.storage, 'cubase');
+        await fs.promises.mkdir(folder, { recursive: true });
+        const file = path.join(folder, `${r.title}.tempo.mid`);
+        await fs.promises.writeFile(file, tempoMidi(r.song));
+        await r.guide(cubaseGuide(r.title, r.song, file));
+        return `Cubase: the tempo map of ${r.title} is ${file}; the steps are shown`;
+    },
+    recognizes: host => /^cubase\b/i.test(host.name) || /^cubase/i.test(baseName(host.program)),
+};
+
+/** The steps for Cubase, for the score's parts. */
+export function cubaseGuide(title: string, song: LinkSong, tempoFile: string): string {
+    const rows = song.Parts.flatMap(p => [
+        `| ${p.Name} | ${p.Muted ? 'yes (the score does not sound it)' : p.Sung ? 'yes (its voice sings it)' : 'no'} |`,
+        ...(p.Sung ? [`| ${p.Name}${VOICE_SUFFIX} | ${p.Muted ? 'yes' : 'no'} |`] : []),
+    ]);
+    return [
+        `# Cubase for ${title}`,
+        '',
+        'Cubase cannot be set up from outside, so these steps are done by hand once. Afterwards the tracks play the score, and an edit in VS Code is heard at once.',
+        '',
+        '1. In Cubase, make a new empty project.',
+        '2. For each row below: **Project > Add Track > Instrument**, choose **Suonatore** as the instrument, and give the track the name in the row — Suonatore plays the part of that name. Mute the tracks the row says.',
+        '',
+        '| Track name | Muted |',
+        '|---|---|',
+        ...rows,
+        '',
+        `3. The tempo map: **File > Import > MIDI File…**, choose the file below, and let Cubase import its tempo track (it carries the score's tempos, meters and section markers; the import makes no notes).`,
+        '',
+        `   \`${tempoFile}\``,
+        '',
+        '4. Press play. The preview lights the notes where Cubase is; if the status bar says *DAW tempo*, the tempo track is not the score\'s yet (step 3).',
+        '',
+        'To play a part through an instrument of your own, turn Suonatore\'s **Sound** off: it then sends the part as MIDI, which Cubase Pro and Artist can route to another instrument track (Cubase LE cannot).',
+    ].join('\n');
+}
+
 /** Every DAW Suonatore knows, in the order a choice lists them. */
-export const DAWS: readonly Daw[] = [REAPER];
+export const DAWS: readonly Daw[] = [REAPER, CUBASE];
 
 export interface Found { daw: Daw; program: string }
 

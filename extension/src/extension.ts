@@ -216,6 +216,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         try {
             log(await chosen.daw.setUp(chosen.program, {
                 lys: doc.uri.fsPath, score: null, song, title, setting: key => setting(chosen.daw, key), storage: context.globalStorageUri.fsPath,
+                guide: async markdown => {
+                    const page = await vscode.workspace.openTextDocument({ language: 'markdown', content: markdown });
+                    await vscode.commands.executeCommand('markdown.showPreview', page.uri);
+                },
             }));
         } catch (e) {
             void vscode.window.showErrorMessage(`Suonatore: ${chosen.daw.name} could not be set up — ${e instanceof Error ? e.message : String(e)}`);
