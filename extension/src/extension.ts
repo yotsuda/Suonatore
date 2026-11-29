@@ -132,7 +132,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // The DAW's tempo against the score's (Lily# docs/daw-link-design.md §7): told once it differs twice
     // in a row, kept until the DAW is set up again or that bar agrees.
     const tempoBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 89);
-    tempoBar.command = 'suonatore.setUpDaw';
+    // (the tempo again, not the whole set-up: owner's report 2026-11-29)
+    tempoBar.command = { command: 'suonatore.setUpDaw', title: 'Set Up the DAW', arguments: [{ tempoAgain: true }] };
     tempoBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
     context.subscriptions.push(tempoBar);
     let lastCheck = 0;
@@ -188,7 +189,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const daw = here.find(x => x.plugin?.host.name)?.plugin?.host.name || 'The DAW';
         void vscode.window.showWarningMessage(
             `Suonatore: ${voices.join(', ')} ${voices.length === 1 ? 'is' : 'are'} silent — ${warning.shown.text.replace('the DAW', daw)}. A voice was sung at the score's tempo and cannot follow another; it sounds again once ${daw}'s tempo is the score's.`,
-            'Set Up the DAW').then(choice => { if (choice) { void vscode.commands.executeCommand('suonatore.setUpDaw'); } });
+            'Set Up the DAW').then(choice => { if (choice) { void vscode.commands.executeCommand('suonatore.setUpDaw', { tempoAgain: true }); } });
     };
 
     // The DAWs installed (daws.ts): a few files' existence, no DAW started. One button (the editor's title,
@@ -228,7 +229,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         void context.globalState.update('dawPrograms', { ...known, [from.daw.id]: from.program }).then(look);
     };
 
-    context.subscriptions.push(vscode.commands.registerCommand('suonatore.setUpDaw', async () => {
+    // The plug button: the whole set-up (a DAW that cannot be set up from outside shows its first steps). The DAW tempo
+    // warning and the voices' notice: { tempoAgain } — the tempo map to bring in again (owner's report 2026-11-29: Cubase
+    // closed, the plug button showed the tempo's steps, guessed from tracks still connected).
+    context.subscriptions.push(vscode.commands.registerCommand('suonatore.setUpDaw', async (how?: { tempoAgain?: boolean }) => {
         const editor = vscode.window.activeTextEditor;
         const doc = editor?.document.languageId === 'lilysharp' ? editor.document
             : vscode.workspace.textDocuments.find(d => d.languageId === 'lilysharp' && d.uri.scheme === 'file');
@@ -251,7 +255,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         try {
             log(await chosen.daw.setUp(chosen.program, {
                 lys: doc.uri.fsPath, score: null, song, title, setting: key => setting(chosen.daw, key), storage: context.globalStorageUri.fsPath,
-                connected: (session?.hub.tracks() ?? []).filter(t => pathKey(t.track.path) === pathKey(doc.uri.fsPath)).map(t => t.track.part),
+                // (the tracks of this file in THAT DAW: the same score open in REAPER says nothing of Cubase's tracks —
+                // owner's report 2026-11-29: Cubase closed, its first steps were not shown)
+                connected: (session?.hub.tracks() ?? []).filter(t => pathKey(t.track.path) === pathKey(doc.uri.fsPath) && t.plugin && dawOfHost(t.plugin.host)?.daw === chosen.daw).map(t => t.track.part),
+                tempoAgain: how?.tempoAgain === true,
                 hosts: [...new Set((session?.hub.tracks() ?? []).filter(t => pathKey(t.track.path) === pathKey(doc.uri.fsPath)).map(t => t.plugin?.host.name ?? '').filter(Boolean))],
                 copy: async text => {
                     await vscode.env.clipboard.writeText(text);

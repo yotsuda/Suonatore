@@ -257,6 +257,10 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   `ファイル > 読み込み > テンポトラック` の .smt（Cubase の XML: `MTempoEvent` の BPM と PPQ＝四分音符 480・`MTimeSignatureEvent` の小節と拍子。
   オーナーが書き出したもので書式を知った）を `cubaseTempo.ts` で書く（`<題>.tempo.smt`）。テンポだけの手順は Pro なら .smt、LE・Elements・
   Artist なら .mid。クリップボードには、プラグインの hello の DAW 名が LE／AI／Elements なら .mid、ほかは .smt。
+- 「Cubase を閉じてプラグのボタンを押すと、テンポだけの手順が出る」（オーナー）: つながっているトラックで判断していた＝(1) 別の DAW（REAPER）の
+  同じ .lys のトラックも数えていた、(2) Cubase はプロジェクトを閉じても Hub に戻るだけでプラグインがすぐ切れないことがある。⇒ プラグのボタンは
+  いつも最初の手順・「DAW tempo」の警告と歌声の知らせのボタンは `{ tempoAgain: true }` でテンポだけ（トラックがその DAW でつながっていれば）。
+  数えるのは選んだ DAW のトラックだけ。
 
 ### 3.5 パッケージとこの PC への配置（2026-11-29）
 

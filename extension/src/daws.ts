@@ -27,6 +27,8 @@ export interface SetUpRequest {
     guide: (markdown: string) => Promise<void>;
     /** The tracks of this file whose plugins are connected now (their part names): the tracks are made. */
     connected: string[];
+    /** The tempo map to bring in again (the DAW tempo warning), not the whole set-up (the plug button). */
+    tempoAgain?: boolean;
     /** Puts text on the clipboard (a file's path, to paste into the DAW's file dialog). */
     copy: (text: string) => Promise<void>;
     /** The names of the DAWs this file's plugins say they run in ("Cubase LE", …). */
@@ -112,7 +114,8 @@ export const CUBASE: Daw = {
         await fs.promises.writeFile(track, cubaseTempoTrack(r.song), 'utf8');
         // Its tracks already playing (the tempo changed in the score, say): only the tempo map to import again.
         const tracks = r.song.Parts.flatMap(p => (p.Sung ? [p.Name, p.Name + VOICE_SUFFIX] : [p.Name]));
-        const made = tracks.length > 0 && tracks.filter(t => !r.song.Parts.find(p => p.Name === t)?.Muted).every(t => r.connected.includes(t));
+        // The tempo again when asked for it (the DAW tempo warning) and the tracks are there; else the first steps.
+        const made = r.tempoAgain === true && tracks.length > 0 && tracks.filter(t => !r.song.Parts.find(p => p.Name === t)?.Muted).every(t => r.connected.includes(t));
         // The full path on the clipboard, to paste into Cubase's Import dialog (owner's request 2026-11-29): for a first
         // set-up the DAWproject's; to import the tempo again the tempo track file's — the MIDI file's where the Cubase
         // the plugins run in says it is LE or Elements (they import no tempo track file).

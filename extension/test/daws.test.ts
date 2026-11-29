@@ -76,7 +76,7 @@ describe('the DAWs (one button for them all)', () => {
         const shown: string[] = [];
         const copied: string[] = [];
         let hosts = ['Cubase Pro'];
-        const request = (connected: string[]) => ({ lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected, hosts, copy: async (t: string) => { copied.push(t); } });
+        const request = (connected: string[], tempoAgain = true) => ({ tempoAgain, lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected, hosts, copy: async (t: string) => { copied.push(t); } });
         await CUBASE.setUp('Cubase.exe', request(['melody']));
         await CUBASE.setUp('Cubase.exe', request(['melody', 'bass']));   // (the muted extra need not be made)
         assert.match(shown[0], /^# Cubase for book/);
@@ -91,6 +91,9 @@ describe('the DAWs (one button for them all)', () => {
         hosts = ['Cubase LE AI Elements 16'];
         await CUBASE.setUp('Cubase.exe', request(['melody', 'bass']));
         assert.equal(copied[2], path.join(storage, 'cubase', 'book.tempo.mid'));
+        // The plug button (no tempoAgain): the first steps, whatever is connected.
+        await CUBASE.setUp('Cubase.exe', request(['melody', 'bass'], false));
+        assert.match(shown[3], /^# Cubase for book/);
         assert.match(shown[0], /## Cubase Pro or Artist \(14\.0\.20 and later\): one import[\s\S]*book\.dawproject[\s\S]*## Cubase LE or Elements: by hand/);
         fs.rmSync(storage, { recursive: true, force: true });
     });
