@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AutoTempo } from './autoTempo.ts';
 import { BRIDGE, DEFAULT_PORT, barsBeats, bridgeFile, documentsFolders, installBridge, playMessages, press, setTime } from './cubaseBridge.ts';
+import { capture } from './capture.ts';
 import { MidiOut } from './midiOut.ts';
 import { CUBASE, DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
@@ -27,7 +28,8 @@ interface LilySharpLink {
     /** The sound font the preview plays: the plugins play the parts through it (a Lily# before it has none). */
     soundFont?(): string | undefined;
     /** The preview's Play plays the DAW (owner's request 2026-11-29): a player set for a .lys while a DAW plays it. */
-    setDawPlayer?(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void } | undefined): void;
+    setDawPlayer?(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void;
+        capture?(wav: string, progress: (text: string, fraction: number) => void, cancel: AbortSignal): Promise<void> } | undefined): void;
     /** The stems (Lily# docs/stems-api-design.md): the voices as audio for the voices' tracks. */
     renderStems?(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
     onDidChangeStems?: vscode.Event<vscode.Uri>;
@@ -205,6 +207,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                         void songOf(p.uri).then(song => midi.send(setTime(1, barsBeats(song, q)), ...press(BRIDGE.play)), () => midi.send(...press(BRIDGE.play)));
                     },
                     stop: () => { stopAt.delete(key); pausedAt.delete(key); midi.send(...press(BRIDGE.stop)); },
+                    // Cubase's own sound for an MP4 (capture.ts): bar 1 to the end, through Suonatore Capture on Stereo Out.
+                    capture: async (wav, progress, cancel) => {
+                        const song = await songOf(p.uri);
+                        stopAt.delete(key);
+                        pausedAt.delete(key);
+                        log(`Cubase: recording its sound for an MP4 into ${wav}`);
+                        try {
+                            await capture(song, wav, {
+                                play: () => midi.send(...playMessages(song, 0, null, false)),
+                                stop: () => midi.send(...press(BRIDGE.stop)),
+                            }, progress, cancel);
+                            log('Cubase: recorded');
+                        } catch (e) {
+                            log(`Cubase: not recorded — ${e instanceof Error ? e.message : e}`);
+                            throw e;
+                        }
+                    },
                 });
                 continue;
             }
