@@ -110,6 +110,9 @@ export const CUBASE: Daw = {
     recognizes: host => /^cubase\b/i.test(host.name) || /^cubase/i.test(baseName(host.program)),
 };
 
+/** How many instrument tracks Cubase LE makes (the owner found, Cubase LE 16, 2026-11-29). */
+export const CUBASE_LE_INSTRUMENT_TRACKS = 8;
+
 /** The steps for Cubase, for the score's parts. */
 export function cubaseGuide(title: string, song: LinkSong, tempoFile: string): string {
     const rows = song.Parts.flatMap(p => [
@@ -128,6 +131,8 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string): s
         '|---|---|',
         ...rows,
         '',
+        // Cubase LE makes 8 instrument tracks at the most (the owner found, LE 16): one part a track.
+        ...(rows.length > CUBASE_LE_INSTRUMENT_TRACKS ? [`> **Cubase LE makes ${CUBASE_LE_INSTRUMENT_TRACKS} instrument tracks at the most**, and this score has ${rows.length}. In LE, make the tracks of the parts you most want to hear (a muted one can be left out); Cubase Elements, Artist and Pro make more.`, ''] : []),
         `3. The tempo map: **File > Import > MIDI File…**, paste the file's path below into the dialog (it is on the clipboard), and let Cubase import its tempo track (it carries the score's tempos, meters and section markers; the import makes no notes).`,
         '   Once, before the first import: **Edit > Preferences > MIDI > Import and Export**, under the MIDI file import options, turn **Ignore Tempo Track Events** off (編集 > 設定… > MIDI > 読み込みと書き出し、MIDI ファイルの読み込みオプションの「テンポトラックのイベントを無視」を外す) — with it on, a MIDI file imported into a project brings no tempo. And let the tempo follow the tempo track, not a fixed tempo (the transport\'s tempo mode).',
         '',

@@ -214,7 +214,9 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
 - Cubase は外から準備できない（スクリプトが無い・DAWproject は Pro／Artist の 14.0.20 から・LE と Elements は無い）＝選ぶと、楽譜のテンポの地図
   （テンポ・拍子・マーカー）を .mid（`tempoMidi.ts`・形式 0・480 tick）に書き、手順を VS Code の Markdown のプレビューに出す（作る楽器トラックの
   名前とミュートの表・歌声のトラック・.mid の読み込み）。Suonatore の MIDI を別の楽器トラックへ回すのは Pro／Artist だけ（LE は不可）。
-- オーナーが LE 16 で確かめた（同日）: Suonatore が音源の一覧に出る・鳴る・プレビューが光る・テンポの .mid を読み込める。
+- オーナーが LE 16 で確かめた（同日）: Suonatore が音源の一覧に出る・鳴る・プレビューが光る・テンポの .mid を読み込める・光る音符が飛ばない
+  （Leader の後）・歌声を黙らせたときの VS Code の知らせが出る。**LE の楽器トラックは 8 本まで**＝手順の表が 8 行を超えれば、その旨を出す
+  （`CUBASE_LE_INSTRUMENT_TRACKS`）。Pro の体験版を入れると同じ Cubase 16 が Pro として動く（はず）＝LE の確かめはここまでで済ませた。
 - 「.mid を読み込んでもテンポが変わらない」（オーナー・同日）: Cubase の設定「テンポトラックのイベントを無視」（編集 > 設定… > MIDI > 読み込みと
   書き出し、MIDI ファイルの読み込みオプション。英語 Ignore Tempo Track Events・旧名 Ignore Master Track Events on Merge）が既定でオン＝既にある
   プロジェクトへ読み込んだ MIDI ファイルのテンポを捨てる（transport.log で Cubase がずっと 120 bpm だったことから分かった）。手順のページに
