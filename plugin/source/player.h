@@ -96,6 +96,8 @@ public:
 	 *  old tempo (162 to 80 bpm: by half the block), and a DAW computing ahead hands big blocks (owner's report
 	 *  2026-11-29: the first notes after a tempo change were cut, taken for a jump). */
 	static constexpr double JumpTolerance = 0.02;
+	/** A step ahead up to this (quarters) goes on playing, the notes in the step played late, rather than a seek. */
+	static constexpr double CatchUp = 0.5;
 	/** How many jumps were taken, and the last one's places (read by another thread, for the log). */
 	std::atomic<int> jumps {0};
 	std::atomic<double> jumpFrom {0}, jumpTo {0};

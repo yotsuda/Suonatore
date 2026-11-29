@@ -247,6 +247,29 @@ static void testPlayer ()
 		CHECK (!again);
 	}
 
+	// A small step ahead just after a cycle's turn is no seek: the cycle's first note sounds on, and a note begun in the
+	// step is played at the block's start (owner's report 2026-11-29: 0.027 to 0.093, melody2's first note cut).
+	{
+		const Snapshot c = part ("[[0,1,62,90,2],[0.05,0.5,67,90,2]]");
+		Player sp;
+		run (sp, &c, true, 31.8, qps, block);
+		std::vector<MidiOut> out;
+		out.reserve (Player::MaxOut);
+		sp.block (&c, true, 31.8 + 0.2 - 0.027, qps, block, out);   // (the turn: 31.973 to 32.173, its end not split)
+		run (sp, &c, true, 0.0, qps, 648);                           // (the cycle's start to 0.027)
+		auto stepped = run (sp, &c, true, 0.093, qps, block);
+		bool cut = false, late = false;
+		for (auto& e : stepped)
+		{
+			if (e.kind == MidiOut::Kind::Off && e.key == 62)
+				cut = true;
+			if (e.kind == MidiOut::Kind::On && e.key == 67 && e.offset == 0)
+				late = true;
+		}
+		CHECK (!cut && late);
+		CHECK (sp.sounding () == 2);
+	}
+
 	// No snapshot yet: nothing, and nothing breaks.
 	Player p7;
 	CHECK (run (p7, nullptr, true, 0, qps, block).empty ());

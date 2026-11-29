@@ -103,7 +103,15 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 		return;
 	}
 	bool jumped = false;
-	if (wasPlaying && std::abs (qStart - lastEnd) > std::max (JumpTolerance, 2 * lastLength))
+	double from = qStart;   // the notes begun from here on are played in this block
+	const double gap = qStart - lastEnd;
+	if (wasPlaying && gap > 0 && gap <= CatchUp && std::abs (gap) > std::max (JumpTolerance, 2 * lastLength))
+		// A small step ahead is no seek: what sounds goes on, and the notes begun in the step are played at the block's
+		// start. Cubase, just after its cycle turned at a quick tempo, started the next block past where the last ended
+		// (0.027 to 0.093): taken for a seek, every note was let go, the cycle's first note cut as it began (owner's
+		// report 2026-11-29, melody2).
+		from = lastEnd;
+	else if (wasPlaying && std::abs (gap) > std::max (JumpTolerance, 2 * lastLength))
 	{
 		jumped = true;
 		silence (out, base); // a loop or a seek: what sounded belongs to another place
@@ -135,10 +143,13 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 		// cycle past the end (Cubase, its cycle's range not told, or told late — owner's report 2026-11-29: the cycle
 		// 8 to 16 turned from 16.027 to 8.027) starts the next block past the cycle's start, and the notes on it went
 		// unplayed. A seek's place gains at most a note begun a few ms before it.
-		const double from = jumped ? qStart - qps * samples : qStart;
+		if (jumped)
+			from = qStart - qps * samples;
 		auto it = std::lower_bound (snap->notes.begin (), snap->notes.end (), from, [] (const Note& n, double q) { return n.q < q; });
 		for (; it != snap->notes.end () && it->q < qEnd; ++it)
 		{
+			if (it->q < qStart && it->q + it->len <= qStart)
+				continue;   // (begun and over before the block: nothing left of it to play)
 			const int at = offsetOf (it->q);
 			// The same key already sounding on the channel: off first, then again.
 			for (size_t i = 0; i < count; ++i)
