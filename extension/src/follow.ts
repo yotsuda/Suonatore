@@ -52,7 +52,7 @@ export class Leader<T> {
     }
 }
 
-/** The last places told, by every track, written as lines of JSON — `[ms, part, q, bpm, playing, followed, at]` (at: when the
+/** The last places told, by every track, written as lines of JSON — `[ms, part, q, bpm, playing, followed, at, lead]` (at: when the
  *  plugin says the DAW was there, the system clock's ms; what the word's way here took is ms - at). */
 export class TransportLog {
     private readonly rows: string[] = [];
@@ -65,9 +65,10 @@ export class TransportLog {
         this.keep = keep;
     }
 
-    add(now: number, part: string, q: number, bpm: number, playing: boolean, followed: boolean, at?: number): void {
+    add(now: number, part: string, q: number, bpm: number, playing: boolean, followed: boolean, at?: number, lead?: number): void {
         const row: unknown[] = [now, part, Math.round(q * 1e4) / 1e4, Math.round(bpm * 1e3) / 1e3, playing, followed];
         if (at !== undefined) { row.push(Math.round(at)); }
+        if (lead !== undefined) { row.push(Math.round(lead)); }
         this.rows.push(JSON.stringify(row));
         if (this.rows.length > this.keep) { this.rows.splice(0, this.rows.length - this.keep); }
         // Written when the DAW stops, and every few seconds while it plays.
