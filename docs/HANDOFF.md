@@ -50,7 +50,7 @@
 
 - Cubase の手で送る道具は Lab `sessions/p1426/cubase-mmc/mmc.ps1`（`-Do cc`・`-Do set`）。
 - 確認済み（2026-11-30、オーナー）: Cubase の `.smt` の読み込み・REAPER のループだけのボタン・曲の途中のループでの歌声。
-- MP4 の DAW の音: Cubase は済み。REAPER は作った（準備のスクリプトがマスターに Capture を挿す・REAPER の player の capture）が未確認。
+- MP4 の DAW の音: Cubase も REAPER も済み（2026-11-30、オーナーが確かめた。REAPER は準備のスクリプトがマスターに Capture を挿す）。
   **Cubase は DAWproject のマスターのプラグインを読まない**（トラックのは読む・2026-11-30 に試した）＝Stereo Out へは手で挿す
   （DAWproject には書いたまま・害はない）。WAV／MP3 の書き出しは DAW の音を使わない。
 - ⚠️ VST3 のフォルダに `Suonatore.vst3.new` が残っていると、DAW はそれを別の束として読み、古い版で鳴らす（2026-11-30 朝からの
