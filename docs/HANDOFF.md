@@ -41,7 +41,7 @@
   閉じてから `plugin/tools/install.ps1`。入った版は `Get-FileHash` で build・同梱と比べる。
 - Lily# の拡張もデプロイが要る（オーナーの仕事・Deploy-Lsp）。入った版は `~/.vscode/extensions/yotsuda.lilysharp-*/out` を **その変更に
   固有の文字列**で grep して確かめる（似た文字列で「入っている」と誤った）。
-- 網: `extension` で `npm test`（63）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（171、validator 47）。cmake は VS 2026 の
+- 網: `extension` で `npm test`（66）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（192、validator 94＝2 クラス）。cmake は VS 2026 の
   `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`。
 - 実機の確かめは Lily# の Lab `sessions/p1426/suonatore-*`（`go.ps1`）。**REAPER が開いていると走らない**。
   ⚠️ `go.ps1` を呼ぶ前に `plugin.log` を消すと、オーナーの REAPER のログまで消える＝REAPER が開いていないことを先に確かめてから消す。
@@ -50,7 +50,9 @@
 
 - Cubase の手で送る道具は Lab `sessions/p1426/cubase-mmc/mmc.ps1`（`-Do cc`・`-Do set`）。
 - 確認済み（2026-11-30、オーナー）: Cubase の `.smt` の読み込み・REAPER のループだけのボタン・曲の途中のループでの歌声。
-- Cubase の音源の音で MP4: Cubase でミックスダウン → Lily# の録音として付ける。小節の対応は楽譜のテンポから計算できる＝Suonatore が
-  書き出す案（未決定）。
+- MP4 の DAW の音: Cubase は済み（Suonatore Capture）。REAPER はまだ（Capture を REAPER のマスターに挿せば同じ道のはず・未確認）。
+  Capture を挿すのは手（DAWproject のマスターの Devices に書ける見込み・未確認）。WAV／MP3 の書き出しは DAW の音を使わない。
+- Cubase で止めたあと「stopped, yet the synth sounds 2 voice(s)」が melody2〜5 に出ていた（2026-11-30 朝、plugin.log）。鳴り残りか要確認。
+- loopMIDI が要る（作者のドライバーの同梱は許諾が要る・非公開の条件）。Windows MIDI Services が広まったら乗り換えを考える。
 - 歌声の 2 つ目（`melody#2`）のトラック・`bend`（四分音）・プラグインの画面・macOS／Linux のビルド。repo は private（オーナー決定）。
 - **メッセージは今は英語だけ**（オーナー決定 2026-11-29）。ローカライズはメッセージと実装が落ち着いてから全部まとめて。
