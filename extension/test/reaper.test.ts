@@ -15,6 +15,11 @@ const SONG: LinkSong = {
 describe('the REAPER set-up script (Lily# docs/daw-link-design.md §8)', () => {
     const script = reaperSetupScript({ path: 'C:\\songs\\book.lys', score: null, song: SONG, instrument: DEFAULT_INSTRUMENT, title: 'book' });
 
+    it('puts Suonatore Capture on the master once, for the MP4 with REAPER\'s sound', () => {
+        assert.match(script, /local CAPTURE = "VST3: Suonatore Capture \(Yoshifumi Tsuda\)"/);
+        assert.match(script, /local master = reaper\.GetMasterTrack\(proj\)\nif findFx\(master, "VST3: Suonatore Capture"\) < 0 and reaper\.TrackFX_AddByName\(master, CAPTURE, false, -1\) < 0 then missing\[#missing \+ 1\] = "Suonatore Capture" end/);
+    });
+
     it('gives each part a track with its state and its default mute', () => {
         // A sung part: its instrument muted, its voice on a track of its own after it.
         assert.match(script, /\{ name = "melody", muted = true, voice = false, state = .*\},\n  \{ name = "melody \(voice\)", muted = false, voice = true, state = "\{\\"suonatore\\":1,.*\\"part\\":\\"melody \(voice\)\\"/);

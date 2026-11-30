@@ -436,6 +436,57 @@ static void testSound ()
 	CHECK (crossings > 30 && crossings < 70);
 	s.noteOff (0, 69);
 	s.silence ();
+	// A piano's note let go: its release runs on past a second (the log's "stopped, yet the synth sounds" after Cubase's Stop,
+	// 2026-11-30) — but quietly, and it ends: a tail, not a note held.
+	{
+		Synth p (f, font);
+		p.prepare (rate, 1024);
+		p.program (0);
+		std::vector<float> pl (rate / 10), pr (rate / 10);
+		p.noteOn (0, 72, 100);
+		for (int k = 0; k < 5; ++k)
+			p.render (pl.data (), pr.data (), rate / 10);
+		p.noteOff (0, 72);
+		float atOne = 0;
+		double endsAt = -1;
+		for (int k = 1; k <= 100 && endsAt < 0; ++k)
+		{
+			p.render (pl.data (), pr.data (), rate / 10);
+			float pk = 0;
+			for (float v : pl)
+				pk = std::max (pk, std::abs (v));
+			if (k == 11)
+				atOne = pk;
+			if (p.voices () == 0)
+				endsAt = k / 10.0;
+		}
+		std::printf ("(a piano's C5 let go: %.1f dBFS a second after, its voices gone after %.1f s)\n", 20 * std::log10 (atOne + 1e-9f), endsAt);
+		CHECK (endsAt > 0);
+		// …and let go by note_off_all (the player's AllOff, at a stop), across the melody's keys.
+		for (int key : {55, 62, 67, 74, 79})
+		{
+			Synth q (f, font);
+			q.prepare (rate, 1024);
+			q.program (0);
+			q.noteOn (0, key, 100);
+			for (int k = 0; k < 20; ++k)
+				q.render (pl.data (), pr.data (), rate / 10);
+			q.noteOff (0, key);
+			q.silence ();
+			double gone = -1;
+			float peakAfterOne = 0;
+			for (int k = 1; k <= 100 && gone < 0; ++k)
+			{
+				q.render (pl.data (), pr.data (), rate / 10);
+				if (k > 10)
+					for (float v : pl)
+						peakAfterOne = std::max (peakAfterOne, std::abs (v));
+				if (q.voices () == 0)
+					gone = k / 10.0;
+			}
+			std::printf ("(piano key %d held 2 s, let go: voices gone after %.1f s, at most %.1f dBFS after the first second)\n", key, gone, 20 * std::log10 (peakAfterOne + 1e-9f));
+		}
+	}
 	s.noteOn (9, 38, 100); // a snare on the kit
 	s.render (l.data (), r.data (), 2400);
 	double kit = 0;

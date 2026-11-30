@@ -10,6 +10,8 @@ import { stateJson } from './reaper.ts';
 
 /** Suonatore's class (plugin/source/entry.cpp), as a VST3 preset and DAWproject name it: 32 hex digits. */
 export const SUONATORE_CLASS_ID = '4BBA02668AB941829F1AC85B7FE63F43';
+/** Suonatore Capture's (the DAW's sound for Lily#'s MP4: plugin/source/capture.h), put on the master by the import. */
+export const CAPTURE_CLASS_ID = '6C1F3A522E7D4B19A0C4D8E351B79F26';
 
 /** A VST3 preset (.vstpreset, public.sdk vstpresetfile.cpp): "VST3", version 1, the class as 32 ASCII
  *  characters, the chunk list's place; the component's state; the list — "List", 1 entry, "Comp" at 48. */
@@ -91,6 +93,8 @@ export function presetName(i: number, name: string): string {
     return `plugins/suonatore-${i + 1}-${name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'track'}.vstpreset`;
 }
 
+const CAPTURE_PRESET = 'plugins/suonatore-capture.vstpreset';
+
 /** The score's second at a quarter, by its tempo map (each tempo held to the next). */
 export function secondsAt(song: LinkSong, q: number): number {
     let s = 0, from = 0, bpm = song.Tempo[0]?.Bpm ?? 120;
@@ -132,7 +136,15 @@ export function dawProject(lys: string, score: string | null, song: LinkSong, ti
             '    </Track>',
         ]),
         `    <Track contentType="audio notes" loaded="true" id="${next()}" name="Master">`,
-        `      <Channel audioChannels="2" role="master" solo="false" id="${master}"/>`,
+        // Suonatore Capture on the master (owner's request 2026-11-30: Export → MP4 with the DAW's sound, the effect put there by hand
+        // until then); it passes the sound through untouched.
+        `      <Channel audioChannels="2" role="master" solo="false" id="${master}">`,
+        '        <Devices>',
+        `          <Vst3Plugin deviceID="${CAPTURE_CLASS_ID}" deviceName="Suonatore Capture" deviceVendor="Yoshifumi Tsuda" deviceRole="analyzer" loaded="true" id="${next()}" name="Suonatore Capture">`,
+        `            <State path="${CAPTURE_PRESET}"/>`,
+        '          </Vst3Plugin>',
+        '        </Devices>',
+        '      </Channel>',
         '    </Track>',
         '  </Structure>',
         `  <Arrangement id="${next()}">`,
@@ -165,5 +177,6 @@ export function dawProject(lys: string, score: string | null, song: LinkSong, ti
         { name: 'metadata.xml', data: Buffer.from(meta, 'utf8') },
         { name: 'project.xml', data: Buffer.from(xml, 'utf8') },
         ...parts.map(p => ({ name: p.preset, data: vstPreset(SUONATORE_CLASS_ID, Buffer.from(p.state, 'utf8')) })),
+        { name: CAPTURE_PRESET, data: vstPreset(CAPTURE_CLASS_ID, new Uint8Array(0)) },   // (it keeps no state)
     ]);
 }

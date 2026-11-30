@@ -21,6 +21,8 @@ export interface ReaperSetup {
 }
 
 export const SUONATORE_FX = 'VST3i: Suonatore (Yoshifumi Tsuda)';
+/** Suonatore Capture (plugin/source/capture.h): on the master, for Lily#'s MP4 with REAPER's sound. */
+export const CAPTURE_FX = 'VST3: Suonatore Capture (Yoshifumi Tsuda)';
 /** None: Suonatore plays the part itself, through Lily#'s sound font (owner's decision 2026-11-29). */
 export const DEFAULT_INSTRUMENT = '';
 /** What earlier set-ups put after Suonatore: taken off again (it was this script's, not the user's). */
@@ -71,6 +73,7 @@ local markers = {
 ${s.Markers.map(m => `  { ${num(m.Q)}, ${lua(m.Name)} },`).join('\n')}
 }
 local SUONATORE = ${lua(SUONATORE_FX)}
+local CAPTURE = ${lua(CAPTURE_FX)}
 local INSTRUMENT = ${lua(o.instrument)}
 local OLD_INSTRUMENT = ${lua(OLD_DEFAULT_INSTRUMENT)}
 
@@ -142,6 +145,9 @@ for _, p in ipairs(parts) do
     reaper.TrackFX_SetParam(track, fx, 0, after and 0 or 1)
   end
 end
+-- Suonatore Capture on the master, once (Export → MP4 with REAPER's sound; it passes the sound through untouched).
+local master = reaper.GetMasterTrack(proj)
+if findFx(master, "VST3: Suonatore Capture") < 0 and reaper.TrackFX_AddByName(master, CAPTURE, false, -1) < 0 then missing[#missing + 1] = "Suonatore Capture" end
 
 -- The tempo map: every tempo and meter marker replaced by the score's, each placed by its quarter on the
 -- map as it stands so far.

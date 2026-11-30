@@ -195,7 +195,8 @@ void Plugin::loadFonts ()
 		if (const int held = heldVoices.load (std::memory_order_relaxed); held > 0 && !heldTold)
 		{
 			writeLog ("[" + (link ? link->partName () : std::string ("?")) + "] stopped, yet the synth sounds " + std::to_string (held) + " voice(s) (notes begun "
-			          + std::to_string (onsToSynth.load ()) + ", ended " + std::to_string (offsToSynth.load ()) + ", blocks of no samples " + std::to_string (emptyBlocks.load ()) + ")");
+			          + std::to_string (onsToSynth.load ()) + ", ended " + std::to_string (offsToSynth.load ()) + ", blocks of no samples " + std::to_string (emptyBlocks.load ())
+			          + ", blocks with no buffer " + std::to_string (unwrittenBlocks.load ()) + ", the loudest stopped " + std::to_string (static_cast<int> (std::lround (20 * std::log10 (stoppedPeak.load () + 1e-9f)))) + " dBFS)");
 			heldTold = true;
 		}
 		else if (held == 0)
@@ -413,7 +414,16 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 	}
 	if (data.numSamples <= 0)
 		emptyBlocks.fetch_add (1, std::memory_order_relaxed);
+	else if (!writes)
+		unwrittenBlocks.fetch_add (1, std::memory_order_relaxed);
 	stoppedFor = playing ? 0 : stoppedFor + (sampleRate > 0 ? data.numSamples / sampleRate : 0);
+	if (!playing && stoppedFor > 1.0 && writes && s && on)
+	{
+		float pk = 0;
+		for (int i = 0; i < data.numSamples; ++i)
+			pk = std::max (pk, std::abs (data.outputs[0].channelBuffers32[0][i]));
+		stoppedPeak.store (pk, std::memory_order_relaxed);
+	}
 	heldVoices.store (s && stoppedFor > 1.0 ? s->voices () : 0, std::memory_order_relaxed);
 	// A voice's track: its WAV where the DAW is — the place in quarters put in the score's seconds. Sung at the
 	// score's tempo, it cannot follow another: while the DAW's tempo is not the score's here, it is silent (faded

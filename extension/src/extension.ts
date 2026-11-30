@@ -233,6 +233,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                 loop: (q, to, repeat) => { void runInReaper(p.program, storage, 'loop.lua', reaperLoopScript(q, to, repeat)).then(() => log(`REAPER: ${to ? (repeat ? `round to ${to}` : `stopped at ${to}`) : 'on to the end'}`), e => log(`REAPER: could not set the loop — ${e}`)); },
                 pause: () => { void runInReaper(p.program, storage, 'pause.lua', reaperPauseScript()).then(undefined, e => log(`REAPER: could not pause — ${e}`)); },
                 stop: () => { void runInReaper(p.program, storage, 'stop.lua', reaperStopScript()).then(undefined, e => log(`REAPER: could not stop — ${e}`)); },
+                // REAPER's own sound for an MP4 (capture.ts): bar 1 to the end, through Suonatore Capture on the master
+                // (the set-up puts it there).
+                capture: async (wav, progress, cancel) => {
+                    const song = await songOf(p.uri);
+                    log(`REAPER: recording its sound for an MP4 into ${wav}`);
+                    try {
+                        await capture(song, wav, {
+                            daw: 'REAPER',
+                            whereToPut: 'press the plug button to set REAPER up again (it puts Suonatore Capture on the master), or add it to the master track\'s FX yourself',
+                            notStarted: 'Is REAPER open on this project?',
+                            play: () => { void runInReaper(p.program, storage, 'play.lua', reaperPlayScript(0)).then(undefined, e => log(`REAPER: could not play — ${e}`)); },
+                            stop: () => { void runInReaper(p.program, storage, 'stop.lua', reaperStopScript()).then(undefined, e => log(`REAPER: could not stop — ${e}`)); },
+                        }, progress, cancel);
+                        log('REAPER: recorded');
+                    } catch (e) {
+                        log(`REAPER: not recorded — ${e instanceof Error ? e.message : e}`);
+                        throw e;
+                    }
+                },
             });
         }
     };    context.subscriptions.push({ dispose: () => { for (const p of players.values()) { api.setDawPlayer?.(p.uri, undefined); } players.clear(); } });

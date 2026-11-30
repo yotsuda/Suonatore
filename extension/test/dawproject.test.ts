@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import type { LinkSong } from '../src/lily.ts';
-import { SUONATORE_CLASS_ID, crc32, dawProject, vstPreset } from '../src/dawproject.ts';
+import { CAPTURE_CLASS_ID, SUONATORE_CLASS_ID, crc32, dawProject, vstPreset } from '../src/dawproject.ts';
 
 /** The stored files of a ZIP, by their local headers (each checked against its CRC). */
 function unzip(b: Uint8Array): Map<string, Buffer> {
@@ -32,8 +32,13 @@ describe('the score as a DAWproject (Cubase Pro and Artist)', () => {
     });
 
     it('holds the project, its metadata, and a preset per track', () => {
-        assert.deepEqual([...files.keys()], ['metadata.xml', 'project.xml', 'plugins/suonatore-1-melody.vstpreset', 'plugins/suonatore-2-melody_voice.vstpreset', 'plugins/suonatore-3-bass.vstpreset', 'plugins/suonatore-4-extra.vstpreset']);
+        assert.deepEqual([...files.keys()], ['metadata.xml', 'project.xml', 'plugins/suonatore-1-melody.vstpreset', 'plugins/suonatore-2-melody_voice.vstpreset', 'plugins/suonatore-3-bass.vstpreset', 'plugins/suonatore-4-extra.vstpreset', 'plugins/suonatore-capture.vstpreset']);
         assert.match(files.get('metadata.xml')!.toString('utf8'), /<Title>book<\/Title>/);
+    });
+
+    it('puts Suonatore Capture on the master, for the MP4 with the DAW\'s sound', () => {
+        assert.match(xml, new RegExp(`<Channel audioChannels="2" role="master" solo="false" id="id\\d+">\\s*<Devices>\\s*<Vst3Plugin deviceID="${CAPTURE_CLASS_ID}" deviceName="Suonatore Capture"[^>]*deviceRole="analyzer"[\\s\\S]*?<State path="plugins/suonatore-capture.vstpreset"/>`));
+        assert.equal(files.get('plugins/suonatore-capture.vstpreset')!.toString('latin1', 8, 40), CAPTURE_CLASS_ID);
     });
 
     it('makes a track per part with Suonatore on it, the voice after its part, muted as the score has it', () => {

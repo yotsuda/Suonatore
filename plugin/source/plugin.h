@@ -70,6 +70,10 @@ private:
 	// For the log: the synth still sounding a second after the DAW stopped (heldVoices), the notes begun and ended in
 	// the synth, the blocks of no samples — when a note is held for ever (2026-11-29, REAPER's Play pressed again).
 	std::atomic<int> heldVoices {0}, onsToSynth {0}, offsToSynth {0}, emptyBlocks {0};
+	// …and whether it is heard (2026-11-30: said after Cubase's Stop on the parts not in the score, and only those): the
+	// loudest sample stopped, and the blocks handed with no buffer to write (the synth not rendered, its voices not run on).
+	std::atomic<float> stoppedPeak {0};
+	std::atomic<int> unwrittenBlocks {0};
 	double stoppedFor = 0;   // seconds the DAW has been stopped (the audio thread's)
 	Ahead ahead;             // how far ahead of what is heard the DAW computes (the audio thread's)   // the DAW's cycle in the last block (-1: none), for the log
 	bool soundWasOn = true;            // (the audio thread's: the sound turned off lets go of its notes)

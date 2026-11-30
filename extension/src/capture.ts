@@ -31,22 +31,28 @@ export function captureEnd(song: LinkSong): number {
 }
 
 /** Words for the user when a capture fails (the plugin's why, and where). */
-export function captureFailure(song: LinkSong, status: CaptureStatus): string {
+export function captureFailure(song: LinkSong, status: CaptureStatus, daw = 'Cubase'): string {
     const bar = barOf(song, status.q);
     switch (status.why) {
-        case 'stopped': return `Cubase stopped at bar ${bar}, before the end. Export again to record it from the start.`;
-        case 'jumped': return `Cubase left its place at bar ${bar} (the score, the ruler or Play was clicked while it was recorded). Export again, and let it play to the end.`;
-        case 'notFromStart': return 'Cubase did not play from bar 1. Export again.';
+        case 'stopped': return `${daw} stopped at bar ${bar}, before the end. Export again to record it from the start.`;
+        case 'jumped': return `${daw} left its place at bar ${bar} (the score, the ruler or Play was clicked while it was recorded). Export again, and let it play to the end.`;
+        case 'notFromStart': return `${daw} did not play from bar 1. Export again.`;
         case 'overrun': return 'the sound came faster than it could be written. Export again.';
         case 'file': return 'the sound could not be written to the disk.';
-        case 'closed': return 'Suonatore Capture was taken off or Cubase closed while it was recorded.';
+        case 'closed': return `Suonatore Capture was taken off or ${daw} closed while it was recorded.`;
         case 'cancelled': return 'cancelled.';
         default: return `it failed (${status.why ?? 'unknown'}).`;
     }
 }
 
 export interface CaptureDeps {
-    /** Plays Cubase from bar 1 to the end, its cycle off. */
+    /** The DAW, as the words name it ("Cubase", "REAPER"). */
+    daw?: string;
+    /** Where to put Suonatore Capture, said when it does not answer. */
+    whereToPut?: string;
+    /** Why the DAW may not have started, said when it does not. */
+    notStarted?: string;
+    /** Plays the DAW from bar 1 to the end, its loop off. */
     play(): void;
     stop(): void;
     folder?: string;
@@ -61,7 +67,7 @@ function readStatus(file: string): CaptureStatus | undefined {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')) as CaptureStatus; } catch { return undefined; }
 }
 
-/** Records the song's whole sound in Cubase into `wav`; progress(text, fraction); rejects with words for the user. */
+/** Records the song's whole sound in the DAW (Cubase unless said) into `wav`; progress(text, fraction); rejects with words for the user. */
 export async function capture(song: LinkSong, wav: string, deps: CaptureDeps, progress: (text: string, fraction: number) => void,
     cancel: AbortSignal): Promise<void> {
     const folder = deps.folder ?? captureFolder();
@@ -73,6 +79,7 @@ export async function capture(song: LinkSong, wav: string, deps: CaptureDeps, pr
     const statusFile = path.join(folder, `${id}.json`);
     const write = (cancelled: boolean) => fs.writeFileSync(request, JSON.stringify({ id, from: 0, to: end, file: wav, ...(cancelled ? { cancel: true } : {}) }), 'utf8');
     write(false);
+    const daw = deps.daw ?? 'Cubase';
     const lastBar = barOf(song, song.End - 0.001);   // (the end is the next bar's start)
     let played = false;
     try {
@@ -80,11 +87,11 @@ export async function capture(song: LinkSong, wav: string, deps: CaptureDeps, pr
         const answerBy = Date.now() + (deps.answerMs ?? 2000);
         let status = readStatus(statusFile);
         while (!status && Date.now() < answerBy && !cancel.aborted) { await sleep(pollMs); status = readStatus(statusFile); }
-        if (cancel.aborted) { throw new Error(captureFailure(song, { state: 'failed', q: 0, why: 'cancelled' })); }
+        if (cancel.aborted) { throw new Error(captureFailure(song, { state: 'failed', q: 0, why: 'cancelled' }, daw)); }
         if (!status) {
-            throw new Error('Suonatore Capture is not on Cubase\'s output: in Cubase\'s MixConsole, put Suonatore Capture (Analyzer) in an insert of Stereo Out, then export again.');
+            throw new Error(`Suonatore Capture is not on ${daw}'s output: ${deps.whereToPut ?? 'in Cubase\'s MixConsole, put Suonatore Capture (Analyzer) in an insert of Stereo Out'}, then export again.`);
         }
-        if (status.state === 'failed') { throw new Error(captureFailure(song, status)); }
+        if (status.state === 'failed') { throw new Error(captureFailure(song, status, daw)); }
         deps.play();
         played = true;
         const startBy = Date.now() + 5000;
@@ -92,17 +99,17 @@ export async function capture(song: LinkSong, wav: string, deps: CaptureDeps, pr
             await sleep(pollMs);
             if (cancel.aborted) {
                 write(true);
-                throw new Error(captureFailure(song, { state: 'failed', q: 0, why: 'cancelled' }));
+                throw new Error(captureFailure(song, { state: 'failed', q: 0, why: 'cancelled' }, daw));
             }
             status = readStatus(statusFile) ?? status;
             if (status.state === 'done') { break; }
-            if (status.state === 'failed') { throw new Error(captureFailure(song, status)); }
+            if (status.state === 'failed') { throw new Error(captureFailure(song, status, daw)); }
             if (status.state === 'waiting' && Date.now() > startBy) {
                 write(true);
-                throw new Error('Cubase did not start playing. Is the Suonatore Bridge in Cubase\'s MIDI Remote, on the port Suonatore?');
+                throw new Error(`${daw} did not start playing. ${deps.notStarted ?? 'Is the Suonatore Bridge in Cubase\'s MIDI Remote, on the port Suonatore?'}`);
             }
             if (status.state === 'recording') {
-                progress(`recording Cubase, bar ${Math.min(barOf(song, status.q), lastBar)} of ${lastBar}`, Math.min(1, status.q / end));
+                progress(`recording ${daw}, bar ${Math.min(barOf(song, status.q), lastBar)} of ${lastBar}`, Math.min(1, status.q / end));
             }
         }
     } finally {
