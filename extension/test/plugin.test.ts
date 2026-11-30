@@ -16,6 +16,11 @@ describe('the plugin the package carries', () => {
         assert.equal(installPlugin(carried, folder).state, 'installed');
         assert.equal(bundleHash(path.join(folder, 'Suonatore.vst3')), bundleHash(carried));
         assert.equal(installPlugin(carried, folder).state, 'current');
+        // A Suonatore.vst3.new left by an earlier swap that gave up (a DAW held the plugin) is taken away: a DAW loads it as a
+        // bundle of its own and plays its old build (owner's report 2026-11-30).
+        fs.cpSync(carried, path.join(folder, 'Suonatore.vst3.new'), { recursive: true });
+        assert.equal(installPlugin(carried, folder).state, 'current');
+        assert.ok(!fs.existsSync(path.join(folder, 'Suonatore.vst3.new')));
         const bin = path.join(carried, 'Contents', 'x86_64-win', 'Suonatore.vst3');
         fs.writeFileSync(bin, 'build 2');
         fs.utimesSync(bin, new Date(Date.now() + 3600e3), new Date(Date.now() + 3600e3));

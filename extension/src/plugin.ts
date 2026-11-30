@@ -44,19 +44,22 @@ export type InstallResult = { state: 'none' } | { state: 'current'; at: string }
 export function installPlugin(carried: string, folder: string = vst3Folder()): InstallResult {
     if (!fs.existsSync(carried)) { return { state: 'none' }; }
     const at = path.join(folder, path.basename(carried));
+    // The new one beside, then in place: a DAW scanning meanwhile never sees half of it. Never left there: a DAW scans
+    // Suonatore.vst3.new as a bundle of its own, the same classes, and played that one — an old build, left when the DAW held
+    // the plugin and the swap gave up (owner's report 2026-11-30: Cubase ran a build of the morning all day).
+    const next = `${at}.new`;
+    try { fs.rmSync(next, { recursive: true, force: true }); } catch { /* held by a DAW: taken away at a later start */ }
     if (fs.existsSync(at) && bundleHash(at) === bundleHash(carried)) { return { state: 'current', at }; }
     if (fs.existsSync(at) && bundleTime(at) > bundleTime(carried)) { return { state: 'newer', at }; }
     try {
         fs.mkdirSync(folder, { recursive: true });
-        // The new one beside, then in place: a DAW scanning meanwhile never sees half of it.
-        const next = `${at}.new`;
-        retryHeld(() => fs.rmSync(next, { recursive: true, force: true }));
         fs.cpSync(carried, next, { recursive: true, preserveTimestamps: true });
         // (a DAW holding the plugin keeps failing: given up after the tries, "busy")
         retryHeld(() => fs.rmSync(at, { recursive: true, force: true }));
         retryHeld(() => fs.renameSync(next, at));
         return { state: 'installed', at };
     } catch (e) {
+        try { fs.rmSync(next, { recursive: true, force: true }); } catch { /* held */ }
         return { state: 'busy', at, error: e instanceof Error ? e.message : String(e) };
     }
 }
