@@ -277,7 +277,7 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, pr
         '',
         '## The preview\'s Play, and Export → MP4 with Cubase\'s sound (Windows)',
         '',
-        '1. In **loopMIDI** (a free virtual MIDI port), make a port named **Suonatore** (type it as the new port\'s name and press +). Restart Cubase once: it finds the **Suonatore – Bridge** script Suonatore put in its MIDI Remote folder. The preview\'s ▶ then says *Play in Cubase*.',
+        '1. Install **loopMIDI**, a free virtual MIDI port by Tobias Erichsen: [tobias-erichsen.de/software/loopmidi](https://www.tobias-erichsen.de/software/loopmidi.html) — Suonatore cannot make the port itself (a driver). In loopMIDI, make a port named **Suonatore** (type it as the new port\'s name and press +). Restart Cubase once: it finds the **Suonatore – Bridge** script Suonatore put in its MIDI Remote folder. The preview\'s ▶ then says *Play in Cubase*.',
         '2. For the MP4: in the MixConsole, put **Suonatore Capture** (an Analyzer) in an insert of **Stereo Out**. Export → MP4 then plays Cubase from bar 1 to the end and records what it sounds, under the lit notes; stopping Cubase or clicking the score before the end stops the export.',
     ].join('\n');
 }

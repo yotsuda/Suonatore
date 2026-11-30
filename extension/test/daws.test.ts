@@ -68,6 +68,7 @@ describe('the DAWs (one button for them all)', () => {
         // A part through Cubase's own instrument: the MIDI input, and the monitor (owner's report 2026-11-30: silent without it).
         assert.match(md, /set its \*\*MIDI input\*\* to the part's Suonatore track, \*\*The part\*\*[\s\S]*Turn the new track's \*\*Monitor\*\* on/);
         assert.match(md, /put \*\*Suonatore Capture\*\* \(an Analyzer\) in an insert of \*\*Stereo Out\*\*/);
+        assert.match(md, /Install \*\*loopMIDI\*\*, a free virtual MIDI port by Tobias Erichsen: \[tobias-erichsen\.de\/software\/loopmidi\]\(https:\/\/www\.tobias-erichsen\.de\/software\/loopmidi\.html\)/);
         // A part is found by its name exactly (the hub compares it as it is): the steps say so.
         assert.match(md, /capitals and small letters differ \(`Melody` is not `melody`\)/);
         assert.match(md, /`C:\\x\\book\.tempo\.mid`/);
