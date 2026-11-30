@@ -264,7 +264,21 @@ export function cubaseGuide(title: string, song: LinkSong, tempoFile: string, pr
         '',
         '4. Press play. The preview lights the notes where Cubase is; if the status bar says *DAW tempo*, the tempo track is not the score\'s yet (step 3).',
         '',
-        'To play a part through an instrument of your own, turn Suonatore\'s **Sound** off: it then sends the part as MIDI, which Cubase Pro and Artist can route to another instrument track (Cubase LE cannot).',
+        // (owner's request 2026-11-30: a track of Cubase's own instrument stayed silent — its monitor was off. Cubase takes
+        // no such track from outside, nor DAWproject a track's MIDI input or monitor: the steps say it.)
+        '## A part through one of Cubase\'s instruments',
+        '',
+        'Suonatore sends its part as MIDI too (its output **The part**), so an instrument of Cubase\'s (HALion Sonic, Groove Agent, …) can play it. For each part (Cubase Pro and Artist; Cubase LE cannot route it):',
+        '',
+        '1. **Project > Add Track > Instrument**, and choose the instrument (for example HALion Sonic), and a sound in it.',
+        '2. In the new track\'s Inspector, set its **MIDI input** to the part\'s Suonatore track, **The part**.',
+        '3. Turn the new track\'s **Monitor** on (the speaker button). Without it, Cubase passes the MIDI to the instrument only while the track is selected or armed — it is silent otherwise.',
+        '4. On the part\'s Suonatore track, turn Suonatore\'s **Sound** off (its parameter), so the part is heard once, through the new instrument.',
+        '',
+        '## The preview\'s Play, and Export → MP4 with Cubase\'s sound (Windows)',
+        '',
+        '1. In **loopMIDI** (a free virtual MIDI port), make a port named **Suonatore** (type it as the new port\'s name and press +). Restart Cubase once: it finds the **Suonatore – Bridge** script Suonatore put in its MIDI Remote folder. The preview\'s ▶ then says *Play in Cubase*.',
+        '2. For the MP4: in the MixConsole, put **Suonatore Capture** (an Analyzer) in an insert of **Stereo Out**. Export → MP4 then plays Cubase from bar 1 to the end and records what it sounds, under the lit notes; stopping Cubase or clicking the score before the end stops the export.',
     ].join('\n');
 }
 
