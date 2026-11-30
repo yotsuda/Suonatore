@@ -14,9 +14,9 @@ export async function showGuide(title: string, markdown: string): Promise<void> 
     if (!panel) {
         panel = vscode.window.createWebviewPanel('suonatore.steps', title, vscode.ViewColumn.Beside, { enableScripts: true });
         panel.onDidDispose(() => { panel = undefined; });
-        panel.webview.onDidReceiveMessage(async (m: { copy?: unknown; open?: unknown }) => {
-            // A link (loopMIDI's page): in the browser.
-            if (typeof m.open === 'string' && /^https:\/\//.test(m.open)) { await vscode.env.openExternal(vscode.Uri.parse(m.open)); }
+        // (a link — loopMIDI's page — is VS Code's to open, with its own question: one of ours as well opened it twice,
+        // the page before the answer — owner's report 2026-11-30)
+        panel.webview.onDidReceiveMessage(async (m: { copy?: unknown }) => {
             if (typeof m.copy === 'string') {
                 await vscode.env.clipboard.writeText(m.copy);
                 vscode.window.setStatusBarMessage(`$(copy) Suonatore: copied ${m.copy}`, 3000);
@@ -43,9 +43,6 @@ export async function showGuide(title: string, markdown: string): Promise<void> 
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const isPath = ${isPath.toString()};
-  for (const a of document.querySelectorAll('a[href^="https://"]')) {
-    a.addEventListener('click', e => { e.preventDefault(); vscode.postMessage({ open: a.href }); });
-  }
   for (const code of document.querySelectorAll('code')) {
     if (code.closest('pre') || !isPath(code.textContent)) continue;
     const wrap = document.createElement('span');
