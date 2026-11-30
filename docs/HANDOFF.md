@@ -50,9 +50,12 @@
 
 - Cubase の手で送る道具は Lab `sessions/p1426/cubase-mmc/mmc.ps1`（`-Do cc`・`-Do set`）。
 - 確認済み（2026-11-30、オーナー）: Cubase の `.smt` の読み込み・REAPER のループだけのボタン・曲の途中のループでの歌声。
-- MP4 の DAW の音: Cubase は済み（Suonatore Capture）。REAPER はまだ（Capture を REAPER のマスターに挿せば同じ道のはず・未確認）。
-  Capture を挿すのは手（DAWproject のマスターの Devices に書ける見込み・未確認）。WAV／MP3 の書き出しは DAW の音を使わない。
-- Cubase で止めたあと「stopped, yet the synth sounds 2 voice(s)」が melody2〜5 に出ていた（2026-11-30 朝、plugin.log）。鳴り残りか要確認。
+- MP4 の DAW の音: Cubase は済み。REAPER は作った（準備のスクリプトがマスターに Capture を挿す・REAPER の player の capture）が未確認。
+  **Cubase は DAWproject のマスターのプラグインを読まない**（トラックのは読む・2026-11-30 に試した）＝Stereo Out へは手で挿す
+  （DAWproject には書いたまま・害はない）。WAV／MP3 の書き出しは DAW の音を使わない。
+- ⚠️ VST3 のフォルダに `Suonatore.vst3.new` が残っていると、DAW はそれを別の束として読み、古い版で鳴らす（2026-11-30 朝からの
+  「止めたあと鳴り残る」の記録はこれだった・今の版では出ない）。拡張は差し替えに失敗したら消し、起動のたびにも消す（`plugin.ts`）。
+  直っていないように見えたら、まず DAW のプロセスが読んでいる束を見る（`(Get-Process 'Cubase 16').Modules`）。
 - loopMIDI が要る（作者のドライバーの同梱は許諾が要る・非公開の条件）。Windows MIDI Services が広まったら乗り換えを考える。
 - 歌声の 2 つ目（`melody#2`）のトラック・`bend`（四分音）・プラグインの画面・macOS／Linux のビルド。repo は private（オーナー決定）。
 - **メッセージは今は英語だけ**（オーナー決定 2026-11-29）。ローカライズはメッセージと実装が落ち着いてから全部まとめて。
