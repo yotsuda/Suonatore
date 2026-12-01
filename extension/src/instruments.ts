@@ -28,6 +28,8 @@ interface Running {
     applied: Map<string, string | null>;
     /** The assignments in turn (a song's change and a step must not cross). */
     chain: Promise<unknown>;
+    /** The last sound heard in each part's open window (kept once). */
+    heard: Map<string, string>;
 }
 
 /** A note to hear a sound by: the middle of the part's notes, else middle C. */
@@ -108,6 +110,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         const h = new Host(shadowCopy(program, path.join(context.globalStorageUri.fsPath, 'host')), bundle, log);
         h.onEvent = (e: HostEvent) => {
             if (e.event === 'editorClosed' && running?.host === h) { void reflectWindow(running, String(e.part), String(e.state)).catch(err => log(`host: ${String(err)}`)); }
+            if (e.event === 'stateChanged' && running?.host === h) { void keepHeard(running, String(e.part), String(e.state)).catch(err => log(`host: ${String(err)}`)); }
             if (e.event === 'log') { log(`host: ${String(e.text)}`); }
             if (e.event === 'error') { log(`host: ${String(e.message)}`); void vscode.window.showWarningMessage(`Suonatore Host: ${String(e.message)}`); }
         };
@@ -124,7 +127,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             void vscode.window.showErrorMessage(`Suonatore Host could not start — ${e instanceof Error ? e.message : String(e)}`);
             return undefined;
         }
-        const r: Running = { host: h, uri, key, applied: new Map(), chain: Promise.resolve() };
+        const r: Running = { host: h, uri, key, applied: new Map(), chain: Promise.resolve(), heard: new Map() };
         running = r;
         api.setDawPlayer?.(uri, {
             name: 'Suonatore',
@@ -172,6 +175,21 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 .then(choice => { if (choice) { void vscode.commands.executeCommand('suonatore.saveSound', r.uri, part); } });
         }
     });
+
+    // A sound heard in an open window (owner's decision 2026-12-01): kept in the plugin's Heard folder when no sound of
+    // its name is kept yet — the step keys reach every sound tried, without a name typed; the text untouched until the
+    // window closes (reflectWindow).
+    const keepHeard = async (r: Running, part: string, stateFile: string) => {
+        let name: string | null = null;
+        try { name = soundNameOfState(await fs.promises.readFile(stateFile)); } catch { /* gone */ }
+        if (!name || r.heard.get(part) === name) { return; }
+        r.heard.set(part, name);
+        const saved = await inTurn(r, () => r.host.ask({ cmd: 'savePreset', part, name, heard: true }, 'presetSaved'));
+        if (!saved.skipped) {
+            log(`host: heard ${name} — kept in ${String(saved.file)}`);
+            vscode.window.setStatusBarMessage(`$(save) Suonatore: ${name} kept (Heard)`, 3000);
+        }
+    };
 
     // The step keys on a `sound` (Lily# asks): the instrument's saved sounds in turn — loaded at once and heard.
     api.setSoundStepper?.({

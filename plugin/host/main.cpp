@@ -124,6 +124,10 @@ struct Editor : public IPlugFrame
 	IPtr<IPlugView> view;
 	std::string part;
 	std::function<void (Editor*)> closed;
+	// Every TickMs while it is open (the sounds heard in it: owner's decision 2026-12-01): the state looked at.
+	static constexpr UINT TickMs = 2000;
+	std::function<void (Editor*)> tick;
+	size_t lastState = 0;   // the state's hash at the last tick (0: not yet seen)
 
 	tresult PLUGIN_API resizeView (IPlugView* v, ViewRect* r) override
 	{
@@ -179,7 +183,12 @@ LRESULT CALLBACK editorProc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 			if (const RECT* s = reinterpret_cast<const RECT*> (lp))
 				SetWindowPos (hwnd, nullptr, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);
 			return 0;
+		case WM_TIMER:
+			if (e && e->tick)
+				e->tick (e);
+			return 0;
 		case WM_CLOSE:
+			KillTimer (hwnd, 1);
 			SetWindowLongPtrW (hwnd, GWLP_USERDATA, 0);
 			if (e)
 			{
@@ -260,7 +269,7 @@ public:
 		else if (cmd == "presets")
 			presets (m["part"].str ());
 		else if (cmd == "savePreset")
-			savePreset (m["part"].str (), m["name"].str ());
+			savePreset (m["part"].str (), m["name"].str (), m["heard"].isBool () && m["heard"].boolean);
 		else if (cmd == "audition")
 			engine.with ([&] (auto& tracks) {
 				for (auto& t : tracks)
@@ -504,21 +513,39 @@ private:
 
 	// The part's instrument as it now is, as a sound of that name (a .vstpreset where VST3 keeps the user's: Cubase and
 	// REAPER list it too); the rig keeps it as that sound.
-	void savePreset (const std::string& part, const std::string& name)
+	// `heard` (owner's decision 2026-12-01): a sound only heard in the window — into the plugin's Heard folder, where it
+	// is easily told apart and cleared, and only when no sound of that name is saved yet; the rig and the text untouched.
+	// Else a sound chosen: the plugin's own folder, and the Heard copy of that name gone (one sound, one file).
+	void savePreset (const std::string& part, const std::string& name, bool heard = false)
 	{
 		Plug* p = instrumentOf (part);
+		if (heard && p)
+			for (auto& s : presetsOf (p->presetClass ()))
+				if (_stricmp (s.name.c_str (), name.c_str ()) == 0)
+				{
+					say ("{\"event\":\"presetSaved\",\"part\":" + quote (part) + ",\"heard\":true,\"skipped\":true,\"file\":" + quote (s.file) + "}");
+					return;
+				}
 		std::string bytes;
 		if (!p || !p->savePreset (bytes))
 		{
 			error (part + ": " + (p ? "its sound could not be saved" : "no instrument"));
 			return;
 		}
-		const fs::path file = fs::u8path (presetFolder (p->vendor (), p->name ())) / fs::u8path (fileName (name) + ".vstpreset");
+		const fs::path folder = fs::u8path (presetFolder (p->vendor (), p->name ()));
+		const fs::path file = (heard ? folder / "Heard" : folder) / fs::u8path (fileName (name) + ".vstpreset");
 		if (!writeFile (file, bytes))
 		{
 			error ("the sound could not be written: " + utf8 (file));
 			return;
 		}
+		if (heard)
+		{
+			say ("{\"event\":\"presetSaved\",\"part\":" + quote (part) + ",\"heard\":true,\"skipped\":false,\"file\":" + quote (utf8 (file)) + "}");
+			return;
+		}
+		std::error_code ec;
+		fs::remove (folder / "Heard" / fs::u8path (fileName (name) + ".vstpreset"), ec);
 		const std::string sound = p->name () + "/" + name;
 		rig[part] = {p->path (), p->uid (), p->name (), sound};
 		writeRig ();
@@ -563,6 +590,22 @@ private:
 			editors.erase (part);
 			say ("{\"event\":\"editorClosed\",\"part\":" + quote (part) + ",\"state\":" + quote (utf8 (rigFolder / fs::u8path (fileName (part) + ".component"))) + "}");
 		};
+		// The sounds heard in it: the state looked at every TickMs; changed, it is written beside the rig's and VS Code told
+		// (it reads the sound's name, and keeps a sound not kept yet: savePreset heard).
+		e->tick = [this] (Editor* ed) {
+			Plug* p = instrumentOf (ed->part);
+			std::string a, b;
+			if (!p || !p->getState (a, b))
+				return;
+			const size_t h = std::hash<std::string> {} (a);
+			const bool changed = ed->lastState != 0 && h != ed->lastState;
+			ed->lastState = h;
+			if (!changed)
+				return;
+			const fs::path file = rigFolder / fs::u8path (fileName (ed->part) + ".heard");
+			if (writeFile (file, a))
+				say ("{\"event\":\"stateChanged\",\"part\":" + quote (ed->part) + ",\"state\":" + quote (utf8 (file)) + "}");
+		};
 		const DWORD style = view->canResize () == kResultTrue ? WS_OVERLAPPEDWINDOW : (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX);
 		const std::wstring title = wide (part + " — " + name + " (Suonatore)");
 		e->hwnd = CreateWindowExW (0, L"SuonatoreEditor", title.c_str (), style, CW_USEDEFAULT, CW_USEDEFAULT, 400, 300,
@@ -588,6 +631,7 @@ private:
 		}
 		ShowWindow (e->hwnd, SW_SHOWNORMAL);
 		bringForward (e->hwnd);
+		SetTimer (e->hwnd, 1, Editor::TickMs, nullptr);
 		editors[part] = std::move (e);
 	}
 
