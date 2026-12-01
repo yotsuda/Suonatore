@@ -50,6 +50,11 @@ export const voiceOf = (t: Track) => t.part.slice(0, -VOICE_SUFFIX.length);
 
 const songKey = (t: Track) => `${pathKey(t.path)}\n${t.score ?? ''}`;
 
+/** The name Suonatore's own player says it runs in (host/main.cpp): its instrument tracks play as the preview does —
+ *  a sung part's instrument silent where its voice sings, once the voice is there (owner's request 2026-12-01). A DAW's
+ *  tracks are told the part whole: there the set-up mutes a sung part's instrument track, and the DAW's mixer rules. */
+export const OWN_HOST = 'Suonatore Host';
+
 export class Hub {
     private readonly peers = new Set<Peer>();
     private readonly byConn = new Map<Connection, Peer>();
@@ -66,6 +71,9 @@ export class Hub {
     voices: (path: string, score: string | null) => Promise<Voice[]> = async () => [];
     /** Voices being fetched, as songs are (the latest wins). */
     private readonly fetchingVoices = new Map<string, { again: boolean }>();
+    /** The voices a voice track has been given, by the song's key and the part it sings: their instrument tracks in
+     *  Suonatore's own player are told the part without the notes the voice sings (until then it stands in, whole). */
+    private readonly voicesHeard = new Set<string>();
 
     private readonly songs: SongSource;
     private readonly token: string;
@@ -166,17 +174,23 @@ export class Hub {
                 if (!first) { return; }
                 let voices: Voice[] = [], problem: string | undefined;
                 try { voices = await this.voices(first.track!.path, first.track!.score); } catch (e) { problem = e instanceof Error ? e.message : String(e); }
+                let heardChanged = false;
                 for (const peer of [...this.peers].filter(p => p.track && isVoice(p.track) && songKey(p.track) === key)) {
                     const name = voiceOf(peer.track!);
                     const v = voices.find(x => x.name === name);
+                    const heardKey = `${key}\n${name}`;
                     if (!v) {
                         this.status(peer, 'noVoice', problem ?? `${name}: no voice sings it (is the part sung, and Cantoria installed?)`);
+                        heardChanged = this.voicesHeard.delete(heardKey) || heardChanged;
                         continue;
                     }
                     const text = JSON.stringify(v);
                     if (text !== peer.lastAudio) { peer.conn.send({ type: 'audio', version: ++peer.version, file: v.file, at: v.at }); peer.lastAudio = text; }
                     this.status(peer, 'ok', '');
+                    if (!this.voicesHeard.has(heardKey)) { this.voicesHeard.add(heardKey); heardChanged = true; }
                 }
+                // (a voice came or went: its instrument tracks told the part anew — with or without the sung notes)
+                if (heardChanged) { await this.refresh(key); }
             } while (state.again);
         } finally {
             this.fetchingVoices.delete(key);
@@ -225,7 +239,9 @@ export class Hub {
             this.status(peer, 'noPart', `${peer.track!.part}: no such part in this song (${song.Parts.map(p => p.Name).join(', ') || 'none'})`);
             return;
         }
-        const body = partBody(part), text = JSON.stringify(body);
+        // Suonatore's own player, the part's voice there: the notes it sings left to it.
+        const voiceSings = peer.plugin?.host.name === OWN_HOST && this.voicesHeard.has(`${songKey(peer.track!)}\n${part.Name}`);
+        const body = partBody(part, voiceSings), text = JSON.stringify(body);
         if (text !== peer.lastPart) {
             peer.conn.send({ type: 'part', version: ++peer.version, ...body });
             peer.lastPart = text;
@@ -254,14 +270,14 @@ export function tempoMessage(song: LinkSong): Message {
     };
 }
 
-function partBody(p: LinkPart) {
+function partBody(p: LinkPart, withoutSung = false) {
     return {
         name: p.Name,
         channel: p.Channel,
         program: p.Program,
         muted: p.Muted,
         inScore: p.InScore,
-        notes: p.Notes.map(n => [n.Q, n.Len, n.Key, n.Vel, n.Ch, n.Bend]),
+        notes: p.Notes.filter(n => !(withoutSung && n.Sung)).map(n => [n.Q, n.Len, n.Key, n.Vel, n.Ch, n.Bend]),
         pedals: p.Pedals.map(d => [d.Q, d.Down]),
     };
 }

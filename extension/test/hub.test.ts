@@ -210,6 +210,31 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         assert.ok(p.take().some(m => m.type === 'part'));
     });
 
+    it('tells Suonatore\'s own player a sung part without the notes its voice sings, once the voice is there (a DAW, whole)', async () => {
+        // Owner's request 2026-12-01: a part a singer sings sounds its voice; the instrument stands in until the voice comes.
+        const sung = song([60, 62], 120);
+        sung.Parts[0].Notes[0].Sung = true;
+        const hub = setup({ song: sung });
+        let voices: { name: string; file: string; at: number }[] = [];
+        hub.voices = async () => voices;
+        const own = { plugin: { name: 'Suonatore', version: '1', host: { name: 'Suonatore Host', program: 'C:\\x\\suonatore-host.exe' } } };
+        const inst = new Conn(), voice = new Conn(), daw = new Conn();
+        for (const c of [inst, voice, daw]) { hub.attach(c); }
+        await hub.receive(inst, hello('lead', own));
+        await hub.receive(daw, hello('lead', { plugin: { name: 'Suonatore', version: '1', host: { name: 'REAPER', program: 'reaper.exe' } } }));
+        const keys = (c: Conn) => c.take().filter(m => m.type === 'part').map(m => (m.notes as number[][]).map(n => n[2]));
+        assert.deepEqual(keys(inst), [[60, 62]], 'no voice yet: the instrument stands in, whole');
+        await hub.receive(voice, hello('lead (voice)', own));   // (no voice sings yet)
+        assert.deepEqual(keys(inst), []);
+        voices = [{ name: 'lead', file: 'C:\\stems\\lead.wav', at: 0 }];
+        await hub.voicesChanged('C:\\songs\\book.lys');
+        assert.deepEqual(keys(inst), [[62]], 'the voice there: the note it sings left to it');
+        assert.deepEqual(keys(daw), [[60, 62]], 'a DAW\'s track: the part whole');
+        voices = [];
+        await hub.voicesChanged('C:\\songs\\book.lys');
+        assert.deepEqual(keys(inst), [[60, 62]], 'the voice gone: the instrument whole again');
+    });
+
     it('reads a path the same whatever its spelling', () => {
         assert.equal(pathKey('C:\\Songs\\Book.lys', 'win32'), pathKey('c:/songs/book.lys', 'win32'));
         assert.notEqual(pathKey('/songs/Book.lys', 'linux'), pathKey('/songs/book.lys', 'linux'));

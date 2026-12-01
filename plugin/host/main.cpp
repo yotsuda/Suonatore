@@ -386,9 +386,15 @@ private:
 		engine.transport.setMap (tempo, meters, m["end"].num ());
 		if (!m["parts"].isArray ())
 			return;
+		// Each track (an instrument's, a voice's `NAME (voice)`) with its strip as the score's mix has it; the score's own.
 		std::vector<std::pair<std::string, bool>> parts;
+		std::map<std::string, std::pair<float, float>> gains;
 		for (auto& p : m["parts"].array)
+		{
 			parts.push_back ({p["name"].str (), p["muted"].isBool () && p["muted"].boolean});
+			gains[p["name"].str ()] = Engine::stripGains (p["volume"].num (0), p["pan"].num (0));
+		}
+		engine.setMaster (m["master"]["volume"].num (0), m["master"]["pan"].num (0));
 		// New parts' Suonatore made here, off the device's thread.
 		std::map<std::string, std::unique_ptr<Track>> made;
 		std::vector<std::string> have;
@@ -426,6 +432,7 @@ private:
 				else
 					continue;
 				next.back ()->muted = muted;
+				std::tie (next.back ()->gainL, next.back ()->gainR) = gains[name];
 			}
 			for (auto& t : tracks)
 				if (t)

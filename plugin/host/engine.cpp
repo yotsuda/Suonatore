@@ -125,11 +125,12 @@ void Engine::renderBlock (float* out, int n)
 		if (!l || !r)
 			continue;
 		float pk = 0;
+		const float gl = track->gainL, gr = track->gainR;
 		for (int i = 0; i < n; ++i)
 		{
-			out[2 * i] += l[i];
-			out[2 * i + 1] += r[i];
-			pk = std::max (pk, std::max (std::abs (l[i]), std::abs (r[i])));
+			out[2 * i] += l[i] * gl;
+			out[2 * i + 1] += r[i] * gr;
+			pk = std::max (pk, std::max (std::abs (l[i] * gl), std::abs (r[i] * gr)));
 		}
 		if (pk > track->peak.load (std::memory_order_relaxed))
 			track->peak.store (pk, std::memory_order_relaxed);
@@ -141,6 +142,14 @@ void Engine::renderBlock (float* out, int n)
 			--track->traceLeft;
 		}
 	}
+	// The score's line over them all.
+	const float ml = masterL.load (std::memory_order_relaxed), mr = masterR.load (std::memory_order_relaxed);
+	if (ml != 1.f || mr != 1.f)
+		for (int i = 0; i < n; ++i)
+		{
+			out[2 * i] *= ml;
+			out[2 * i + 1] *= mr;
+		}
 	float pk = 0;
 	for (int i = 0; i < 2 * n; ++i)
 		pk = std::max (pk, std::abs (out[i]));

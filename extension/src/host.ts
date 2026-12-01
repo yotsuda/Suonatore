@@ -37,15 +37,40 @@ export function rigFolder(lys: string): string {
     return path.join(path.dirname(lys), `${path.basename(lys, path.extname(lys))}.suonatore`);
 }
 
-/** The song as the host takes it: the tempo map, the meters, the end, the parts and their mutes. */
-export function songMessage(song: LinkSong): { tempo: [number, number][]; meters: [number, number, number][]; end: number; parts: { name: string; muted: boolean }[] } {
+/** A track as the host takes it: its name, whether it sounds, its fader (dB) and its place (−1 left … 1 right). */
+export interface HostTrack { name: string; muted: boolean; volume: number; pan: number }
+
+/** The song as the host takes it (owner's request 2026-12-01: it plays by the score's mix, and a part a singer sings
+ *  sounds its voice): the tempo map, the meters, the end; the tracks — each part's instrument, as the mix has its line
+ *  (`melody`, `chords harmony`: its switch is already the part's Muted), and, for a part some of whose notes a voice
+ *  sings, its voice's track `NAME (voice)` (the `voice melody` line: on unless the mix turns it off); and the score's
+ *  line over them all (`score`). */
+export function songMessage(song: LinkSong): {
+    tempo: [number, number][]; meters: [number, number, number][]; end: number; parts: HostTrack[]; master: { volume: number; pan: number };
+} {
+    const mix = song.Mix ?? [];
+    const line = (kind: string, track: string | null) => mix.find(l => l.Kind === kind && (track === null || l.Track === track));
+    const strip = (l: ReturnType<typeof line>) => ({ volume: l?.Volume ?? 0, pan: l?.Pan ?? 0 });
+    const parts: HostTrack[] = [];
+    for (const p of song.Parts) {
+        const chords = p.Name.endsWith(' (chords)');
+        parts.push({ name: p.Name, muted: p.Muted, ...strip(chords ? line('chords', p.Name) : line('part', p.Name)) });
+        if (p.Notes.some(n => n.Sung)) {
+            const voice = line('voice', p.Name);
+            parts.push({ name: `${p.Name}${VOICE_TRACK}`, muted: voice?.On === false, ...strip(voice) });
+        }
+    }
     return {
         tempo: song.Tempo.map(t => [t.Q, t.Bpm]),
         meters: song.Meters.map(m => [m.Q, m.Num, m.Den]),
         end: song.End,
-        parts: song.Parts.map(p => ({ name: p.Name, muted: p.Muted })),
+        parts,
+        master: strip(line('score', null)),
     };
 }
+
+/** A voice's track: the part's name and this (hub.ts VOICE_SUFFIX). */
+const VOICE_TRACK = ' (voice)';
 
 /** The host's program: the one the package carries, else this repository's build. */
 export function hostProgram(extensionPath: string): string | undefined {

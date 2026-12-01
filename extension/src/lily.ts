@@ -3,7 +3,11 @@
 
 export const LINK_VERSION = 1;
 
-export interface LinkNote { Q: number; Len: number; Key: number; Vel: number; Ch: number; Bend: number }
+/** Sung: a voice sings it (a Lily# before it says nothing). */
+export interface LinkNote { Q: number; Len: number; Key: number; Vel: number; Ch: number; Bend: number; Sung?: boolean }
+/** A line of the score's mix (Lily#'s PlaybackMixLine): kind part / chords / voice / recording / score; its track (a part's
+ *  name, a chord track's NAME (chords), a voice's part); its fader in dB, its place −1…1, its switch — null where unwritten. */
+export interface LinkMixLine { Kind: string; Name: string; Track?: string | null; Volume?: number | null; Pan?: number | null; On?: boolean | null }
 export interface LinkPart {
     Name: string; Channel: number; Program: number | null; Sung: boolean; InScore: boolean; Muted: boolean;
     /** The header's `sound "PLUGIN/SOUND"` (a Lily# before it gives none). */
@@ -17,6 +21,8 @@ export interface LinkSong {
     Markers: { Q: number; Name: string }[];
     End: number;
     TempoKey: string;
+    /** The score's mix (a Lily# before it gives none). */
+    Mix?: LinkMixLine[];
     Error: string | null;
 }
 

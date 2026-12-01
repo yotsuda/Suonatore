@@ -21,8 +21,35 @@ test('the song as the host takes it: the map, the end, the parts and their mutes
     };
     assert.deepEqual(songMessage(song), {
         tempo: [[0, 120], [8, 90]], meters: [[0, 3, 4]], end: 16,
-        parts: [{ name: 'melody', muted: false }, { name: 'extra', muted: true }],
+        parts: [{ name: 'melody', muted: false, volume: 0, pan: 0 }, { name: 'extra', muted: true, volume: 0, pan: 0 }],
+        master: { volume: 0, pan: 0 },
     });
+});
+
+test('the mix goes with the tracks, and a part a voice sings has its voice\'s track (owner\'s request 2026-12-01)', () => {
+    const n = (Sung: boolean) => ({ Q: 0, Len: 1, Key: 60, Vel: 90, Ch: 0, Bend: 0, Sung });
+    const song: LinkSong = {
+        Parts: [
+            { Name: 'melody', Channel: 0, Program: 0, Sung: true, InScore: true, Muted: false, Notes: [n(true), n(false)], Pedals: [] },
+            { Name: 'bass', Channel: 1, Program: 32, Sung: false, InScore: true, Muted: false, Notes: [n(false)], Pedals: [] },
+            { Name: 'alto', Channel: 2, Program: 0, Sung: true, InScore: true, Muted: false, Notes: [n(true)], Pedals: [] },
+        ],
+        Tempo: [], Meters: [], Markers: [], End: 4, TempoKey: 'k', Error: null,
+        Mix: [
+            { Kind: 'part', Name: 'bass', Track: 'bass', Volume: -6, Pan: -0.5 },
+            { Kind: 'voice', Name: 'melody', Track: 'melody', Volume: 2 },
+            { Kind: 'voice', Name: 'alto', Track: 'alto', On: false },
+            { Kind: 'score', Name: '', Volume: -3, Pan: 0.25 },
+        ],
+    };
+    assert.deepEqual(songMessage(song).parts, [
+        { name: 'melody', muted: false, volume: 0, pan: 0 },
+        { name: 'melody (voice)', muted: false, volume: 2, pan: 0 },
+        { name: 'bass', muted: false, volume: -6, pan: -0.5 },
+        { name: 'alto', muted: false, volume: 0, pan: 0 },
+        { name: 'alto (voice)', muted: true, volume: 0, pan: 0 },   // (the mix turns the voice off)
+    ]);
+    assert.deepEqual(songMessage(song).master, { volume: -3, pan: 0.25 });
 });
 
 test('the host runs from a copy: the package\'s file stays free; an older copy goes', () => {

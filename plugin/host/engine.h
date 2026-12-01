@@ -5,6 +5,8 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
+#include <utility>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -19,6 +21,9 @@ struct Track
 {
 	std::string part;
 	bool muted = false;
+	// Its strip, as the score's mix has its line (owner's request 2026-12-01): the fader and the place as the two
+	// channels' gains — the place a balance, as Lily#'s mixCore has it (a line is stereo).
+	float gainL = 1, gainR = 1;
 	std::unique_ptr<Plug> suonatore;
 	std::unique_ptr<Plug> instrument;
 	std::array<bool, 128> sounding {};   // the instrument's notes on (let go when it is taken away)
@@ -62,6 +67,21 @@ public:
 	/** The device's block: interleaved stereo. */
 	void render (float* out, int frames);
 
+	/** A strip's two gains: `db` its fader, `pan` its place (−1 left … 1 right) as a balance (Lily#'s mixCore.ts). */
+	static std::pair<float, float> stripGains (double db, double pan)
+	{
+		const double g = std::pow (10.0, db / 20.0);
+		pan = pan < -1 ? -1 : pan > 1 ? 1 : pan;
+		return {static_cast<float> (g * (pan > 0 ? 1 - pan : 1)), static_cast<float> (g * (pan < 0 ? 1 + pan : 1))};
+	}
+	/** The score's line, over every track (`score volume -2dB`). */
+	void setMaster (double db, double pan)
+	{
+		auto [l, r] = stripGains (db, pan);
+		masterL.store (l);
+		masterR.store (r);
+	}
+
 	/** The loudest sample of the mix since it was last asked, and how many blocks the tracks were held off. */
 	float takePeak () { return peak.exchange (0); }
 	int heldOff () const { return skipped.load (); }
@@ -74,6 +94,7 @@ private:
 	double rate = 48000;
 	std::atomic<float> peak {0};
 	std::atomic<int> skipped {0};
+	std::atomic<float> masterL {1}, masterR {1};
 };
 
 } // namespace suonatore::host
