@@ -35,7 +35,7 @@ Lily# の設計の L5（`daw-link-design.md` §9「アーティキュレーシ�
 Lily# の文法として `.lys` に書く（オーナー: 案 1「専用の .map」と案 3「.lys の中」のメリデメを比べて、**`using` で入れられる方が良い**）。
 
 ```
-using "halion-sonic"               // 共通の表（下の「置き場所」）
+using "halion-sonic.lys"           // 共通の表（下の「置き場所」）
 
 expression "HALion Sonic/Solo Violin" {   // どの音色に（"HALion Sonic" だけなら、その音源のすべての音色）
   dynamics cc 11                   // 強弱の曲線を CC11 で（cc 1・velocity（既定））
@@ -49,9 +49,12 @@ expression "HALion Sonic/Solo Violin" {   // どの音色に（"HALion Sonic" �
 - **置き場所**: 曲に直接書いても、共通の `.lys` に書いて `using` で入れてもよい。同じ音色の表が両方にあれば**曲に直接書いた方が勝つ**。
   音色の名前まで合うものが音源だけのものより勝つ。
 - **`using` のライブラリ（Lily# に実装済み・2026-12-01・コミット 269bb4986）**: `using "…"` はまずファイルの隣、無ければ
-  `lilysharp.library.folders` の各フォルダー、最後に `Documents\Lily#\Library`（C の `#include "…"` と同じ順）。拡張子を書かなければ
-  `.lys` を先に。`< >` の別の書き方は足さない（覚えることが増え、`" "` と `< >` の使い分けで迷う）。見つからないときの警告は探した場所を
-  並べる。エディタで using のパスを Ctrl+クリック＝そのファイルをエクスプローラーで見せる（`lilysharp/usingTarget`・`usingLinks.ts`）。
+  `lilysharp.library.folders` の各フォルダー、最後に `Documents\Lily#\Library`（C の `#include "…"` と同じ順）。**パスは拡張子まで
+  書く**（オーナーと検討 2026-12-01: 一度は省略を許したが外した。ファイルのパスは文字列で、何を指すかが見て分かる方がよい。引用符なしの
+  `using halion-sonic` も検討して採らなかった＝Lily# では引用符なしの語は言語の中で宣言したもの、引用符の文字列は外のもの〔声・音源・
+  ファイル〕という書き分けがあり、それを崩す）。打つ手間は補完で減らす（`using "` の中で隣とライブラリの `.lys` の一覧・
+  `lilysharp/usingFiles`・コミット 87913a468）。`< >` の別の書き方も足さない。見つからないときの警告は探した場所を並べる。エディタで
+  using のパスを Ctrl+クリック＝そのファイルをエクスプローラーで見せる（`lilysharp/usingTarget`・`usingLinks.ts`）。
 - キースイッチは MIDI の番号で書く（C0／C1 の流儀の違いで取り違えない・調べの報告の勧め）。
 - キースイッチの音は、その音符の少し前（1/64 拍）に短く鳴らす。同じ奏法が続く間は送らない。
 - pizz.・arco・con sord. などの記号（`@pizz … @arco`）は**後で足す**（オーナー）。最初は今ある記号（staccato・スラー・トレモロ・palmMute
