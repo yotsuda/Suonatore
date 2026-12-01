@@ -45,6 +45,10 @@ struct Track
 	static constexpr int AuditionTries = 12;
 	static constexpr double AuditionAgainS = 0.4;
 	static constexpr double AuditionProbeS = 0.25;
+	// Heard: its first notes rise this far over the loudest sample of the block before them (6 dB) — the sound before still
+	// ringing out is not this one heard (2026-12-02).
+	static constexpr float AuditionRise = 2.0f;
+	float auditionBefore = 0;
 	static constexpr float AuditionSilence = 1e-5f;
 	bool auditionHeard = false;
 	int auditionTries = 0;
