@@ -147,7 +147,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — no VST3 instrument named "${plugin}" on this machine; it plays Lily#'s sound font.`);
                 continue;
             }
-            if (isDrumInstrument(inst) && !isDrumPart(p) && !warnedDrums.has(`${r.key}\n${p.Name}`)) {
+            // (said of notes that are not a kit's: a part with none yet — `part kit { clef percussion }` — is no melody)
+            if (isDrumInstrument(inst) && p.Notes.length > 0 && !isDrumPart(p) && !warnedDrums.has(`${r.key}\n${p.Name}`)) {
                 warnedDrums.add(`${r.key}\n${p.Name}`);
                 void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${inst.name} is a drum instrument: it sounds a kit's keys alone (about 35 to 81), and a melody on it is hardly heard. It is meant for a drum part.`);
             }
@@ -463,10 +464,15 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             }
             const list = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Suonatore: looking for VST3 instruments…' }, () => scan(r.host));
             const doc = await vscode.workspace.openTextDocument(uri);
-            const now = partHeaders(doc.getText()).find(h => h.part === part)?.sound?.value ?? null;
+            const text = doc.getText();
+            const header = partHeaders(text).find(h => h.part === part);
+            const now = header?.sound?.value ?? null;
             const nowPlugin = now ? parseSound(now).plugin.toLowerCase() : null;
-            // (a drum part: the drum instruments first; another: none of them — they sound a kit's keys alone)
-            const drumPart = isDrumPart((await api.song(uri)).Parts.find(x => x.Name === part));
+            // (a drum part: the drum instruments first; another: none of them — they sound a kit's keys alone. Its header
+            // says so too, as the completion reads it: a part with no notes yet is on no channel of its own — owner's report
+            // 2026-12-01, `part kit { clef percussion }` offered no drum instrument)
+            const drumPart = isDrumPart((await api.song(uri)).Parts.find(x => x.Name === part))
+                || (header !== undefined && isDrumHeader(text.slice(header.start, header.close)));
             const choices = [
                 { label: 'Lily#\'s sound font', description: nowPlugin === null ? 'now · no instrument' : 'no instrument — takes the sound line away', i: undefined as Instrument | undefined },
                 ...instrumentsFor(list, drumPart).map(i => ({
