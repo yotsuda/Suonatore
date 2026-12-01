@@ -50,6 +50,22 @@ export async function savedSounds(plugin: string, roots: readonly string[]): Pro
     return [...found.values()].sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0));
 }
 
+/** The plugins that have a folder of sounds (`VST3 Presets\<vendor>\<plugin>`), by the folder's name, each once (the case of
+ *  the first met). */
+export async function presetPlugins(roots: readonly string[]): Promise<string[]> {
+    const found = new Map<string, string>();
+    for (const root of roots) {
+        const vendors = await fs.promises.readdir(root, { withFileTypes: true }).catch(() => [] as fs.Dirent[]);
+        for (const vendor of vendors.filter(v => v.isDirectory())) {
+            const inside = await fs.promises.readdir(path.join(root, vendor.name), { withFileTypes: true }).catch(() => [] as fs.Dirent[]);
+            for (const folder of inside.filter(d => d.isDirectory())) {
+                if (!found.has(folder.name.toLowerCase())) { found.set(folder.name.toLowerCase(), folder.name); }
+            }
+        }
+    }
+    return [...found.values()].sort((a, b) => a.localeCompare(b));
+}
+
 async function walk(dir: string): Promise<string[]> {
     const out: string[] = [];
     for (const e of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [] as fs.Dirent[])) {

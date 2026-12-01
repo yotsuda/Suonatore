@@ -13,7 +13,8 @@ import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
 import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } from './stateName.ts';
 import { AFTER_LOAD_MS, auditionNotes, later, soundKind } from './audition.ts';
-import { presetRoots, savedSounds, type SavedSound } from './soundsOnDisk.ts';
+import { presetPlugins, presetRoots, savedSounds, type SavedSound } from './soundsOnDisk.ts';
+import { isDrumHeader, soundChoices, soundValueAt, type KnownInstrument } from './soundCompletion.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri): Promise<LinkSong>;
@@ -78,6 +79,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             instruments = found.list as Instrument[];
             for (const p of found.problems as string[]) { log(`host: ${p}`); }
             log(`host: ${instruments.length} VST3 instrument(s) found in ${String(found.ms)} ms`);
+            // Remembered for the `sound "…"` completion, which lists them without starting the host.
+            void context.globalState.update('instruments', instruments.map(i => ({ name: i.name, drum: isDrumInstrument(i) })));
         }
         return instruments;
     };
@@ -298,6 +301,33 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         },
     });
     context.subscriptions.push({ dispose: () => api.setSoundStepper(undefined) });
+
+    // The sounds at hand inside a part header's `sound "…"` (owner's request 2026-12-01: Lily#'s `sound` item writes the
+    // quotes and opens the popup there): each instrument the host found the last time (else each with a folder of sounds),
+    // and its saved sounds — no host started (soundCompletion.ts).
+    context.subscriptions.push(vscode.languages.registerCompletionItemProvider({ language: 'lilysharp' }, {
+        provideCompletionItems: async (doc, position) => {
+            const text = doc.getText();
+            const offset = doc.offsetAt(position);
+            const at = soundValueAt(text, offset);
+            const header = at ? partHeaders(text).find(h => h.open < offset && offset <= h.close) : undefined;
+            if (!at || !header) { return undefined; }
+            const remembered = context.globalState.get<KnownInstrument[]>('instruments');
+            const known = remembered ?? (await presetPlugins(await roots)).map(name => ({ name, drum: false }));
+            const saved = new Map<string, SavedSound[]>();
+            await Promise.all(known.map(async i => { saved.set(i.name.toLowerCase(), await soundsOf(i.name)); }));
+            const choices = soundChoices(known, saved, isDrumHeader(text.slice(header.start, header.close)));
+            const inserting = new vscode.Range(doc.positionAt(at.start), position);
+            const replacing = new vscode.Range(doc.positionAt(at.start), at.close !== null ? doc.positionAt(at.close) : position);
+            return choices.map((c, i) => {
+                const item = new vscode.CompletionItem(c.value, c.instrument ? vscode.CompletionItemKind.Module : vscode.CompletionItemKind.Value);
+                item.detail = c.detail;
+                item.range = { inserting, replacing };
+                item.sortText = String(i).padStart(5, '0');
+                return item;
+            });
+        },
+    }, '"', '/'));
 
     // The lenses above a part: with a `sound`, its instrument's window and Save Sound (the host started if it is not);
     // without one, a VST instrument for it.
