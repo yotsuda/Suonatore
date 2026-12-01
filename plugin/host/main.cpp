@@ -144,6 +144,54 @@ struct Editor : public IPlugFrame
 	bool enterSent = true;
 	std::string keysTo = "{}";   // (where the step's keys went: told with its answer, for the log)
 	std::function<void (Editor*)> scanTick;
+	// The scan's start (`scanArm`, owner's request 2026-12-02: the start made steady): the owner's click on the list's first
+	// sound, seen by a mouse hook on the host's own thread (no other program's mouse), is the start — once the clicks have
+	// rested ArmQuietMs (a double-click's second, the sound's load) and the window is in front. Only a click in the list gives
+	// Groove Agent SE's list the keyboard (owner's reports 2026-12-02: after its title bar, Alt+Tab or VS Code's Start, the
+	// typed keys moved nothing).
+	static constexpr ULONGLONG ArmQuietMs = 1200;
+	static constexpr UINT ArmTickMs = 100;
+	bool armed = false;
+	ULONGLONG armClickAt = 0;   // (the last click in the window since armed; 0: none yet)
+	std::function<void (Editor*)> armTick;
+	static inline std::vector<Editor*> armedEditors;
+	static inline HHOOK mouseHook = nullptr;
+
+	static LRESULT CALLBACK mouseProc (int code, WPARAM wp, LPARAM lp)
+	{
+		if (code == HC_ACTION && (wp == WM_LBUTTONDOWN || wp == WM_LBUTTONUP || wp == WM_LBUTTONDBLCLK))
+			if (auto* ms = reinterpret_cast<const MOUSEHOOKSTRUCT*> (lp))
+				for (Editor* e : armedEditors)
+					if (ms->hwnd == e->hwnd || IsChild (e->hwnd, ms->hwnd))
+						e->armClickAt = GetTickCount64 ();
+		return CallNextHookEx (mouseHook, code, wp, lp);
+	}
+
+	void arm (bool on)
+	{
+		if (on == armed)
+			return;
+		armed = on;
+		armClickAt = 0;
+		if (on)
+		{
+			armedEditors.push_back (this);
+			if (!mouseHook)
+				mouseHook = SetWindowsHookExW (WH_MOUSE, mouseProc, nullptr, GetCurrentThreadId ());
+			SetTimer (hwnd, 3, ArmTickMs, nullptr);
+		}
+		else
+		{
+			std::erase (armedEditors, this);
+			if (armedEditors.empty () && mouseHook)
+			{
+				UnhookWindowsHookEx (mouseHook);
+				mouseHook = nullptr;
+			}
+			if (hwnd)
+				KillTimer (hwnd, 3);
+		}
+	}
 
 	tresult PLUGIN_API resizeView (IPlugView* v, ViewRect* r) override
 	{
@@ -199,23 +247,13 @@ LRESULT CALLBACK editorProc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 			if (const RECT* s = reinterpret_cast<const RECT*> (lp))
 				SetWindowPos (hwnd, nullptr, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);
 			return 0;
-		case WM_ACTIVATE:
-			// (leaving for VS Code's Start: where the keyboard was, kept for scanStep — the 2 s tick may not have looked yet)
-			if (e && LOWORD (wp) == WA_INACTIVE)
-				if (HWND f = GetFocus (); f && IsChild (hwnd, f))
-					e->focus = f;
-			// (back in front — a click on its title: the keyboard to the plugin's part it was in, not to the frame)
-			if (e && LOWORD (wp) != WA_INACTIVE && e->focus && IsWindow (e->focus))
-			{
-				SetFocus (e->focus);
-				return 0;
-			}
-			return DefWindowProcW (hwnd, msg, wp, lp);
 		case WM_TIMER:
 			if (e && wp == 1 && e->tick)
 				e->tick (e);
 			if (e && wp == 2 && e->scanTick)
 				e->scanTick (e);
+			if (e && wp == 3 && e->armTick)
+				e->armTick (e);
 			return 0;
 		case WM_CLOSE:
 			KillTimer (hwnd, 1);
@@ -223,6 +261,7 @@ LRESULT CALLBACK editorProc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 			SetWindowLongPtrW (hwnd, GWLP_USERDATA, 0);
 			if (e)
 			{
+				e->arm (false);   // (out of the mouse hook's list before it is deleted)
 				e->detach ();
 				if (e->closed)
 					e->closed (e);   // (deletes e)
@@ -400,7 +439,9 @@ public:
 			say (std::string (head) + "\"peaks\":[" + peaks + "],\"ons\":[" + ons + "],\"wall\":[" + wall + "],\"events\":[" + events + "]}");
 		}
 		else if (cmd == "scanStep")
-			scanStep (m["part"].str (), m["ms"].num (10000));
+			scanStep (m["part"].str (), m["ms"].num (10000), !(m["down"].isBool () && !m["down"].boolean));
+		else if (cmd == "scanArm")
+			scanArm (m["part"].str (), m["on"].isBool () && m["on"].boolean);
 		else if (cmd == "scanReady")
 			scanReady (m["part"].str ());
 		else if (cmd == "closeEditor")
@@ -732,6 +773,16 @@ private:
 			if (writeFile (file, a))
 				say ("{\"event\":\"stateChanged\",\"part\":" + quote (ed->part) + ",\"state\":" + quote (utf8 (file)) + "}");
 		};
+		// Armed for the scan: the owner's clicks in the window, rested, with the window in front — the start (`scanArmed`); the
+		// keyboard where the click put it.
+		e->armTick = [this] (Editor* ed) {
+			if (!ed->armClickAt || GetTickCount64 () - ed->armClickAt < Editor::ArmQuietMs || !inFront (ed))
+				return;
+			if (HWND f = GetFocus (); f && IsChild (ed->hwnd, f))
+				ed->focus = f;
+			ed->arm (false);
+			say ("{\"event\":\"scanArmed\",\"part\":" + quote (ed->part) + "}");
+		};
 		// After scanStep's keys: the state looked at until it changes (the next sound loaded) or the time is up (the list's end).
 		e->scanTick = [this] (Editor* ed) {
 			if (!ed->enterSent)
@@ -810,8 +861,9 @@ private:
 	 *  or not within `ms` (the list's end, or a sound that would not load), or `notInFront` (the window is not the one in front:
 	 *  no key sent, as it would land in another).
 	 *  (Typed, not posted: Groove Agent SE took the posted Down and not the posted Enter, and loaded no kit — typed by the owner's
-	 *  hand, both worked; owner's report 2026-12-02. HALion took both either way.) */
-	void scanStep (const std::string& part, double ms)
+	 *  hand, both worked; owner's report 2026-12-02. HALion took both either way.)
+	 *  Not `down`: Enter alone — the scan's first step, loading the row the owner clicked (a single click chose it only). */
+	void scanStep (const std::string& part, double ms, bool down = true)
 	{
 		auto it = editors.find (part);
 		Plug* p = instrumentOf (part);
@@ -845,16 +897,33 @@ private:
 		std::string a, b;
 		ed->scanFrom = p->getState (a, b) ? std::hash<std::string> {} (a) : 0;
 		ed->scanSeen = 0;
-		sendKey (VK_DOWN);
-		ed->enterAt = GetTickCount64 () + Editor::EnterAfterMs;
+		if (down)
+			sendKey (VK_DOWN);
+		ed->enterAt = GetTickCount64 () + (down ? Editor::EnterAfterMs : 0);
 		ed->enterSent = false;
 		ed->scanUntil = ed->enterAt + static_cast<ULONGLONG> (std::max (500.0, ms));
 		SetTimer (ed->hwnd, 2, Editor::ScanTickMs, nullptr);
 	}
 
-	/** The scan's start, when the owner says it (owner's report 2026-12-02: Groove Agent SE's first kit, loaded again by a
-	 *  double-click, changed no state, and the scan waited on for it): answered by `scanReady` — ready (the owner has clicked in
-	 *  the window: where Down and Enter go) with the state as it now is, written beside the rig's; or not. */
+	/** Armed (`on`) for the scan's start, or no more: the owner's click on the list (Editor::arm, Editor::armTick → `scanArmed`).
+	 *  Armed, the window is brought forward. */
+	void scanArm (const std::string& part, bool on)
+	{
+		auto it = editors.find (part);
+		if (it == editors.end () || !it->second->hwnd)
+		{
+			if (on)
+				error (part + ": its window is not open");
+			return;
+		}
+		it->second->arm (on);
+		if (on)
+			bringForward (it->second->hwnd);
+	}
+
+	/** The state as it now is, written beside the rig's, if the owner has clicked in the window (where Down and Enter go):
+	 *  answered by `scanReady` — the first sound of a scan whose first Enter loaded nothing new (the row was loaded already:
+	 *  Groove Agent SE's kit loaded again changes no state, owner's report 2026-12-02). */
 	void scanReady (const std::string& part)
 	{
 		auto it = editors.find (part);

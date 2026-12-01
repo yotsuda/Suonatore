@@ -41,6 +41,8 @@ interface Running {
  *  extension; docs/free-instruments-2026-12-01.md has what was checked). */
 export const FREE_INSTRUMENTS_PAGE = 'https://yotsuda.github.io/LilySharp/instruments.html#free';
 const FREE_INSTRUMENTS_LABEL = 'Get a Free Instrument';
+/** The guide to Keep Every Sound, on the same page. */
+const KEEP_EVERY_SOUND_PAGE = 'https://yotsuda.github.io/LilySharp/instruments.html#keep';
 /** Keep Every Sound: the same sound this many times in a row — its name again, or no new state — is the list's end (Enter
  *  loading the last again). */
 const REPEATS_AT_END = 4;
@@ -550,41 +552,46 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const plugin = parseSound(r.applied.get(p) ?? '').plugin;
             await inTurn(r, async () => { r.host.send({ cmd: 'edit', part: p }); });
             let kept = 0, known = 0, last = '', ended = 'cancelled';
-            // The start said by the owner (owner's report 2026-12-02: waiting for the first sound's state to change, the scan never
-            // began on Groove Agent SE — its first kit loaded again changed none; and a plugin's window is one window, so the
-            // keyboard in it says no click either): the first sound loaded in its window, then Start.
-            const start = await vscode.window.showInformationMessage(
-                `Suonatore: in ${plugin || p}'s window, load the first sound of its list (double-click it), press Start, then click that row once more. Down and Enter are then typed into the list for you: leave the keyboard and the window to it (side by side with VS Code is easiest; if another window comes in front, the scan waits for a click on the row).`,
-                'Start');
-            if (start !== 'Start') { return; }
             await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: `Suonatore: every sound of ${plugin || p}` }, async (progress, cancel) => {
-                // Where the keys go is the list's row the owner clicks (owner's report 2026-12-02: brought in front by its title bar,
-                // Alt+Tab or the taskbar, Groove Agent SE's list had the keyboard no more and the keys moved nothing; a click on the
-                // row, and they did): the click waited for, said in the notification.
-                const clickRow = `click the selected row of ${plugin || p}'s list (the sound loaded now) — in front of the other windows — and leave the keyboard to it.`;
-                let first = await r.host.ask({ cmd: 'scanReady', part: p }, 'scanReady');
-                while (!first.ready && !cancel.isCancellationRequested) {
-                    progress.report({ message: clickRow });
-                    await new Promise(resolve => setTimeout(resolve, 500));
-                    first = await r.host.ask({ cmd: 'scanReady', part: p }, 'scanReady');
-                }
-                if (!first.ready) { return; }
-                let previous: string | null = null, repeats = 0;
-                try { previous = soundNameOfState(await fs.promises.readFile(String(first.state))); } catch { /* unread */ }
-                const { kept: firstKept } = await keepHeard(r, p, String(first.state));
-                if (firstKept) { kept++; } else { known++; }
-                last = previous ?? last;
+                // The start is the owner's click on the list (owner's request 2026-12-02: the start made steady). Only a click on a
+                // row gives Groove Agent SE's list the keyboard — after its title bar, Alt+Tab, the taskbar or VS Code's Start the
+                // typed keys moved nothing — so that click itself starts the scan (the host's scanArm: its own mouse hook, the clicks
+                // rested, the window in front), and again after another window came in front.
+                const armed = async (message: string): Promise<boolean> => {
+                    progress.report({ message });
+                    r.host.send({ cmd: 'scanArm', part: p, on: true });
+                    const got = await Promise.race([
+                        r.host.wait('scanArmed', 30 * 60_000).then(() => true, () => false),
+                        new Promise<boolean>(resolve => cancel.onCancellationRequested(() => resolve(false))),
+                    ]);
+                    if (!got) { r.host.send({ cmd: 'scanArm', part: p, on: false }); }
+                    return got;
+                };
+                const row = `the selected row of ${plugin || p}'s list`;
+                if (!await armed(`double-click the first sound of ${plugin || p}'s list: the scan starts by itself a moment later. Then leave the keyboard and the window to it.`)) { return; }
+                let previous: string | null = null, repeats = 0, down = false;
                 while (!cancel.isCancellationRequested) {
-                    progress.report({ message: `${kept} kept, ${known} kept before — ${last || '…'} (the next: Down, Enter)` });
+                    // (the first step Enter alone: the row clicked loaded — a single click had only chosen it)
+                    if (down) { progress.report({ message: `${kept} kept, ${known} kept before — ${last || '…'}` }); }
                     // (5 s for the next sound's state: a kit's took about 0.1 to 1.2 s; the list's end waits REPEATS_AT_END of them)
-                    const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 5000 }, 'scanStepped', 15_000);
-                    // (where the keys went, for the log: the first step's and any that loaded nothing — owner's report 2026-12-02)
+                    const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 5000, down }, 'scanStepped', 15_000);
+                    // (where the keys went, for the log: the first steps' and any that loaded nothing — owner's report 2026-12-02)
                     if (step.keysTo && (kept + known <= 1 || !step.changed)) { log(`host: every sound — keys to ${JSON.stringify(step.keysTo)}`); }
-                    // The keys are typed (owner's report 2026-12-02: Groove Agent SE took no posted Enter), so they go to the window
-                    // in front: with another there, none is sent — the scan waits for the owner's click on the instrument's window.
+                    // The keys are typed (owner's report 2026-12-02: Groove Agent SE took no posted Enter), so they go to the window in
+                    // front: with another there, none is sent — the scan waits for the click on the list again.
                     if (step.notInFront) {
-                        progress.report({ message: `${kept} kept — to go on, ${clickRow}` });
-                        await new Promise(resolve => setTimeout(resolve, 500));
+                        if (!await armed(`${kept} kept — another window came in front. To go on, click ${row} (the sound loaded now).`)) { break; }
+                        continue;
+                    }
+                    if (!down) {
+                        // The first sound: the row's, loaded by the Enter — or there already (its state then the same).
+                        down = true;
+                        const now = step.changed ? step : await r.host.ask({ cmd: 'scanReady', part: p }, 'scanReady');
+                        if (!step.changed && !now.ready) { continue; }
+                        try { previous = soundNameOfState(await fs.promises.readFile(String(now.state))); } catch { /* unread */ }
+                        const { kept: firstKept } = await keepHeard(r, p, String(now.state));
+                        if (firstKept) { kept++; } else { known++; }
+                        last = previous ?? last;
                         continue;
                     }
                     // No new state: one more of the same, as a name again is (owner's report 2026-12-02: two Groove Agent SE rows of one
@@ -620,8 +627,10 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             if (plugin) { forgetSounds(plugin); }
             log(`host: every sound of ${plugin || p} — ${kept} kept, ${known} kept before, the last ${last || '(none)'}; ended: ${ended}`);
             const said = `Suonatore: ${kept} sound(s) of ${plugin || p} kept${known ? ` (${known} kept before)` : ''} — ${ended}.`;
-            if (kept + known <= 1 && ended !== 'cancelled') { void vscode.window.showWarningMessage(said); }
-            else { void vscode.window.showInformationMessage(said); }
+            // (the guide one click away: what to click, what to leave alone, where the sounds go — owner's request 2026-12-02)
+            const guide = 'How It Works';
+            const shown = kept + known <= 1 && ended !== 'cancelled' ? vscode.window.showWarningMessage(said, guide) : vscode.window.showInformationMessage(said, guide);
+            void shown.then(choice => { if (choice) { void vscode.env.openExternal(vscode.Uri.parse(KEEP_EVERY_SOUND_PAGE)); } });
         }),
         // The part's instrument as it now is, as a sound of its own: a .vstpreset in Documents\VST3 Presets (Cubase and
         // REAPER list it too), and the header says it.
