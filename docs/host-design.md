@@ -212,6 +212,25 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
 - 報告の検証の案（同じ短い曲で、編集から試聴までの時間・音源の入れ替えの手間・復元の正確さを測る）は、ホストの `trace` と Lab の
   道具で測れる。
 
+## 4.6 付属の音色を窓なしで選べるか（2026-12-01 の調べと実験）
+
+オーナー「いちどは HALion の画面で音を鳴らさないと、楽譜上でその音色を選択できないのがかなり不便」→ 調べた。
+
+- **名前は取れる**: MediaBay のデータベース `%LOCALAPPDATA%\Steinberg\Steinberg MediaBay Server\mediabay3.db`（SQLite、表 `media`）に
+  付属の音色が全部ある（HALion Sonic SE 1,535・Groove Agent SE 260）。列: `url`（`vstsound://<GUID>/VST3 Presets/…/Program/<名前>.vstpreset`）・
+  `PlugInName`・`VST3UniqueID`（HALion Sonic は `5B6D6402…`）・`MusicalCategory`・`MusicalInstrument`・`MusicalCharacter`・`MusicalGmSound`・
+  `MediaLibraryName`・`MediaRating`。
+- **中身は読めない**: `.vstsound` はファイルごと Syncrosoft で暗号化（音色の `.vstpreset` も平文では無い）。
+- **HALion の状態の形**（分かったこと・`scratchpad` の `tree.py`）: 16 バイトの頭（12 から 4 バイトが圧縮後の長さ）→ zlib → 木。項目＝
+  [int32 鍵の長さ][鍵 NUL][uint16 型]: 8 文字列（[int32 長さ][文字 NUL BOM]）・1 int64・4 double・2 の後に uint16: 6 ノード（[int32 子の数]）・
+  7 塊（[int32 長さ]）・20 オブジェクト（[int32 クラス名の長さ][名前][8 バイト][int32 数][項目…]）・201 その配列。入れ子は**子の数**で数える
+  （バイト数ではない）＝値の長さだけ直せば書き換えられる。`bank.programs` に 16 スロットの音色（中身ごと）、`slots` に各スロットの
+  `FilePath` と音色の ID。
+- **実験**（ホストで HALion Sonic に読ませ、保存し直した状態を見た）: ① 詰め直しただけ＝受け付ける。② 場所だけ別の音色＝場所は変わるが
+  中身はそのまま。③ 名前も＝名前だけ変わる。④ 中身を空の音色の枠に入れ替え、場所だけ残す＝空のまま（場所からは読まない）。
+  **HALion は状態の中身だけを使い、場所から読み直さない**。プログラムテーブル（プログラムチェンジで読む表）も状態・設定に無い。
+- 結論: 付属の音色を名前だけで読ませる道は見つからない。HALion が自分で読む（窓で選ぶ）ほかない。
+
 ## 5. まだ決めないこと
 
 - `.lys` での書き方・音源の窓を VS Code から開く UI（試作はコマンド）・MP4／WAV の書き出し（オフラインで描く）・内蔵のリバーブと `mix` の
