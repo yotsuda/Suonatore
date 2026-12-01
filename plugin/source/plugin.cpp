@@ -19,6 +19,7 @@
 #endif
 #include "pluginterfaces/base/ustring.h"
 #include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstmidicontrollers.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 
 using namespace Steinberg;
@@ -344,10 +345,13 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 			}
 			else
 			{
+				// A pedal or a controller: its number and value; a program change (an expression map's): VST3's
+				// kCtrlProgramChange, the program its value.
+				const bool program = e.kind == MidiOut::Kind::Program;
 				ev.type = Event::kLegacyMIDICCOutEvent;
-				ev.midiCCOut.controlNumber = e.key;
+				ev.midiCCOut.controlNumber = static_cast<uint8> (program ? kCtrlProgramChange : e.key);
 				ev.midiCCOut.channel = static_cast<int8> (e.ch);
-				ev.midiCCOut.value = static_cast<int8> (e.vel);
+				ev.midiCCOut.value = static_cast<int8> (program ? e.key : e.vel);
 				ev.midiCCOut.value2 = 0;
 			}
 			events->addEvent (ev);

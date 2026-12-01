@@ -283,9 +283,24 @@ void Plug::controller (int number, int value, int offset)
 {
 	if (number < 0 || number >= static_cast<int> (ccParam.size ()) || ccParam[static_cast<size_t> (number)] == kNoParamId)
 		return;
+	const ParamID id = ccParam[static_cast<size_t> (number)];
+	// A program change (an expression map's: kCtrlProgramChange) goes to its parameter by its steps — program 5 of 32 is 5/32 —
+	// a controller by 0–127.
+	double normalized = value / 127.0;
+	if (number == kCtrlProgramChange && edit)
+		for (int32 i = 0, n = edit->getParameterCount (); i < n; ++i)
+		{
+			ParameterInfo info {};
+			if (edit->getParameterInfo (i, info) == kResultOk && info.id == id)
+			{
+				if (info.stepCount > 0)
+					normalized = std::clamp (value / static_cast<double> (info.stepCount), 0.0, 1.0);
+				break;
+			}
+		}
 	int32 index = 0;
-	if (IParamValueQueue* q = inParams.addParameterData (ccParam[static_cast<size_t> (number)], index))
-		q->addPoint (offset, value / 127.0, index);
+	if (IParamValueQueue* q = inParams.addParameterData (id, index))
+		q->addPoint (offset, normalized, index);
 }
 
 std::string Plug::presetClass () const

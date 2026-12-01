@@ -44,11 +44,18 @@ struct Cc
 	uint8_t controller = 11, value = 0, ch = 0;
 };
 
-/** A keyswitch struck at a place (an expression map's technique): also among the notes, kept here to be struck again. */
+/** A change of sound at a place (an expression map's): the MIDI messages that call it up — keyswitches (0x9n, struck short),
+ *  controllers (0xBn), a program change (0xCn), each on its channel n. */
 struct Switch
 {
+	static constexpr size_t MaxMessages = 8;
+	struct Message
+	{
+		uint8_t status = 0, data1 = 0, data2 = 0;
+	};
 	double q = 0;
-	uint8_t key = 0, ch = 0;
+	std::array<Message, MaxMessages> messages {};
+	uint8_t count = 0;
 };
 
 struct Snapshot
@@ -59,7 +66,7 @@ struct Snapshot
 	/** The part's General MIDI program (0–127); -1: none (drums alone). */
 	int program = -1;
 	bool muted = false;
-	std::vector<Note> notes;   // by place (the keyswitches among them)
+	std::vector<Note> notes;   // by place
 	std::vector<Pedal> pedals; // by place
 	std::vector<Cc> ccs;       // by place
 	std::vector<Switch> switches; // by place
@@ -92,7 +99,8 @@ struct MidiOut
 	// AllOff: every note the synth sounds let go, at a jump or a stop — whatever the player knows of (a note's end lost
 	// anywhere is ended there; owner's report 2026-11-29: REAPER's Play pressed again and again, the bass held a note).
 	// Cc: a controller (an expression map's dynamics) — at one sample before the notes struck, so their attack hears it.
-	enum class Kind : uint8_t { AllOff = 0, Off = 1, On = 2, Pedal = 3, Cc = 4 };
+	// Program: a program change (an expression map's), key the program — before the notes struck too.
+	enum class Kind : uint8_t { AllOff = 0, Off = 1, On = 2, Pedal = 3, Cc = 4, Program = 5 };
 	int offset = 0; // the sample in the block
 	Kind kind = Kind::On;
 	uint8_t ch = 0, key = 0, vel = 0; // a pedal: key 64, vel its value; a controller: key its number, vel its value
@@ -143,6 +151,8 @@ private:
 		if (out.size () < out.capacity ())
 			out.push_back (e);
 	}
+	/** A change of sound's messages at `at`: a keyswitch struck and held SwitchLength from `q`. */
+	void strike (std::vector<MidiOut>& out, const Switch& s, int at, double q);
 };
 
 /** How far the DAW computes ahead of what is heard (ms): the blocks' length since the play began, less the time gone by.

@@ -3,12 +3,15 @@
 
 export const LINK_VERSION = 1;
 
-/** Sung: a voice sings it (a Lily# before it says nothing). Art: the technique it is played with, for a part with an expression
- *  map — one the map has a keyswitch for (`natural`, `legato`, `staccato`, …); null without a map. */
-export interface LinkNote { Q: number; Len: number; Key: number; Vel: number; Ch: number; Bend: number; Sung?: boolean; Art?: string | null }
-/** A part's expression map (Lily#'s `expression "PLUGIN[/SOUND]" { … }`, owner's decisions 2026-12-01): `velocity` or `cc N`, and
- *  each technique's keyswitch, a MIDI note number. */
-export interface LinkExpression { Target: string; Dynamics: string; Keys: Record<string, number> }
+/** Sung: a voice sings it (a Lily# before it says nothing). Slot: the sound of its part's expression map it is played with (an
+ *  index into the map's Slots); null without a map, or where no sound fits. */
+export interface LinkNote { Q: number; Len: number; Key: number; Vel: number; Ch: number; Bend: number; Sung?: boolean; Slot?: number | null }
+/** A sound of an expression map: what calls it up, each a MIDI message [status, data1, data2] (0x90 a keyswitch, 0xB0 a controller,
+ *  0xC0 a program change), and the channel it moves the notes to (null: the part's — Lily# has moved the notes already). */
+export interface LinkSlot { Name: string; Actions: number[][]; Channel: number | null }
+/** A part's expression map (Lily#'s `expression "PLUGIN[/SOUND]" [from "….expressionmap"] { … }`, owner's decisions 2026-12-01):
+ *  `velocity` or `cc N`, and its sounds; Problem: what went wrong reading its Cubase file. */
+export interface LinkExpression { Target: string; Dynamics: string; Slots: LinkSlot[]; Problem?: string | null }
 /** A line of the score's mix (Lily#'s PlaybackMixLine): kind part / chords / voice / recording / score; its track (a part's
  *  name, a chord track's NAME (chords), a voice's part); its fader in dB, its place −1…1, its switch — null where unwritten. */
 export interface LinkMixLine { Kind: string; Name: string; Track?: string | null; Volume?: number | null; Pan?: number | null; On?: boolean | null }

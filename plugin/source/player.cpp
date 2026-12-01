@@ -54,24 +54,26 @@ bool snapshotOf (const json::Value& m, std::string message, Snapshot& out)
 		out.ccs.push_back ({c.at (0).number, byte (c.at (1), 0, 127, 11), byte (c.at (2), 0, 127, 0), static_cast<uint8_t> (out.channel)});
 	}
 	std::stable_sort (out.ccs.begin (), out.ccs.end (), [] (const Cc& a, const Cc& b) { return a.q < b.q; });
+	// A change of sound: [q, [[status, data1, data2], …]] — keyswitches, controllers, a program change.
 	for (auto& s : m["switches"].array)
 	{
-		if (!s.isArray () || s.array.size () < 2 || !s.at (0).isNumber ())
+		if (!s.isArray () || s.array.size () < 2 || !s.at (0).isNumber () || !s.at (1).isArray ())
 			continue;
-		out.switches.push_back ({s.at (0).number, byte (s.at (1), 0, 127, 0), static_cast<uint8_t> (out.channel)});
+		Switch sw;
+		sw.q = s.at (0).number;
+		for (auto& msg : s.at (1).array)
+		{
+			if (sw.count >= Switch::MaxMessages || !msg.isArray () || msg.array.size () < 3)
+				continue;
+			const uint8_t status = byte (msg.at (0), 0, 255, 0);
+			if ((status & 0xF0) != 0x90 && (status & 0xF0) != 0xB0 && (status & 0xF0) != 0xC0)
+				continue;
+			sw.messages[sw.count++] = {status, byte (msg.at (1), 0, 127, 0), byte (msg.at (2), 0, 127, 0)};
+		}
+		if (sw.count > 0)
+			out.switches.push_back (sw);
 	}
 	std::stable_sort (out.switches.begin (), out.switches.end (), [] (const Switch& a, const Switch& b) { return a.q < b.q; });
-	if (!out.switches.empty ())
-	{
-		// Struck as short notes — put first, so a keyswitch at a note's own place (the piece's first) is struck before it.
-		std::vector<Note> struck;
-		struck.reserve (out.switches.size () + out.notes.size ());
-		for (auto& sw : out.switches)
-			struck.push_back ({sw.q, Player::SwitchLength, sw.key, 100, sw.ch});
-		struck.insert (struck.end (), out.notes.begin (), out.notes.end ());
-		std::stable_sort (struck.begin (), struck.end (), [] (const Note& a, const Note& b) { return a.q < b.q; });
-		out.notes = std::move (struck);
-	}
 	out.message = std::move (message);
 	return true;
 }
@@ -112,6 +114,37 @@ void Player::silence (std::vector<MidiOut>& out, int offset)
 			pedalDown[ch] = false;
 		}
 	emit (out, {offset, MidiOut::Kind::AllOff, 0, 0, 0});
+}
+
+void Player::strike (std::vector<MidiOut>& out, const Switch& s, int at, double q)
+{
+	for (uint8_t i = 0; i < s.count; ++i)
+	{
+		const auto& m = s.messages[i];
+		const uint8_t ch = m.status & 15;
+		switch (m.status & 0xF0)
+		{
+			case 0x90:
+				// The same key already sounding (struck again at a start): let go first.
+				for (size_t k = 0; k < count; ++k)
+					if (active[k].key == m.data1 && active[k].ch == ch)
+					{
+						emit (out, {at, MidiOut::Kind::Off, ch, m.data1, 0});
+						active[k] = active[--count];
+						break;
+					}
+				emit (out, {at, MidiOut::Kind::On, ch, m.data1, static_cast<uint8_t> (std::max<int> (1, m.data2))});
+				if (count < MaxSounding)
+					active[count++] = {q + SwitchLength, m.data1, ch};
+				break;
+			case 0xB0:
+				emit (out, {at, MidiOut::Kind::Cc, ch, m.data1, m.data2});
+				break;
+			default:
+				emit (out, {at, MidiOut::Kind::Program, ch, m.data1, 0});
+				break;
+		}
+	}
 }
 
 int cycleSplit (double qStart, double qps, int samples, bool cycle, double cycleStart, double cycleEnd)
@@ -177,18 +210,13 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 		if (jumped)
 			from = qStart - qps * samples;
 		// A playback that starts here (a start, a seek, a loop's turn): the expression map's state standing at the place is
-		// sent again — the last keyswitch before it, and each controller's last value — or the sound plays on with whatever
-		// it was left at (docs/expression-design.md, "the state caught up").
+		// sent again — the last change of sound before it, and each controller's last value — or the sound plays on with
+		// whatever it was left at (docs/expression-design.md, "the state caught up").
 		if (!wasPlaying || jumped)
 		{
-			auto s = std::lower_bound (snap->switches.begin (), snap->switches.end (), from, [] (const Switch& w, double q) { return w.q < q; });
+			auto s = std::lower_bound (snap->switches.begin (), snap->switches.end (), qStart, [] (const Switch& w, double q) { return w.q < q; });
 			if (s != snap->switches.begin ())
-			{
-				--s;
-				emit (out, {base, MidiOut::Kind::On, s->ch, s->key, 100});
-				if (count < MaxSounding)
-					active[count++] = {qStart + SwitchLength, s->key, s->ch};
-			}
+				strike (out, *std::prev (s), base, qStart);
 			std::array<int16_t, 128> value;
 			value.fill (-1);
 			uint8_t ch = static_cast<uint8_t> (snap->channel);
@@ -201,6 +229,10 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 				if (value[cc] >= 0)
 					emit (out, {base, MidiOut::Kind::Cc, ch, static_cast<uint8_t> (cc), static_cast<uint8_t> (value[cc])});
 		}
+		// The changes of sound in this block, before the notes struck at the same sample.
+		for (auto w = std::lower_bound (snap->switches.begin (), snap->switches.end (), qStart, [] (const Switch& x, double q) { return x.q < q; });
+		     w != snap->switches.end () && w->q < qEnd; ++w)
+			strike (out, *w, offsetOf (w->q), w->q);
 		auto it = std::lower_bound (snap->notes.begin (), snap->notes.end (), from, [] (const Note& n, double q) { return n.q < q; });
 		for (; it != snap->notes.end () && it->q < qEnd; ++it)
 		{
@@ -240,7 +272,8 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 		{
 			case MidiOut::Kind::AllOff: return 0;
 			case MidiOut::Kind::Off: return 1;
-			case MidiOut::Kind::Cc: return 2;
+			case MidiOut::Kind::Cc:
+			case MidiOut::Kind::Program: return 2;
 			case MidiOut::Kind::On: return 3;
 			default: return 4;
 		}

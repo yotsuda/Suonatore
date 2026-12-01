@@ -112,7 +112,28 @@ expression "HALion Sonic/Solo Violin" {   // どの音色に（"HALion Sonic" �
 3. ライブラリ固有の奏法（Leg Agile・Spiccato・Col legno・ビブラートの種類）を楽譜でどう書くか＝**オーナーに決めてもらう**（下の問い）。
    `articulationtype` 0（1 音）は `@staccato` のような記号、1（続く）は `@pizz … @arco` のような区間に当たる。
 
+## 5.6 案 C で作った形（2026-12-01・オーナー「C にして」）
+
+- **楽譜（Lily# `85934635e`）**: 標準の奏法の語 `@pizz` `@arco` `@colLegno` `@sulPont` `@sulTasto` `@flautando` `@conSord` `@senzaSord`
+  `@flz` `@ordinario`（`ord` は歌詞の表情の語とぶつかるので `ordinario`・印刷は「ord.」）。語を上に印刷し（ページ・LilyPond・MusicXML）、
+  その線を終える語まで続く（`@arco` は弓の線、`@senzaSord` は弱音器、`@ordinario` は弓と音色の線を終える）。ライブラリ固有のものは
+  `@tech("Leg Agile")`（何も印刷しない・次の `@tech` か `@!tech` まで続く）。続く範囲は書いた順・パートごと（形式の繰り返しは見ない）。
+- **表（Lily# `d11e3fc6d`）**: 1 行＝奏法の組み合わせ（`pizz + conSord`・ライブラリのものは `"Leg Agile"`）と送るもの
+  （`key N|音名 [vel V]`・`cc N V`・`program P`・`channel C`）。音名は C3＝60（Steinberg の流儀）。`from "….expressionmap"` で Cubase の
+  表を読み（新旧どちらも・隣 → ライブラリ）、ブロックの行が同じ組み合わせを上書き・足す。記号との結び付けは Cubase 15 の ID → 名前
+  （大文字小文字・記号・括弧の尻尾を無視: "Legato (Vel E R)" は legato、"Long"・"Sustain" は natural）。残りはライブラリの名前で
+  `@tech` から呼ぶ。公開の表 76 個は全部読めた（2,047 個の音のうち Lily# の記号に結び付いたのが 473、ライブラリの名前だけが 1,574）。
+- **音符ごとの選び方**: その音符で「オン」の奏法（書いた記号・トレモロ・スラーの中の legato・続いている語・natural は常に）と、続いている
+  `@tech` について、**含む奏法がすべてオンの音のうち、いちばん多く含むもの**（同じなら先）。表に無い奏法は無視。song の
+  `LinkNote.Slot`、`channel` のある音では音符のチャンネルも Lily# が移す。
+- **Suonatore（`expression.ts`・`player.cpp`）**: 音が変わるところで `switches` [q, [[status, d1, d2], …]]（キースイッチは短く・CC・
+  プログラムチェンジ、その音のチャンネルで）。途中からの再生では、その前の最後の切り替えと各 CC の値を送り直す。プログラムチェンジは
+  VST3 の `kCtrlProgramChange` で送り、ホストはそのパラメーターの段数で割って渡す。
+- **読まないもの**: Cubase の remote key・note changer（76 個ではすべて 1）・グループ（組み合わせはグループを見ずに照合）・Cubase 15 の
+  off-messages と pre-delay。`@tech` は 1 つずつなので、ライブラリの名前を 2 つ含む音は選べない。
+
 ## 6. 決めたこと
 
 1. 対応表は Lily# の文法（`expression "…" { }`）・曲に直接か `using` で（§4）。
-2. pizz.・arco などの記号は後で。
+2. ~~pizz.・arco などの記号は後で。~~ → 案 C（2026-12-01）: Lily# に標準の奏法の語を持たせ、無いものだけ `@tech("…")`（§5.6）。
+3. Cubase の `.expressionmap` を直接読む（2026-12-01・オーナー「とても良いアイデア」）。
