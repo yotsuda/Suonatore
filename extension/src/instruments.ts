@@ -37,6 +37,11 @@ interface Running {
     song: LinkSong;
 }
 
+/** The page of free VST3 instruments (owner's decision 2026-12-01: on Lily#'s site, mended there without a new release of the
+ *  extension; docs/free-instruments-2026-12-01.md has what was checked). */
+export const FREE_INSTRUMENTS_PAGE = 'https://yotsuda.github.io/LilySharp/instruments.html#free';
+const FREE_INSTRUMENTS_LABEL = 'Get a Free Instrument';
+
 /** A host's load told in its parts: the instrument loaded, the sound looked for by its name, its file read, the instrument given it. */
 function loadParts(loaded: Record<string, unknown>): string {
     return `instrument ${String(loaded.instrumentMs)}, search ${String(loaded.searchMs)}, file ${String(loaded.readMs)}, sound ${String(loaded.presetMs)} ms`;
@@ -97,6 +102,10 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             for (const p of found.problems as string[]) { log(`host: ${p}`); }
             log(`host: ${instruments.length} VST3 instrument(s) found in ${String(found.ms)} ms`);
             void context.globalState.update('instruments', instruments);
+            if (instruments.length === 0) {
+                void vscode.window.showInformationMessage('Suonatore: no VST3 instrument is installed on this PC — the parts play Lily#\'s sound font. Some instruments are free.', FREE_INSTRUMENTS_LABEL)
+                    .then(choice => { if (choice) { void vscode.commands.executeCommand('suonatore.getFreeInstrument'); } });
+            }
         }
         return instruments;
     };
@@ -363,7 +372,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const choices = soundChoices(known, saved, isDrumHeader(text.slice(header.start, header.close)));
             const inserting = new vscode.Range(doc.positionAt(at.start), position);
             const replacing = new vscode.Range(doc.positionAt(at.start), at.close !== null ? doc.positionAt(at.close) : position);
-            return choices.map((c, i) => {
+            const items = choices.map((c, i) => {
                 const item = new vscode.CompletionItem(c.value, c.instrument ? vscode.CompletionItemKind.Module : vscode.CompletionItemKind.Value);
                 item.detail = c.detail;
                 item.range = { inserting, replacing };
@@ -372,8 +381,19 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 if (!c.instrument) { item.command = { title: 'Hear it', command: 'suonatore._hearSound', arguments: [doc.uri, header.part, c.value] }; }
                 return item;
             });
+            // Last: the page of free instruments (owner's decision 2026-12-01) — it writes nothing, and opens the page.
+            const more = new vscode.CompletionItem(`${FREE_INSTRUMENTS_LABEL}…`, vscode.CompletionItemKind.Reference);
+            more.detail = 'free VST3 instruments to start with (opens a page in your browser)';
+            more.range = { inserting, replacing };
+            more.insertText = doc.getText(replacing);
+            more.filterText = doc.getText(inserting);   // (shown whatever is typed so far)
+            more.sortText = '99999';
+            more.command = { title: FREE_INSTRUMENTS_LABEL, command: 'suonatore.getFreeInstrument' };
+            items.push(more);
+            return items;
         },
     }, '"', '/'),
+    vscode.commands.registerCommand('suonatore.getFreeInstrument', () => vscode.env.openExternal(vscode.Uri.parse(FREE_INSTRUMENTS_PAGE))),
     vscode.commands.registerCommand('suonatore._hearSound', async (lys: vscode.Uri, part: string, value: string) => {
         const { plugin, preset } = parseSound(value);
         const sound = (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase());

@@ -74,6 +74,10 @@
       {
         "command": "suonatore.keepAllSounds",
         "title": "Suonatore: Keep Every Sound of an Instrument… (Prototype)"
+      },
+      {
+        "command": "suonatore.getFreeInstrument",
+        "title": "Suonatore: Get a Free Instrument…"
       }
     ],
     "menus": {
