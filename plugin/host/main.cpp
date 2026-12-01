@@ -142,6 +142,7 @@ struct Editor : public IPlugFrame
 	size_t scanFrom = 0, scanSeen = 0;
 	ULONGLONG scanUntil = 0, enterAt = 0, scanSeenAt = 0;
 	bool enterSent = true;
+	std::string keysTo = "{}";   // (where the step's keys went: told with its answer, for the log)
 	std::function<void (Editor*)> scanTick;
 
 	tresult PLUGIN_API resizeView (IPlugView* v, ViewRect* r) override
@@ -745,6 +746,8 @@ private:
 					say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":false,\"notInFront\":true}");
 					return;
 				}
+				ed->keysTo.pop_back ();
+				ed->keysTo += ",\"focusAtEnter\":" + quote (windowName (GetFocus ())) + "}";
 				sendKey (VK_RETURN);
 				return;
 			}
@@ -765,12 +768,12 @@ private:
 				ed->lastState = h;   // (the tick's own look finds nothing new: this one is told here)
 				const fs::path file = rigFolder / fs::u8path (fileName (ed->part) + ".heard");
 				writeFile (file, a);
-				say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":true,\"state\":" + quote (utf8 (file)) + "}");
+				say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":true,\"state\":" + quote (utf8 (file)) + ",\"keysTo\":" + ed->keysTo + "}");
 			}
 			else if (!moved && now > ed->scanUntil)
 			{
 				KillTimer (ed->hwnd, 2);
-				say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":false}");
+				say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":false,\"keysTo\":" + ed->keysTo + "}");
 			}
 		};
 		const DWORD style = view->canResize () == kResultTrue ? WS_OVERLAPPEDWINDOW : (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX);
@@ -832,8 +835,13 @@ private:
 			say ("{\"event\":\"scanStepped\",\"part\":" + quote (part) + ",\"changed\":false,\"notInFront\":true}");
 			return;
 		}
+		const std::string before = windowName (GetFocus ());
 		if (GetFocus () != ed->focus)
 			SetFocus (ed->focus);   // (the list the owner clicked: the window back in front gives the keyboard to itself)
+		// Where the keys go, told with the step's answer (owner's report 2026-12-02: typed into Groove Agent SE in front, they
+		// changed nothing — the window the keyboard is in is what to know).
+		ed->keysTo = "{\"focusBefore\":" + quote (before) + ",\"focus\":" + quote (windowName (GetFocus ())) + ",\"clicked\":"
+			+ quote (windowName (ed->focus)) + ",\"front\":" + quote (windowName (GetForegroundWindow ())) + "}";
 		std::string a, b;
 		ed->scanFrom = p->getState (a, b) ? std::hash<std::string> {} (a) : 0;
 		ed->scanSeen = 0;
@@ -869,6 +877,18 @@ private:
 		const fs::path file = rigFolder / fs::u8path (fileName (part) + ".heard");
 		writeFile (file, a);
 		say ("{\"event\":\"scanReady\",\"part\":" + quote (part) + ",\"ready\":true,\"state\":" + quote (utf8 (file)) + "}");
+	}
+
+	/** A window as the log names it: its class, its handle, and whether it is the editor's frame or a part of the plugin's. */
+	static std::string windowName (HWND w)
+	{
+		if (!w)
+			return "none";
+		wchar_t cls[128] {};
+		GetClassNameW (w, cls, 128);
+		char handle[32];
+		std::snprintf (handle, sizeof handle, " %p", static_cast<void*> (w));
+		return utf8 (fs::path (cls)) + handle;
 	}
 
 	/** The part's window is the one in front (it, or a window it owns): where typed keys go. */

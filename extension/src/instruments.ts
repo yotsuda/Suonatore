@@ -567,6 +567,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 while (!cancel.isCancellationRequested) {
                     progress.report({ message: `${kept} kept, ${known} kept before — ${last || '…'} (the next: Down, Enter)` });
                     const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 10_000 }, 'scanStepped', 20_000);
+                    // (where the keys went, for the log: the first step's and any that loaded nothing — owner's report 2026-12-02)
+                    if (step.keysTo && (kept + known <= 1 || !step.changed)) { log(`host: every sound — keys to ${JSON.stringify(step.keysTo)}`); }
                     // The keys are typed (owner's report 2026-12-02: Groove Agent SE took no posted Enter), so they go to the window
                     // in front: with another there, none is sent — the scan waits for the owner's click on the instrument's window.
                     if (step.notInFront) {
