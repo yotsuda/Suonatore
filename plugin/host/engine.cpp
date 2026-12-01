@@ -103,6 +103,25 @@ void Engine::renderBlock (float* out, int n)
 				track->auditionHeard = false;
 				track->auditionTries = 0;
 			}
+			// The first notes not heard a moment after they began: the instrument was still reading the sound's samples (HALion,
+			// just loaded after a while untouched — owner's report 2026-12-01: the first sound chosen never heard; Groove Agent SE,
+			// a kit just loaded — 2026-12-02: now and then its first beat alone was silent, the rest heard, and a plan judged
+			// heard as a whole was not played again). Let go, and the plan played again from the top after a moment, until it is
+			// heard or the tries run out.
+			if (!track->audition.empty () && !track->auditionHeard && track->auditionTries < Track::AuditionTries)
+			{
+				double first = track->audition.front ().atMs;
+				for (auto& a : track->audition)
+					first = std::min (first, a.atMs);
+				if (track->auditionPos >= (first / 1000.0 + Track::AuditionProbeS) * rate)
+				{
+					for (int k = 0; k < 128; ++k)
+						if (track->auditionOn[k])
+							note (false, k, 0);
+					++track->auditionTries;
+					track->auditionPos = -Track::AuditionAgainS * rate;
+				}
+			}
 			if (!track->audition.empty ())
 			{
 				const double from = track->auditionPos, until = from + n;
@@ -121,16 +140,8 @@ void Engine::renderBlock (float* out, int n)
 					left = left || offAt >= until;
 				}
 				track->auditionPos = until;
-				// Played out, and the instrument said nothing: it was still reading the sound's samples (HALion, just loaded,
-				// after a while untouched — owner's report 2026-12-01: the first sound chosen never heard). Again after a
-				// moment, until it is heard or the tries run out.
 				track->auditionRing = Track::AuditionRingS * rate;
-				if (!left && !track->auditionHeard && track->auditionTries < Track::AuditionTries)
-				{
-					++track->auditionTries;
-					track->auditionPos = -Track::AuditionAgainS * rate;
-				}
-				else if (!left)
+				if (!left)
 					track->audition.clear ();
 			}
 			// (an off before an on at the same sample: a key struck again is let go first)

@@ -38,11 +38,13 @@ struct Track
 	std::vector<AuditionNote> audition;
 	bool auditionNew = false;
 	double auditionPos = 0;           // samples into the plan (below 0: waiting to play it again)
-	// Played again when the instrument said nothing through it (still reading its samples): this many times at most, this
-	// long apart — about 10 s in all (HALion given a sound while open took over 6 s to sound it, 2026-12-01); heard above this
-	// level (−100 dB). Unheard tries are silent, and the first heard ends them.
+	// Played again from the top when the instrument said nothing through it this long after its first notes (still reading
+	// its samples — the first beat of a Groove Agent SE kit just loaded was lost while the rest was heard, 2026-12-02): this
+	// many times at most, this long apart — about 8 s in all (HALion given a sound while open took over 6 s to sound it,
+	// 2026-12-01); heard above this level (−100 dB). Unheard tries are let go, and the first heard ends them.
 	static constexpr int AuditionTries = 12;
 	static constexpr double AuditionAgainS = 0.4;
+	static constexpr double AuditionProbeS = 0.25;
 	static constexpr float AuditionSilence = 1e-5f;
 	bool auditionHeard = false;
 	int auditionTries = 0;
