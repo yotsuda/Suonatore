@@ -107,7 +107,7 @@
       {
         "id": "suonatore.reaper",
         "title": "REAPER",
-        "order": 1,
+        "order": 2,
         "properties": {
           "suonatore.reaper.program": {
             "type": "string",
@@ -132,7 +132,7 @@
       {
         "id": "suonatore.cubase",
         "title": "Cubase",
-        "order": 2,
+        "order": 1,
         "properties": {
           "suonatore.cubase.program": {
             "type": "string",
