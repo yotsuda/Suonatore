@@ -47,6 +47,9 @@
 - `tools/deploy-extension.ps1`（パック＝プラグインのビルドと検査・拡張の網と型検査 → この PC の VS Code へ）。**入れ直したら VS Code の
   Reload Window**（古い版が動き続ける＝今日何度もこれで「直っていない」に見えた）。DAW が開いているとプラグインは置き換えられない＝
   閉じてから `plugin/tools/install.ps1`。入った版は `Get-FileHash` で build・同梱と比べる。
+- VS Code の窓がホストを動かしていると、古い版（2026-12-01 の 56a1832 より前）はパッケージの `suonatore-host.exe` をつかむ＝
+  `code --install-extension` が失敗する。その窓で「Suonatore: Close the VST Instruments」を押してから入れる。56a1832 からは
+  globalStorage の写しから動かす。
 - Lily# の拡張もデプロイが要る（オーナーの仕事・Deploy-Lsp）。入った版は `~/.vscode/extensions/yotsuda.lilysharp-*/out` を **その変更に
   固有の文字列**で grep して確かめる（似た文字列で「入っている」と誤った）。
 - 網: `extension` で `npm test`（66）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（192、validator 94＝2 クラス）。cmake は VS 2026 の
