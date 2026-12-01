@@ -10,6 +10,7 @@
   `.lys` の隣の `<名前>.suonatore/` に残る（E2E で確かめた・`host-design.md` §4.1）。オーナー「選ぶ操作は使える水準」。
   **音色はテキストに `sound "音源/音色"`（オーナーの決定）**: パートの上の CodeLens で窓（Show）と Save Sound、`sound` の上の
   Ctrl+Shift+Up / Down で保存した音色を回して鳴らす（`host-design.md` §4.2・Lily# 側も変えた＝Lily# のデプロイが要る）。
+  窓で選んで閉じると、HALion Sonic は状態から音色の名前を読んで見出しに書き、`.vstpreset` にも保存する（§4.3）。
   **オーナーの確かめ待ち**: HALion Sonic で選んで Save Sound → 送りキーで回す流れ。製品にするかはオーナーが決める。
 
 - **REAPER**: プラグのボタン 1 つで準備（トラック・Suonatore・テンポの地図・マーカー・既定のミュート・歌声のトラック）。楽譜のテンポが

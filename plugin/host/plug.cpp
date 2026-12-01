@@ -421,9 +421,19 @@ std::string Plug::programsJson ()
 		for (int32 i = 0; i < edit->getParameterCount (); ++i)
 		{
 			ParameterInfo info {};
-			if (edit->getParameterInfo (i, info) == kResultOk && (info.flags & ParameterInfo::kIsProgramChange))
-				params += std::string (params.size () > 1 ? "," : "") + "{\"id\":" + std::to_string (info.id) + ",\"title\":" + quote (utf8 (info.title)) +
-				          ",\"steps\":" + std::to_string (info.stepCount) + ",\"unit\":" + std::to_string (info.unitId) + "}";
+			if (edit->getParameterInfo (i, info) != kResultOk)
+				continue;
+			const std::string title = utf8 (info.title);
+			std::string lowerTitle = title;
+			std::transform (lowerTitle.begin (), lowerTitle.end (), lowerTitle.begin (), [] (unsigned char c) { return static_cast<char> (std::tolower (c)); });
+			if ((info.flags & ParameterInfo::kIsProgramChange) || lowerTitle.find ("program") != std::string::npos || lowerTitle.find ("preset") != std::string::npos
+			    || lowerTitle.find ("name") != std::string::npos)
+			{
+				String128 shown {};
+				edit->getParamStringByValue (info.id, edit->getParamNormalized (info.id), shown);
+				params += std::string (params.size () > 1 ? "," : "") + "{\"id\":" + std::to_string (info.id) + ",\"title\":" + quote (title) +
+				          ",\"steps\":" + std::to_string (info.stepCount) + ",\"unit\":" + std::to_string (info.unitId) + ",\"shown\":" + quote (utf8 (shown)) + "}";
+			}
 		}
 	params += "]";
 	return "{\"lists\":" + lists + ",\"programChange\":" + params + ",\"parameters\":" + std::to_string (edit ? edit->getParameterCount () : 0) + "}";

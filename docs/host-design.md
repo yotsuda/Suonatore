@@ -113,6 +113,25 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
   開き直すとそこから戻る。⚠️ この PC の Documents は OneDrive（`C:\Users\…\OneDrive\Documents\VST3 Presets`）。Cubase が作った空の
   フォルダーがある＝テストの後片付けはファイルだけ。
 
+## 4.3 窓で選んだ音色の名前をテキストへ（2026-12-01）
+
+オーナー「VST の固有の窓で音色を選んだら、それをどのように lys に反映するの？」「正しい音色の名前を書く方法はないの？」
+
+- VST3 には「今の音色の名前」を訊く決まった道が無い。HALion Sonic は Program List が空、Program Change のパラメーターの表示は数字だけ。
+- **状態の中にある**: HALion Sonic の component の状態は、16 バイトの頭のあと zlib（ほどくと約 1.2 MB の木）。オーナーが窓で選んだ状態
+  （bench）に、`name` / `[GM 001] Acoustic Grand Piano` と、元のプリセット
+  `vstsound:\\982796EF…\VST3 Presets\Steinberg Media Technologies\HALion Sonic\Program\[GM 001] Acoustic Grand Piano.vstpreset`、
+  ライブラリ `HALion Sonic SE Factory Library` があった（まっさらのは `name` が `Init` だけ）。controller の状態には名前が無い。
+- **窓を閉じると**: ホストが状態を保存して `editorClosed`（状態のファイル）→ 拡張が名前を読み（`stateName.ts`: `\Program\NAME.vstpreset`、
+  無ければ `programs` の下の最初の `name`）、テキストの音色と違えば、その名前で `.vstpreset` に保存して見出しを
+  `sound "HALion Sonic/[GM 001] Acoustic Grand Piano"` に（送りキーで回せるのは「一度選んだ音色」になる）。名前が読めない音源で、見出しが
+  音色を言っていなければ「Save Sound…」を通知で訊く。⚠️ Steinberg の非公開の形＝版で変わりうる。他社の音源は別に読む必要がある。
+- E2E（Lab `go-window.ps1`: オーナーの状態を rig に置いて開き、窓を開いて閉じる）: 見出しが上の名前になり、`.vstpreset` ができる。
+  ⚠️ **HALion Sonic は初めてサンプルを読むとき数秒鳴らない**（1 回目の E2E は再生の 2.5 秒が無音、2 回目は −16 dB）。窓は初回約 15 秒、
+  2 回目から約 1 秒。
+- 逆（テキストの名前だけで、窓を開かずにメーカーの音色を読む）は未着手: 音色の中身は `.vstsound`（非公開の入れ物）。状態が `vstsound:\\…`
+  のパスで音色を指しているので、状態の名前とパスを書き換えて渡せば HALion が読むかもしれない（試していない）。
+
 ## 5. まだ決めないこと
 
 - `.lys` での書き方・音源の窓を VS Code から開く UI（試作はコマンド）・MP4／WAV の書き出し（オフラインで描く）・内蔵のリバーブと `mix` の

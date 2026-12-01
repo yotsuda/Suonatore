@@ -11,6 +11,7 @@ import { Host, hostProgram, rigFolder, songMessage, type HostEvent, type Instrum
 import type { LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
+import { soundNameOfState } from './stateName.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri): Promise<LinkSong>;
@@ -106,6 +107,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         if (song.Error) { void vscode.window.showErrorMessage(`Suonatore: the score has errors — ${song.Error}`); return undefined; }
         const h = new Host(program, bundle, log);
         h.onEvent = (e: HostEvent) => {
+            if (e.event === 'editorClosed' && running?.host === h) { void reflectWindow(running, String(e.part), String(e.state)).catch(err => log(`host: ${String(err)}`)); }
             if (e.event === 'log') { log(`host: ${String(e.text)}`); }
             if (e.event === 'error') { log(`host: ${String(e.message)}`); void vscode.window.showWarningMessage(`Suonatore Host: ${String(e.message)}`); }
         };
@@ -146,6 +148,30 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         edit.replace(uri, new vscode.Range(doc.positionAt(e.start), doc.positionAt(e.end)), e.newText);
         return vscode.workspace.applyEdit(edit);
     };
+
+    // An instrument's window closed: the sound chosen in it, into the text (owner's question 2026-12-01 — the right
+    // name). Its state says the name (stateName.ts): saved as a sound of that name (so the step keys reach it again) and
+    // the header names it. A plugin whose state says none: kept for this song (the rig), and, while the header names no
+    // sound of it, a name asked for.
+    const reflectWindow = (r: Running, part: string, stateFile: string) => inTurn(r, async () => {
+        const doc = await vscode.workspace.openTextDocument(r.uri);
+        const current = partHeaders(doc.getText()).find(x => x.part === part)?.sound?.value ?? r.applied.get(part) ?? '';
+        const { plugin, preset } = parseSound(current);
+        let name: string | null = null;
+        try { name = soundNameOfState(await fs.promises.readFile(stateFile)); } catch { /* no state: nothing to read */ }
+        if (name) {
+            if (name === preset) { return; }
+            const saved = await r.host.ask({ cmd: 'savePreset', part, name }, 'presetSaved');
+            r.applied.set(part, String(saved.sound));
+            await writeSound(r.uri, part, String(saved.sound));
+            vscode.window.setStatusBarMessage(`$(check) Suonatore: ${part} — sound "${String(saved.sound)}"`, 5000);
+            return;
+        }
+        if (!preset && plugin) {
+            void vscode.window.showInformationMessage(`Suonatore: ${part} — the sound chosen in ${plugin} is kept for this song. Give it a name to see it in the text and to step to it.`, 'Save Sound…')
+                .then(choice => { if (choice) { void vscode.commands.executeCommand('suonatore.saveSound', r.uri, part); } });
+        }
+    });
 
     // The step keys on a `sound` (Lily# asks): the instrument's saved sounds in turn — loaded at once and heard.
     api.setSoundStepper?.({

@@ -280,6 +280,12 @@ public:
 		}
 		else if (cmd == "edit")
 			edit (m["part"].str ());
+		else if (cmd == "closeEditor")
+		{
+			// (as its close box: a test's)
+			if (auto it = editors.find (m["part"].str ()); it != editors.end () && it->second->hwnd)
+				PostMessageW (it->second->hwnd, WM_CLOSE, 0, 0);
+		}
 		else if (cmd == "scan")
 			scan ();
 		else if (cmd == "save")
@@ -540,9 +546,11 @@ private:
 		e->part = part;
 		e->view = view;
 		e->closed = [this] (Editor* ed) {
-			// (the sound chosen in the window: kept at once)
-			save (ed->part);
-			editors.erase (ed->part);
+			// (the sound chosen in the window: kept at once, and VS Code told — it reads the sound's name from the state)
+			const std::string part = ed->part;
+			save (part);
+			editors.erase (part);
+			say ("{\"event\":\"editorClosed\",\"part\":" + quote (part) + ",\"state\":" + quote (utf8 (rigFolder / fs::u8path (fileName (part) + ".component"))) + "}");
 		};
 		const DWORD style = view->canResize () == kResultTrue ? WS_OVERLAPPEDWINDOW : (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX);
 		const std::wstring title = wide (part + " — " + name + " (Suonatore)");
