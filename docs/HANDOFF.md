@@ -7,8 +7,10 @@
 
 - **Suonatore Host（試作・2026-12-01）**: オーナー「Lily# 単体で簡単に VST 音源を鳴らせるかどうかだ」→ `suonatore-host.exe`（小さな DAW:
   パートごとに Suonatore.vst3 → VST3 の音源、WASAPI へ）。プレビューの ▶ で鳴り、楽譜が付いて来て、直した音が次から鳴り、音源と状態は
-  `.lys` の隣の `<名前>.suonatore/` に残る（E2E で確かめた・`host-design.md` §4.1）。**オーナーの確かめ待ち**: HALion Sonic の画面で
-  プログラムを選んで鳴るか（まっさらでは無音・初めての窓は約 15 秒）。製品にするか・`.lys` での書き方はオーナーが決める。
+  `.lys` の隣の `<名前>.suonatore/` に残る（E2E で確かめた・`host-design.md` §4.1）。オーナー「選ぶ操作は使える水準」。
+  **音色はテキストに `sound "音源/音色"`（オーナーの決定）**: パートの上の CodeLens で窓（Show）と Save Sound、`sound` の上の
+  Ctrl+Shift+Up / Down で保存した音色を回して鳴らす（`host-design.md` §4.2・Lily# 側も変えた＝Lily# のデプロイが要る）。
+  **オーナーの確かめ待ち**: HALion Sonic で選んで Save Sound → 送りキーで回す流れ。製品にするかはオーナーが決める。
 
 - **REAPER**: プラグのボタン 1 つで準備（トラック・Suonatore・テンポの地図・マーカー・既定のミュート・歌声のトラック）。楽譜のテンポが
   変われば自動で書き直す（§3.9）。**プレビューの ▶ で REAPER が鳴る**（Lily# の `setDawPlayer`）: A のしるしの小節から・A-B と繰り返しボタンは

@@ -59,9 +59,10 @@ if(WIN32)
         ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/plugprovider.cpp
         ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/module_win32.cpp
         ${vst3sdk_SOURCE_DIR}/public.sdk/source/common/memorystream.cpp
+        ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/vstpresetfile.cpp
     )
     target_include_directories(suonatore-host PRIVATE host)
-    target_link_libraries(suonatore-host PRIVATE sdk_hosting suonatore-core ole32 avrt)
+    target_link_libraries(suonatore-host PRIVATE sdk_hosting suonatore-core ole32 avrt shell32)
 endif()
 
 enable_testing()

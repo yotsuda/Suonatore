@@ -47,14 +47,16 @@
 | `play` | `q`・`to`（null: 終わりまで）・`repeat`（`to` までを繰り返す） |
 | `loop` | 位置はそのまま、`to` と `repeat` だけ変える |
 | `pause`・`stop` | 一時停止（もう一度 `pause` で続き）・停止 |
-| `assign` | `part`・`plugin`（null: 外す）・`uid` → 読み込んで窓を開く |
+| `assign` | `part`・`plugin`（null: 外す）・`uid`・`sound`（テキストの値）・`preset`（ファイル）か `presetName`（名前）・`show` |
+| `presets`・`savePreset`・`audition` | パートの音源の保存した音色の一覧／今の音を `name` の音色として保存／`key` を `ms` だけ鳴らす（§4.2） |
+| `level`・`programs` | 各パートの最大音量（網）／音源が出す Program List（調べる用） |
 | `edit` | `part` → 音源の窓を開く |
 | `scan` | 入っている VST3 の音源の一覧 |
 | `save` | 各音源の状態を `rig` に書く |
 | `quit` | 状態を書いて終わる |
 
 答え: `{"event":"ready",…}`・`{"event":"instruments","list":[…]}`・`{"event":"loaded","part","name","ms"}`・`{"event":"saved"}`・
-`{"event":"error","message"}`・`{"event":"log","text"}`。
+`{"event":"error","message"}`・`{"event":"log","text"}`・`presets`・`presetSaved`・`level`（`loaded` に `kept`・`restored`・`problem`）。
 
 ## 4. 確かめること（試作の合格の線）
 
@@ -87,6 +89,29 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
 - 画面の倍率: ホストは DPI を自分で扱い（Per-Monitor v2）、音源に倍率を伝えてから大きさを訊く（`IPlugViewContentScaleSupport`）。見た目は
   まだ確かめていない。
 - 終わるときにモジュールを閉じないと、音源の DLL が落ちてプロセスが 0xC0000005 で終わった ⇒ 終わる前に全部閉じる。
+
+## 4.2 音色は `.lys` に書く（2026-12-01）
+
+オーナー「選ぶ操作は、これでも使える水準。lys テキスト上で VST 画面を呼び出したり、画面を呼び出すことなく ctrl+shift+up/dn で音色を
+選択できるともっと良い」→ 書き方はオーナーが選んだ: **`sound "音源/音色"`**（パートの見出し。初めの案の `"音源: 音色"` から、歌唱の
+`singer "neutrino/MERROW"` と揃えて `/` に＝オーナー）。Lily# 側は Lily# の `docs/daw-link-design.md` §4 の末尾。
+
+- **テキストが元**: ホストを開くとき・song が変わったとき、各パートの `sound` をホストに渡す（変わったものだけ・`instruments.ts`
+  `applySounds`）。音源は名前で探す（音源の一覧から）。音色はその音源の `.vstpreset` から名前で（ホストの `presetsOf`: Documents・
+  AppData・ProgramData の `VST3 Presets` の下を見出しのクラスで選ぶ）。同じ音源のまま音色だけ替わるときはプラグインを読み直さない。
+- **rig は「その音色のまま窓で触った状態」**: `rig.json` の各パートに `sound`。開き直したとき、テキストの `sound` が rig のと同じなら rig の
+  状態（窓で触ったまま）を、違えば音色のプリセットを読む。
+- **Ctrl+Shift+Up / Down**: Lily# が `sound` の上だと Suonatore に訊く（`setSoundStepper`）→ その音源の保存した音色を名前順に、Up で前へ・
+  PageUp / PageDown で 8 つ。読み込んで、パートの真ん中の音を 0.7 秒鳴らす（ホストの `audition`）。テキストも書き換わる。
+- **Save Sound**: 窓で選んだ音を名前を付けて `.vstpreset` に（`Documents\VST3 Presets\<会社>\<音源>\`＝VST3 の決まり・Cubase と REAPER も
+  一覧に出す）。見出しが `sound "音源/その名前"` になる。HALion Sonic は自分の音色を VST3 の一覧（Program List）に出さず、`VST3 Presets`
+  にも置かない（調べた: Program List は空・スロットごとの Program Change だけ）＝**窓で選んで Save Sound した音色を送りキーで回す**形。
+- **CodeLens**（パートの見出しの上）: `sound` があれば「Show 音源」（窓を開く・ホストが無ければ起こす）と「Save Sound…」、無ければホストが
+  動いている間だけ「VST Instrument…」（選ぶと見出しに `sound "音源"` を書く）。「Lily#'s sound font」を選ぶと `sound` を消す。
+- E2E（Lab `go-sound.ps1`）: テキストの `sound "Omnivocal"` で起動時に鳴る・Save Sound を 2 回（見出しが後の名前に）・Lily# の Up で前の音色へ
+  （テキストとホストの両方）・端で止まる・Down で戻る・音源を外すと `sound` が消える。最初の E2E（`go.ps1`）も選んだ音源が見出しに書かれ、
+  開き直すとそこから戻る。⚠️ この PC の Documents は OneDrive（`C:\Users\…\OneDrive\Documents\VST3 Presets`）。Cubase が作った空の
+  フォルダーがある＝テストの後片付けはファイルだけ。
 
 ## 5. まだ決めないこと
 

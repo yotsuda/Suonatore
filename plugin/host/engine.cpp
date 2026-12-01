@@ -65,6 +65,32 @@ void Engine::renderBlock (float* out, int n)
 				else if (e.type == Event::kLegacyMIDICCOutEvent)
 					inst->controller (e.midiCCOut.controlNumber, e.midiCCOut.value, e.sampleOffset);
 			}
+			// The audition's note: on now, off when its time is up (an earlier one let go first).
+			auto off = [&] {
+				Event e {};
+				e.type = Event::kNoteOffEvent;
+				e.noteOff.channel = 0;
+				e.noteOff.pitch = static_cast<int16> (track->auditionNote);
+				e.noteOff.noteId = -1;
+				to.addEvent (e);
+				track->auditionNote = -1;
+			};
+			if (const int key = track->auditionKey.exchange (-1); key >= 0 && key < 128)
+			{
+				if (track->auditionNote >= 0)
+					off ();
+				Event e {};
+				e.type = Event::kNoteOnEvent;
+				e.noteOn.channel = 0;
+				e.noteOn.pitch = static_cast<int16> (key);
+				e.noteOn.velocity = 0.75f;
+				e.noteOn.noteId = -1;
+				to.addEvent (e);
+				track->auditionNote = key;
+				track->auditionLeft = track->auditionMs.load () / 1000.0 * rate;
+			}
+			else if (track->auditionNote >= 0 && (track->auditionLeft -= n) <= 0)
+				off ();
 			inst->process (t, rate, n);
 			sound = inst;
 		}

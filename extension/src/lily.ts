@@ -6,6 +6,8 @@ export const LINK_VERSION = 1;
 export interface LinkNote { Q: number; Len: number; Key: number; Vel: number; Ch: number; Bend: number }
 export interface LinkPart {
     Name: string; Channel: number; Program: number | null; Sung: boolean; InScore: boolean; Muted: boolean;
+    /** The header's `sound "PLUGIN/SOUND"` (a Lily# before it gives none). */
+    Sound?: string | null;
     Notes: LinkNote[]; Pedals: { Q: number; Down: boolean }[];
 }
 export interface LinkSong {

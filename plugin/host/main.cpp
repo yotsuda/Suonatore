@@ -255,9 +255,29 @@ public:
 		else if (cmd == "stop")
 			engine.transport.stop ();
 		else if (cmd == "assign")
-			assign (m["part"].str (), m["plugin"].str (), m["uid"].str (), !m["show"].isBool () || m["show"].boolean);
+			assign (m["part"].str (), m["plugin"].str (), m["uid"].str (), m["sound"].str (), m["preset"].str (), m["presetName"].str (),
+			        !m["show"].isBool () || m["show"].boolean);
+		else if (cmd == "presets")
+			presets (m["part"].str ());
+		else if (cmd == "savePreset")
+			savePreset (m["part"].str (), m["name"].str ());
+		else if (cmd == "audition")
+			engine.with ([&] (auto& tracks) {
+				for (auto& t : tracks)
+					if (t->part == m["part"].str ())
+					{
+						t->auditionMs.store (static_cast<int> (m["ms"].num (600)));
+						t->auditionKey.store (static_cast<int> (m["key"].num (60)));
+					}
+			});
 		else if (cmd == "level")
 			level ();
+		else if (cmd == "programs")
+		{
+			std::string j;
+			engine.with ([&] (auto& tracks) { for (auto& t : tracks) if (t->part == m["part"].str () && t->instrument) j = t->instrument->programsJson (); });
+			say ("{\"event\":\"programs\",\"part\":" + quote (m["part"].str ()) + ",\"programs\":" + (j.empty () ? std::string ("null") : j) + "}");
+		}
 		else if (cmd == "edit")
 			edit (m["part"].str ());
 		else if (cmd == "scan")
@@ -307,9 +327,9 @@ private:
 				error ("Suonatore could not be loaded for " + name + ": " + why);
 				continue;
 			}
-			const bool hasInstrument = rig.count (name) > 0;
+			// (its own sound font until an instrument comes: assign turns it off)
 			const std::string state = "{\"suonatore\":1,\"path\":" + quote (lys) + ",\"score\":" + quote (score) + ",\"part\":" + quote (name) +
-			                          ",\"sound\":" + (hasInstrument ? "false" : "true") + "}";
+			                          ",\"sound\":true}";
 			t->suonatore->setState (state, {});
 			made[name] = std::move (t);
 		}
@@ -336,10 +356,7 @@ private:
 				}
 			tracks = std::move (next);
 		});
-		// The instruments the rig names for the new parts.
-		for (auto& [name, muted] : parts)
-			if (rig.count (name) && !hasInstrument (name))
-				assign (name, rig[name].path, rig[name].uid, false);
+		// (the instruments: the parts' `sound`s, told by VS Code — assign)
 	}
 
 	void open (const Value& m)
@@ -354,19 +371,27 @@ private:
 		say (line);
 	}
 
-	bool hasInstrument (const std::string& part)
+	/** The part's instrument, while the main thread holds it (the device's thread only reads the pointer). */
+	Plug* instrumentOf (const std::string& part)
 	{
-		bool has = false;
-		engine.with ([&] (auto& tracks) { for (auto& t : tracks) if (t->part == part && t->instrument) has = true; });
-		return has;
+		Plug* p = nullptr;
+		engine.with ([&] (auto& tracks) { for (auto& t : tracks) if (t->part == part) p = t->instrument.get (); });
+		return p;
 	}
 
-	// The part's instrument (an empty path: none — the part back on Suonatore's sound font). `show`: its window opened.
-	void assign (const std::string& part, const std::string& path, const std::string& uid, bool show)
+	// The part's instrument and sound (owner's decisions 2026-12-01: the text's `sound "PLUGIN/SOUND"`). An empty path:
+	// none — the part back on Suonatore's sound font. The same instrument as now: kept, only its sound changes (a step
+	// through its sounds loads no plugin). A new one: the rig's state when the rig kept one for this very sound (what was
+	// turned in its window since), else the preset. `show`: its window opened.
+	void assign (const std::string& part, const std::string& path, const std::string& uid, const std::string& sound, const std::string& preset,
+	             const std::string& presetName, bool show)
 	{
-		std::unique_ptr<Plug> next;
 		const auto t0 = std::chrono::steady_clock::now ();
-		if (!path.empty ())
+		Plug* current = instrumentOf (part);
+		if (current && (path.empty () || current->path () != path || (!uid.empty () && current->uid () != uid)))
+			current = nullptr;
+		std::unique_ptr<Plug> next;
+		if (!path.empty () && !current)
 		{
 			std::string why;
 			next = Plug::load (path, uid, engine.sampleRate (), Engine::Block, why);
@@ -375,54 +400,113 @@ private:
 				error (part + ": " + why);
 				return;
 			}
-			// Its saved state, when the rig has one for this very instrument.
+		}
+		bool restored = false;
+		std::string problem;   // (said in `loaded`: the instrument is there, its sound is not)
+		if (Plug* target = current ? current : next.get ())
+		{
 			auto it = rig.find (part);
-			if (it != rig.end () && it->second.path == path && (uid.empty () || it->second.uid == next->uid ()))
+			if (next && it != rig.end () && it->second.path == path && it->second.sound == sound)
 			{
 				std::string a, b;
 				if (readFile (rigFolder / fs::u8path (fileName (part) + ".component"), a))
 				{
 					readFile (rigFolder / fs::u8path (fileName (part) + ".controller"), b);
-					next->setState (a, b);
+					target->setState (a, b);
+					restored = true;
 				}
 			}
+			// The sound by its name (the text's `sound "PLUGIN/SOUND"`): the preset of that name among the instrument's.
+			std::string file = preset;
+			if (!restored && file.empty () && !presetName.empty ())
+			{
+				for (auto& s : presetsOf (target->presetClass ()))
+					if (_stricmp (s.name.c_str (), presetName.c_str ()) == 0)
+						file = s.file;
+				if (file.empty ())
+					problem = target->name () + " has no saved sound \"" + presetName + "\"";
+			}
+			if (!restored && !file.empty ())
+			{
+				std::string bytes;
+				if (!readFile (fs::u8path (file), bytes) || !target->loadPreset (bytes))
+					problem = "the sound " + file + " could not be read";
+			}
 		}
-		const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
-		closeEditor (part);
-		std::unique_ptr<Plug> old;
-		bool found = false;
-		engine.with ([&] (auto& tracks) {
-			for (auto& t : tracks)
-				if (t->part == part)
-				{
-					found = true;
-					old = std::move (t->instrument);
-					t->instrument = std::move (next);
-					t->sounding = {};
-					t->suonatore->performEdit (SoundParam, t->instrument ? 0.0 : 1.0);
-				}
-		});
-		if (!found)
+		if (!current)
 		{
-			error ("no part " + part);
-			return;
+			closeEditor (part);
+			std::unique_ptr<Plug> old;
+			bool found = false;
+			engine.with ([&] (auto& tracks) {
+				for (auto& t : tracks)
+					if (t->part == part)
+					{
+						found = true;
+						old = std::move (t->instrument);
+						t->instrument = std::move (next);
+						t->sounding = {};
+						t->suonatore->performEdit (SoundParam, t->instrument ? 0.0 : 1.0);
+					}
+			});
+			if (!found)
+			{
+				error ("no part " + part);
+				return;
+			}
+			old.reset ();
 		}
-		old.reset ();
-		if (path.empty ())
-			rig.erase (part);
+		std::string name;
+		if (Plug* now = instrumentOf (part))
+		{
+			name = now->name ();
+			rig[part] = {now->path (), now->uid (), name, sound};
+		}
 		else
-		{
-			std::string name;
-			std::string id;
-			engine.with ([&] (auto& tracks) { for (auto& t : tracks) if (t->part == part && t->instrument) { name = t->instrument->name (); id = t->instrument->uid (); } });
-			rig[part] = {path, id, name};
-		}
+			rig.erase (part);
 		writeRig ();
+		const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
 		char line[64];
 		std::snprintf (line, sizeof line, "%.0f", ms);
-		say ("{\"event\":\"loaded\",\"part\":" + quote (part) + ",\"name\":" + quote (path.empty () ? std::string () : rig[part].name) + ",\"ms\":" + line + "}");
+		say ("{\"event\":\"loaded\",\"part\":" + quote (part) + ",\"name\":" + quote (name) + ",\"sound\":" + quote (sound) + ",\"ms\":" + line +
+		     ",\"kept\":" + (current ? "true" : "false") + ",\"restored\":" + (restored ? "true" : "false") + ",\"problem\":" + quote (problem) + "}");
 		if (show && !path.empty ())
 			edit (part);
+	}
+
+	// The part's saved sounds: the .vstpresets of its instrument's class.
+	void presets (const std::string& part)
+	{
+		Plug* p = instrumentOf (part);
+		std::string list;
+		if (p)
+			for (auto& s : presetsOf (p->presetClass ()))
+				list += std::string (list.empty () ? "" : ",") + "{\"name\":" + quote (s.name) + ",\"file\":" + quote (s.file) + "}";
+		say ("{\"event\":\"presets\",\"part\":" + quote (part) + ",\"instrument\":" + quote (p ? p->name () : std::string ()) + ",\"list\":[" + list + "]}");
+	}
+
+	// The part's instrument as it now is, as a sound of that name (a .vstpreset where VST3 keeps the user's: Cubase and
+	// REAPER list it too); the rig keeps it as that sound.
+	void savePreset (const std::string& part, const std::string& name)
+	{
+		Plug* p = instrumentOf (part);
+		std::string bytes;
+		if (!p || !p->savePreset (bytes))
+		{
+			error (part + ": " + (p ? "its sound could not be saved" : "no instrument"));
+			return;
+		}
+		const fs::path file = fs::u8path (presetFolder (p->vendor (), p->name ())) / fs::u8path (fileName (name) + ".vstpreset");
+		if (!writeFile (file, bytes))
+		{
+			error ("the sound could not be written: " + utf8 (file));
+			return;
+		}
+		const std::string sound = p->name () + "/" + name;
+		rig[part] = {p->path (), p->uid (), p->name (), sound};
+		writeRig ();
+		save (part);
+		say ("{\"event\":\"presetSaved\",\"part\":" + quote (part) + ",\"sound\":" + quote (sound) + ",\"file\":" + quote (utf8 (file)) + "}");
 	}
 
 	void edit (const std::string& part)
@@ -548,7 +632,7 @@ private:
 	// The rig (§2): which instrument each part plays, and each one's state beside it.
 	struct RigPart
 	{
-		std::string path, uid, name;
+		std::string path, uid, name, sound;   // sound: the `sound` its state is of
 	};
 	std::map<std::string, RigPart> rig;
 
@@ -560,7 +644,7 @@ private:
 		if (!readFile (rigFolder / "rig.json", text) || !json::parse (text, v))
 			return;
 		for (auto& [part, p] : v["parts"].object)
-			rig[part] = {p["plugin"].str (), p["uid"].str (), p["name"].str ()};
+			rig[part] = {p["plugin"].str (), p["uid"].str (), p["name"].str (), p["sound"].str ()};
 	}
 
 	void writeRig ()
@@ -571,7 +655,7 @@ private:
 		bool first = true;
 		for (auto& [part, p] : rig)
 		{
-			s += std::string (first ? "" : ",") + "\n    " + quote (part) + ": { \"plugin\": " + quote (p.path) + ", \"uid\": " + quote (p.uid) + ", \"name\": " + quote (p.name) + " }";
+			s += std::string (first ? "" : ",") + "\n    " + quote (part) + ": { \"plugin\": " + quote (p.path) + ", \"uid\": " + quote (p.uid) + ", \"name\": " + quote (p.name) + ", \"sound\": " + quote (p.sound) + " }";
 			first = false;
 		}
 		s += "\n  }\n}\n";

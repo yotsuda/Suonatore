@@ -23,6 +23,11 @@ struct Track
 	std::unique_ptr<Plug> instrument;
 	std::array<bool, 128> sounding {};   // the instrument's notes on (let go when it is taken away)
 	std::atomic<float> peak {0};         // the loudest sample since it was last asked (`level`)
+	// A note heard as its sound is chosen (`audition`): the key asked for (-1: none) and how long; the device's thread
+	// plays it into the instrument and lets it go.
+	std::atomic<int> auditionKey {-1}, auditionMs {600};
+	int auditionNote = -1;
+	double auditionLeft = 0;   // samples
 };
 
 class Engine

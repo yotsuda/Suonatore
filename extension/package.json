@@ -47,6 +47,10 @@
       {
         "command": "suonatore.closeInstruments",
         "title": "Suonatore: Close the VST Instruments (Prototype)"
+      },
+      {
+        "command": "suonatore.saveSound",
+        "title": "Suonatore: Save the Part's Sound (Prototype)"
       }
     ],
     "menus": {
@@ -61,6 +65,10 @@
         {
           "command": "suonatore.setUpDaw",
           "when": "suonatore.dawFound"
+        },
+        {
+          "command": "suonatore.saveSound",
+          "when": "false"
         }
       ]
     },

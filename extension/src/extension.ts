@@ -13,8 +13,8 @@ import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
 import { showGuide } from './guidePanel.ts';
-import { Host, hostProgram, rigFolder, songMessage, type Instrument } from './host.ts';
-import { installPlugin, vst3Folder } from './plugin.ts';
+import { setUpInstruments } from './instruments.ts';
+import { installPlugin } from './plugin.ts';
 import { Session } from './server.ts';
 import { TempoWarning, barAt, tempoDifference } from './tempoCheck.ts';
 import { registeredPrograms } from './dawRegistry.ts';
@@ -34,6 +34,8 @@ interface LilySharpLink {
     /** The stems (Lily# docs/stems-api-design.md): the voices as audio for the voices' tracks. */
     renderStems?(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
     onDidChangeStems?: vscode.Event<vscode.Uri>;
+    /** What steps a part's `sound "PLUGIN/SOUND"` (owner's request 2026-12-01; a Lily# before it has none). */
+    setSoundStepper?(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
 }
 
 let session: Session | undefined;
@@ -445,124 +447,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     });
     context.subscriptions.push({ dispose: () => autoTempo?.dispose() });
 
-    // The instruments without a DAW (host.ts, docs/host-design.md — a prototype): suonatore-host plays the .lys, a VST3
-    // instrument per part (or Suonatore's own sound font), and the preview's Play plays it.
-    let host: { host: Host; uri: vscode.Uri; key: string } | undefined;
-    let instruments: Instrument[] | undefined;
-    const activeLys = () => {
-        const editor = vscode.window.activeTextEditor;
-        const doc = editor?.document.languageId === 'lilysharp' ? editor.document
-            : vscode.workspace.textDocuments.find(d => d.languageId === 'lilysharp' && d.uri.scheme === 'file');
-        return doc?.uri.scheme === 'file' ? doc.uri : undefined;
-    };
-    const closeHost = () => {
-        if (!host) { return; }
-        api.setDawPlayer?.(host.uri, undefined);
-        host.host.dispose();
-        host = undefined;
-    };
-    const openHost = async (uri: vscode.Uri): Promise<Host | undefined> => {
-        const key = pathKey(uri.fsPath);
-        if (host?.key === key && host.host.alive) { return host.host; }
-        closeHost();
-        const program = hostProgram(context.extensionPath);
-        const bundle = path.join(vst3Folder(), 'Suonatore.vst3');
-        if (!program) { void vscode.window.showErrorMessage('Suonatore: no suonatore-host.exe in this build.'); return undefined; }
-        if (!fs.existsSync(bundle)) { void vscode.window.showErrorMessage(`Suonatore: the plugin is not installed (${bundle}).`); return undefined; }
-        const song = await api.song(uri);
-        if (song.Error) { void vscode.window.showErrorMessage(`Suonatore: the score has errors — ${song.Error}`); return undefined; }
-        const h = new Host(program, bundle, log);
-        h.onEvent = e => {
-            if (e.event === 'log') { log(`host: ${String(e.text)}`); }
-            if (e.event === 'error') { log(`host: ${String(e.message)}`); void vscode.window.showWarningMessage(`Suonatore Host: ${String(e.message)}`); }
-        };
-        h.onExit = code => {
-            log(`host: ended (${code})`);
-            if (host?.host === h) { api.setDawPlayer?.(uri, undefined); host = undefined; }
-        };
-        try {
-            const ready = await h.ready;
-            log(`host: ${ready.sampleRate} Hz, blocks of ${ready.block}, ${ready.latencyMs} ms to the speakers`);
-            await h.ask({ cmd: 'open', lys: uri.fsPath, score: null, rig: rigFolder(uri.fsPath), ...songMessage(song) }, 'opened');
-        } catch (e) {
-            h.dispose();
-            void vscode.window.showErrorMessage(`Suonatore Host could not start — ${e instanceof Error ? e.message : String(e)}`);
-            return undefined;
-        }
-        host = { host: h, uri, key };
-        api.setDawPlayer?.(uri, {
-            name: 'Suonatore',
-            play: (q, to, repeat) => h.send({ cmd: 'play', q, to: to ?? null, repeat: repeat === true }),
-            loop: (q, to, repeat) => h.send({ cmd: 'loop', q, to, repeat }),
-            pause: () => h.send({ cmd: 'pause' }),
-            stop: () => h.send({ cmd: 'stop' }),
-        });
-        return h;
-    };
-    context.subscriptions.push(
-        { dispose: closeHost },
-        // The song changed: its map and its parts to the host (the notes go to its plugins as to a DAW's).
-        api.onDidChangeSong(uri => {
-            const h = host;
-            if (!h || uri.scheme !== 'file' || pathKey(uri.fsPath) !== h.key) { return; }
-            void api.song(uri).then(song => { if (!song.Error) { h.host.send({ cmd: 'song', ...songMessage(song) }); } }, () => undefined);
-        }),
-        vscode.commands.registerCommand('suonatore.playWithInstruments', async () => {
-            const uri = activeLys();
-            if (!uri) { void vscode.window.showWarningMessage('Suonatore: open a .lys first.'); return; }
-            if (await openHost(uri)) {
-                vscode.window.setStatusBarMessage(`$(play) Suonatore: the preview's Play plays ${path.basename(uri.fsPath)} through its instruments`, 5000);
-            }
-        }),
-        // (a test names the part and the instrument, and keeps its window shut)
-        vscode.commands.registerCommand('suonatore.chooseInstrument', async (part?: string, named?: string, show = true) => {
-            const uri = activeLys();
-            if (!uri) { void vscode.window.showWarningMessage('Suonatore: open a .lys first.'); return; }
-            const h = await openHost(uri);
-            if (!h) { return; }
-            if (!part) {
-                const song = await api.song(uri);
-                part = (await vscode.window.showQuickPick(song.Parts.map(p => ({ label: p.Name, description: p.Muted ? 'muted' : undefined })), { title: 'Suonatore: an instrument for which part?' }))?.label;
-                if (!part) { return; }
-            }
-            if (!instruments) {
-                const found = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Suonatore: looking for VST3 instruments…' },
-                    () => h.ask({ cmd: 'scan' }, 'instruments'));
-                instruments = found.list as Instrument[];
-                for (const p of found.problems as string[]) { log(`host: ${p}`); }
-                log(`host: ${instruments.length} instrument(s) found in ${found.ms} ms`);
-            }
-            const choices = [
-                { label: 'Lily#\'s sound font', description: 'no instrument', i: undefined as Instrument | undefined },
-                ...instruments.map(i => ({ label: i.name, description: i.vendor, i })),
-            ];
-            const choice = named !== undefined ? choices.find(c => c.i?.name === named || (named === '' && !c.i))
-                : await vscode.window.showQuickPick(choices, { title: `Suonatore: ${part} plays through…` });
-            if (!choice) { return; }
-            try {
-                const loaded = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Suonatore: loading ${choice.label}…` },
-                    () => h.ask({ cmd: 'assign', part, plugin: choice.i?.path ?? null, uid: choice.i?.uid ?? null, show }, 'loaded'));
-                log(`host: ${part} — ${choice.label} (${loaded.ms} ms)`);
-                return loaded;
-            } catch (e) {
-                void vscode.window.showErrorMessage(`Suonatore: ${choice.label} could not be loaded — ${e instanceof Error ? e.message : String(e)}`);
-            }
-        }),
-        vscode.commands.registerCommand('suonatore.showInstrument', async () => {
-            const uri = activeLys();
-            if (!uri) { return; }
-            const h = await openHost(uri);
-            if (!h) { return; }
-            const song = await api.song(uri);
-            const part = (await vscode.window.showQuickPick(song.Parts.map(p => p.Name), { title: 'Suonatore: show which part\'s instrument?' }));
-            if (part) { h.send({ cmd: 'edit', part }); }
-        }),
-        vscode.commands.registerCommand('suonatore.closeInstruments', closeHost),
-        // What a test reads: the host's state; and a command to it, answered by `event`.
-        vscode.commands.registerCommand('suonatore._host', () => host ? { lys: host.uri.fsPath, alive: host.host.alive } : null),
-        vscode.commands.registerCommand('suonatore._hostAsk', (command: Record<string, unknown>, event?: string) =>
-            !host ? null : event ? host.host.ask(command, event) : (host.host.send(command), true)),
-    );
+    // The instruments without a DAW (instruments.ts, docs/host-design.md — a prototype).
+    setUpInstruments(context, api, log, pathKey);
 
     context.subscriptions.push(vscode.commands.registerCommand('suonatore.showTracks', async () => {
         const tracks = session?.hub.tracks() ?? [];

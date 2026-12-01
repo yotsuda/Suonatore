@@ -2,11 +2,21 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <knownfolders.h>
+#include <shlobj.h>
+
 #include "public.sdk/source/common/memorystream.h"
+#include "public.sdk/source/vst/vstpresetfile.h"
 #include "pluginterfaces/vst/ivstmidicontrollers.h"
+#include "pluginterfaces/vst/ivstunits.h"
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -99,6 +109,7 @@ std::unique_ptr<Plug> Plug::load (const std::string& path, const std::string& ui
 	p->module = m;
 	p->modulePath = path;
 	p->className = info->name ();
+	p->vendorName = info->vendor ();
 	p->classId = info->ID ();
 	p->provider = owned (new PlugProvider (factory, *info, true));
 	if (!p->provider->initialize ())
@@ -275,6 +286,147 @@ void Plug::controller (int number, int value, int offset)
 	int32 index = 0;
 	if (IParamValueQueue* q = inParams.addParameterData (ccParam[static_cast<size_t> (number)], index))
 		q->addPoint (offset, value / 127.0, index);
+}
+
+std::string Plug::presetClass () const
+{
+	char buf[40] {};
+	FUID::fromTUID (classId.data ()).toString (buf);
+	return buf;
+}
+
+bool Plug::savePreset (std::string& out)
+{
+	MemoryStream s;
+	if (!PresetFile::savePreset (&s, FUID::fromTUID (classId.data ()), component, edit))
+		return false;
+	out = bytes (s);
+	return true;
+}
+
+bool Plug::loadPreset (const std::string& in)
+{
+	MemoryStream s (const_cast<char*> (in.data ()), static_cast<TSize> (in.size ()));
+	return PresetFile::loadPreset (&s, FUID::fromTUID (classId.data ()), component, edit);
+}
+
+namespace {
+
+std::filesystem::path knownFolder (REFKNOWNFOLDERID id)
+{
+	PWSTR p = nullptr;
+	std::filesystem::path out;
+	if (SUCCEEDED (SHGetKnownFolderPath (id, 0, nullptr, &p)))
+		out = p;
+	CoTaskMemFree (p);
+	return out;
+}
+
+std::string utf8Path (const std::filesystem::path& p)
+{
+	const auto s = p.u8string ();
+	return std::string (reinterpret_cast<const char*> (s.data ()), s.size ());
+}
+
+/** A file name's characters Windows refuses, as _. */
+std::string safe (std::string s)
+{
+	for (auto& c : s)
+		if (static_cast<unsigned char> (c) < 32 || std::string ("<>:\"/\\|?*").find (c) != std::string::npos)
+			c = '_';
+	return s;
+}
+
+} // namespace
+
+std::vector<PresetInfo> presetsOf (const std::string& presetClass)
+{
+	namespace fs = std::filesystem;
+	std::vector<PresetInfo> found;
+	std::vector<std::string> names;
+	for (auto id : {&FOLDERID_Documents, &FOLDERID_RoamingAppData, &FOLDERID_ProgramData})
+	{
+		const fs::path root = knownFolder (*id) / L"VST3 Presets";
+		std::error_code ec;
+		if (!fs::is_directory (root, ec))
+			continue;
+		for (auto it = fs::recursive_directory_iterator (root, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator (); it.increment (ec))
+		{
+			if (!it->is_regular_file (ec) || lower (it->path ().extension ().string ()) != ".vstpreset")
+				continue;
+			// The header: "VST3", a version (4 bytes), the class in 32 hex digits.
+			char head[40] {};
+			std::ifstream f (it->path (), std::ios::binary);
+			if (!f.read (head, sizeof head) || std::string (head, 4) != "VST3")
+				continue;
+			if (lower (std::string (head + 8, 32)) != lower (presetClass))
+				continue;
+			const auto stem = it->path ().stem ().u8string ();
+			std::string name (reinterpret_cast<const char*> (stem.data ()), stem.size ());
+			if (std::find (names.begin (), names.end (), name) != names.end ())
+				continue;
+			names.push_back (name);
+			found.push_back ({name, utf8Path (it->path ())});
+		}
+	}
+	std::sort (found.begin (), found.end (), [] (auto& a, auto& b) { return lower (a.name) < lower (b.name); });
+	return found;
+}
+
+std::string presetFolder (const std::string& vendor, const std::string& plugin)
+{
+	return utf8Path (knownFolder (FOLDERID_Documents) / L"VST3 Presets" / std::filesystem::u8path (safe (vendor)) / std::filesystem::u8path (safe (plugin)));
+}
+
+std::string Plug::programsJson ()
+{
+	auto utf8 = [] (const TChar* s) {
+		std::string out;
+		for (; s && *s; ++s)
+		{
+			const uint32_t c = static_cast<uint16_t> (*s);
+			if (c < 0x80) out += static_cast<char> (c);
+			else if (c < 0x800) { out += static_cast<char> (0xC0 | (c >> 6)); out += static_cast<char> (0x80 | (c & 0x3F)); }
+			else { out += static_cast<char> (0xE0 | (c >> 12)); out += static_cast<char> (0x80 | ((c >> 6) & 0x3F)); out += static_cast<char> (0x80 | (c & 0x3F)); }
+		}
+		return out;
+	};
+	auto quote = [] (const std::string& s) {
+		std::string o = "\"";
+		for (char c : s) { if (c == '"' || c == '\\') o += '\\'; if (static_cast<unsigned char> (c) >= 32) o += c; }
+		return o + "\"";
+	};
+	std::string lists = "[";
+	if (auto units = U::cast<IUnitInfo> (edit))
+	{
+		for (int32 i = 0; i < units->getProgramListCount (); ++i)
+		{
+			ProgramListInfo info {};
+			if (units->getProgramListInfo (i, info) != kResultOk)
+				continue;
+			std::string names;
+			for (int32 p = 0; p < info.programCount; ++p)
+			{
+				String128 n {};
+				units->getProgramName (info.id, p, n);
+				names += std::string (p ? "," : "") + quote (utf8 (n));
+			}
+			lists += std::string (lists.size () > 1 ? "," : "") + "{\"id\":" + std::to_string (info.id) + ",\"name\":" + quote (utf8 (info.name)) +
+			         ",\"count\":" + std::to_string (info.programCount) + ",\"programs\":[" + names + "]}";
+		}
+	}
+	lists += "]";
+	std::string params = "[";
+	if (edit)
+		for (int32 i = 0; i < edit->getParameterCount (); ++i)
+		{
+			ParameterInfo info {};
+			if (edit->getParameterInfo (i, info) == kResultOk && (info.flags & ParameterInfo::kIsProgramChange))
+				params += std::string (params.size () > 1 ? "," : "") + "{\"id\":" + std::to_string (info.id) + ",\"title\":" + quote (utf8 (info.title)) +
+				          ",\"steps\":" + std::to_string (info.stepCount) + ",\"unit\":" + std::to_string (info.unitId) + "}";
+		}
+	params += "]";
+	return "{\"lists\":" + lists + ",\"programChange\":" + params + ",\"parameters\":" + std::to_string (edit ? edit->getParameterCount () : 0) + "}";
 }
 
 IPlugView* Plug::createView ()
