@@ -23,10 +23,17 @@ test('each instrument, then its saved sounds; a drum instrument for a drum part 
 test('the caret inside a sound\'s quotes: where the value starts, and its closing quote', () => {
     const text = 'part vn { clef treble  sound "HAL" }\n';
     const caret = text.indexOf('HAL') + 3;
-    assert.deepEqual(soundValueAt(text, caret), { start: text.indexOf('HAL'), close: caret });
-    assert.deepEqual(soundValueAt('part vn { sound "', 17), { start: 17, close: null });
+    assert.deepEqual(soundValueAt(text, caret), { start: text.indexOf('HAL'), close: caret, quoted: true });
+    assert.deepEqual(soundValueAt('part vn { sound "', 17), { start: 17, close: null, quoted: true });
     assert.equal(soundValueAt('title "sound', 12), null);
     assert.equal(soundValueAt('part vn { clef treble ', 22), null);
+});
+
+test('after `sound ` with no quote yet: the choices too, written with their quotes (owner\'s request 2026-12-01)', () => {
+    assert.deepEqual(soundValueAt('part vn {\n  sound ', 18), { start: 18, close: null, quoted: false });
+    assert.deepEqual(soundValueAt('part vn {\n  sound HAL', 21), { start: 18, close: null, quoted: false });
+    assert.equal(soundValueAt('part vn {\n  sound', 17), null);           // (the word itself: Lily#'s keyword completion)
+    assert.equal(soundValueAt('part vn {\n  sounds ', 19), null);
 });
 
 test('a drum part: clef percussion, or the kit\'s channel', () => {

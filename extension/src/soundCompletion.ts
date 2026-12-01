@@ -26,16 +26,20 @@ export function soundChoices(instruments: readonly KnownInstrument[], saved: Rea
     return out;
 }
 
-/** Where the caret stands inside a `sound "…"`: the value typed so far starts at `start` (the offset after the quote), and its
- *  closing quote, if written, is at `close`; null when the caret is not inside one. */
-export function soundValueAt(text: string, offset: number): { start: number; close: number | null } | null {
+/** Where the caret stands for a `sound` value: inside `sound "…"` — the value typed so far starts at `start` (the offset after the
+ *  quote), and its closing quote, if written, is at `close` — or after `sound ` with no quote yet (owner's request 2026-12-01:
+ *  Ctrl+Space there lists the instruments too), `quoted` false, the choice then written with its quotes. Null elsewhere. */
+export function soundValueAt(text: string, offset: number): { start: number; close: number | null; quoted: boolean } | null {
     const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
-    const m = /(^|[\s{;])sound[ \t]+"([^"\n]*)$/.exec(text.slice(lineStart, offset));
+    const before = text.slice(lineStart, offset);
+    const bare = /(^|[\s{;])sound[ \t]+([^\s"{};]*)$/.exec(before);
+    if (bare) { return { start: offset - bare[2].length, close: null, quoted: false }; }
+    const m = /(^|[\s{;])sound[ \t]+"([^"\n]*)$/.exec(before);
     if (!m) { return null; }
     const start = offset - m[2].length;
     const close = text.indexOf('"', offset);
     const eol = text.indexOf('\n', offset);
-    return { start, close: close >= 0 && (eol < 0 || close < eol) ? close : null };
+    return { start, close: close >= 0 && (eol < 0 || close < eol) ? close : null, quoted: true };
 }
 
 /** A part header that makes a drum part: `clef percussion`, or the kit's channel (`midiChannel 10`). */

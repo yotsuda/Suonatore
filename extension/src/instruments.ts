@@ -377,6 +377,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 const item = new vscode.CompletionItem(c.value, c.instrument ? vscode.CompletionItemKind.Module : vscode.CompletionItemKind.Value);
                 item.detail = c.detail;
                 item.range = { inserting, replacing };
+                // (after `sound ` with no quote yet: written with its quotes, matched on the name typed so far)
+                if (!at.quoted) { item.insertText = JSON.stringify(c.value); item.filterText = c.value; }
                 item.sortText = String(i).padStart(5, '0');
                 // A sound chosen is heard (owner's request 2026-12-01), as a step key's is; an instrument alone has none yet.
                 if (!c.instrument) { item.command = { title: 'Hear it', command: 'suonatore._hearSound', arguments: [doc.uri, header.part, c.value] }; }
