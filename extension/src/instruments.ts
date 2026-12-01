@@ -313,13 +313,20 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     const read = since();
                     const kind = soundKind(p.sound.name, attributes, isDrumInstrument(inst));
                     r.host.send({ cmd: 'audition', part: p.part, notes: later(auditionNotes(kind, auditionKey(r.song, p.part)), AFTER_LOAD_MS) });
-                    log(`step: ${p.part} — ${p.value}: host ${hostReady} ms, its turn ${turn} ms, loaded ${loadedAt} ms (the host's load ${String(loaded.ms)} ms: ${loadParts(loaded)}), `
+                    log(`hear: ${p.part} — ${p.value}: host ${hostReady} ms, its turn ${turn} ms, loaded ${loadedAt} ms (the host's load ${String(loaded.ms)} ms: ${loadParts(loaded)}), `
                         + `file read ${read} ms, audition sent ${since()} ms (heard ${AFTER_LOAD_MS} ms after)`);
                 }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
             }
         } finally {
             following = false;
         }
+    };
+    /** A sound given a part and heard (the step keys', the `sound "…"` completion's): the host told it now, before the text
+     *  says it — its own song sync leaves the part to this — loaded, and heard in what suits it. */
+    const hear = (lys: vscode.Uri, part: string, plugin: string, value: string, sound: SavedSound) => {
+        if (running?.key === pathKey(lys.fsPath)) { running.applied.set(part, value); }
+        pending.set(`${pathKey(lys.fsPath)}\n${part}`, { lys, part, plugin, value, sound, at: Date.now() });
+        void follow();
     };
     api.setSoundStepper({
         step: async (lys, part, current, direction, semitone) => {
@@ -332,10 +339,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const i = stepIndex(list.map(s => s.name), preset, direction, semitone);
             if (i === null) { return { value: null, message: `sound "${current}": already the ${direction > 0 ? 'first' : 'last'} of ${list.length}` }; }
             const value = soundValue(plugin, list[i].name);
-            // (the host's own song sync leaves it to this: it is told the sound now, before the text says it)
-            if (running?.key === pathKey(lys.fsPath)) { running.applied.set(part, value); }
-            pending.set(`${pathKey(lys.fsPath)}\n${part}`, { lys, part, plugin, value, sound: list[i], at: Date.now() });
-            void follow();
+            hear(lys, part, plugin, value, list[i]);
             return { value, message: `sound "${value}": ${i + 1} of ${list.length}` };
         },
     });
@@ -364,10 +368,17 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 item.detail = c.detail;
                 item.range = { inserting, replacing };
                 item.sortText = String(i).padStart(5, '0');
+                // A sound chosen is heard (owner's request 2026-12-01), as a step key's is; an instrument alone has none yet.
+                if (!c.instrument) { item.command = { title: 'Hear it', command: 'suonatore._hearSound', arguments: [doc.uri, header.part, c.value] }; }
                 return item;
             });
         },
-    }, '"', '/'));
+    }, '"', '/'),
+    vscode.commands.registerCommand('suonatore._hearSound', async (lys: vscode.Uri, part: string, value: string) => {
+        const { plugin, preset } = parseSound(value);
+        const sound = (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase());
+        if (sound) { hear(lys, part, plugin, soundValue(plugin, sound.name), sound); }
+    }));
 
     // The lenses above a part: with a `sound`, its instrument's window and Save Sound (the host started if it is not);
     // without one, a VST instrument for it.
