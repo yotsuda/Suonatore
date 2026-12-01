@@ -42,6 +42,16 @@ export function soundKind(name: string, a: SoundAttributes | null, drumInstrumen
     return 'single';
 }
 
+/** How long after a sound is loaded its audition begins (ms): HALion Sonic, a sound just loaded into it, sounded the first
+ *  note 165–190 ms late and the rest on time — four notes handed evenly were heard 150, 320, 320 ms apart (owner's report
+ *  2026-12-01; measured with the host's trace, Lab stepped.ts). */
+export const AFTER_LOAD_MS = 300;
+
+/** The notes, all `ms` later. */
+export function later(notes: AuditionNote[], ms: number): AuditionNote[] {
+    return notes.map(([k, at, len]) => [k, at + ms, len]);
+}
+
 /** The silence between notes struck apart (ms): enough for a mono synth to strike the next anew. */
 export const APART_GAP_MS = 40;
 

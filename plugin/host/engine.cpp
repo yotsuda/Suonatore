@@ -1,6 +1,7 @@
 #include "engine.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include "pluginterfaces/vst/ivstevents.h"
@@ -135,6 +136,8 @@ void Engine::renderBlock (float* out, int n)
 		if (track->traceLeft > 0 && track->trace.size () < track->trace.capacity ())
 		{
 			track->trace.push_back (pk);
+			if (track->traceWall.size () < track->traceWall.capacity ())
+				track->traceWall.push_back (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now ().time_since_epoch ()).count ());
 			--track->traceLeft;
 		}
 	}

@@ -1,7 +1,7 @@
 // What is heard as a sound is chosen (src/audition.ts): the kind from what the sound says, the notes for the kind.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { auditionNotes, soundKind } from '../src/audition.ts';
+import { auditionNotes, later, soundKind } from '../src/audition.ts';
 
 const attrs = (category: string | null, subCategory: string | null, character: string | null, gm: number | null) => ({ category, subCategory, character, gmProgram: gm });
 
@@ -37,4 +37,6 @@ test('the notes: low strings apart for a bass, a power chord, an open chord stru
     assert.ok(chord.every((n, i) => n[1] === i * 35 && n[1] + n[2] === 1600));   // (struck in turn, let go together)
     assert.ok(auditionNotes('drums').some(n => n[0] === 36) && auditionNotes('drums').some(n => n[0] === 38));
     assert.deepEqual(auditionNotes('single', 55), [[55, 0, 800]]);
+    // After a load, all later by the same: the spacing kept.
+    assert.deepEqual(later(auditionNotes('bass'), 300).map(n => n[1]), [300, 620, 940, 1260]);
 });

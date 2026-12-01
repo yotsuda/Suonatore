@@ -34,6 +34,7 @@ struct Track
 	// A trace (`trace`, for the tests): the loudest sample of each block it sounds, for so many blocks; and the blocks at
 	// which the audition's notes began.
 	std::vector<float> trace;
+	std::vector<double> traceWall;   // when each block was rendered (ms on the steady clock): a stall shows as a gap
 	size_t traceLeft = 0;
 	std::vector<std::pair<size_t, int>> traceOns;   // (the block's index in the trace, the key)
 };

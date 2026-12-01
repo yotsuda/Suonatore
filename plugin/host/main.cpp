@@ -318,6 +318,8 @@ public:
 					{
 						t->trace.clear ();
 						t->trace.reserve (blocks);
+						t->traceWall.clear ();
+						t->traceWall.reserve (blocks);
 						t->traceOns.clear ();
 						t->traceOns.reserve (64);
 						t->traceLeft = blocks;
@@ -326,11 +328,17 @@ public:
 		}
 		else if (cmd == "traceGet")
 		{
-			std::string peaks, ons;
+			std::string peaks, ons, wall;
 			engine.with ([&] (auto& tracks) {
 				for (auto& t : tracks)
 					if (t->part == m["part"].str ())
 					{
+						for (size_t i = 0; i < t->traceWall.size (); ++i)
+						{
+							char b[32];
+							std::snprintf (b, sizeof b, "%s%.2f", i ? "," : "", t->traceWall[i] - t->traceWall[0]);
+							wall += b;
+						}
 						for (size_t i = 0; i < t->trace.size (); ++i)
 						{
 							char b[24];
@@ -343,7 +351,7 @@ public:
 			});
 			char head[96];
 			std::snprintf (head, sizeof head, "{\"event\":\"trace\",\"blockMs\":%.4f,\"heldOff\":%d,", 1000.0 * Engine::Block / engine.sampleRate (), engine.heldOff ());
-			say (std::string (head) + "\"peaks\":[" + peaks + "],\"ons\":[" + ons + "]}");
+			say (std::string (head) + "\"peaks\":[" + peaks + "],\"ons\":[" + ons + "],\"wall\":[" + wall + "]}");
 		}
 		else if (cmd == "closeEditor")
 		{

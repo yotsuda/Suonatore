@@ -12,7 +12,7 @@ import type { LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
 import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } from './stateName.ts';
-import { auditionNotes, soundKind } from './audition.ts';
+import { AFTER_LOAD_MS, auditionNotes, later, soundKind } from './audition.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri): Promise<LinkSong>;
@@ -259,7 +259,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 let attributes = null;
                 try { attributes = soundOfState(presetComponent(await fs.promises.readFile(list[i].file))).attributes; } catch { /* its name alone */ }
                 const kind = soundKind(list[i].name, attributes, isDrumInstrument(inst));
-                r.host.send({ cmd: 'audition', part, notes: auditionNotes(kind, auditionKey(song, part)) });
+                // (a little after the load: the sound just loaded sounds its first note late — audition.ts AFTER_LOAD_MS)
+                r.host.send({ cmd: 'audition', part, notes: later(auditionNotes(kind, auditionKey(song, part)), AFTER_LOAD_MS) });
                 return { value, message: `sound "${value}": ${i + 1} of ${list.length}` };
             });
         },
