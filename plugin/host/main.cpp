@@ -1,0 +1,725 @@
+// suonatore-host (docs/host-design.md): a small DAW for one .lys — per part, Suonatore playing it into a VST3
+// instrument (or through its own sound font), mixed to the sound card. VS Code's Suonatore drives it: one JSON
+// command a line on stdin, one JSON event a line on stdout (§3). The main thread runs the windows (the instruments'
+// own) and the commands; the device's thread renders.
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <ole2.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <deque>
+#include <functional>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+
+#include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
+#include "public.sdk/source/vst/hosting/hostclasses.h"
+#include "public.sdk/source/vst/hosting/plugprovider.h"
+#include "public.sdk/source/vst/utility/stringconvert.h"
+
+#include "engine.h"
+#include "json.h"
+#include "wasapi.h"
+
+using namespace Steinberg;
+using namespace Steinberg::Vst;
+namespace fs = std::filesystem;
+using suonatore::json::Value;
+using suonatore::json::quote;
+
+namespace suonatore::host {
+namespace {
+
+constexpr UINT WM_COMMANDS = WM_APP + 1;
+constexpr ParamID SoundParam = 0;   // Suonatore's own sound (plugin.h)
+
+class HostApp : public HostApplication
+{
+public:
+	tresult PLUGIN_API getName (String128 name) override
+	{
+		return StringConvert::convert ("Suonatore Host", name) ? kResultTrue : kInternalError;
+	}
+};
+
+std::mutex sayLock;
+void say (const std::string& json)
+{
+	std::lock_guard<std::mutex> g (sayLock);
+	std::fwrite (json.data (), 1, json.size (), stdout);
+	std::fputc ('\n', stdout);
+	std::fflush (stdout);
+}
+void log (const std::string& text) { say ("{\"event\":\"log\",\"text\":" + quote (text) + "}"); }
+void error (const std::string& text) { say ("{\"event\":\"error\",\"message\":" + quote (text) + "}"); }
+
+std::string utf8 (const fs::path& p)
+{
+	const auto s = p.u8string ();
+	return std::string (reinterpret_cast<const char*> (s.data ()), s.size ());
+}
+
+std::wstring wide (const std::string& s)
+{
+	const int n = MultiByteToWideChar (CP_UTF8, 0, s.data (), static_cast<int> (s.size ()), nullptr, 0);
+	std::wstring w (static_cast<size_t> (n), L'\0');
+	MultiByteToWideChar (CP_UTF8, 0, s.data (), static_cast<int> (s.size ()), w.data (), n);
+	return w;
+}
+
+bool readFile (const fs::path& p, std::string& out)
+{
+	std::ifstream f (p, std::ios::binary);
+	if (!f)
+		return false;
+	std::ostringstream s;
+	s << f.rdbuf ();
+	out = s.str ();
+	return true;
+}
+
+bool writeFile (const fs::path& p, const std::string& data)
+{
+	std::error_code ec;
+	fs::create_directories (p.parent_path (), ec);
+	const fs::path tmp = p.string () + ".tmp";
+	{
+		std::ofstream f (tmp, std::ios::binary | std::ios::trunc);
+		if (!f)
+			return false;
+		f.write (data.data (), static_cast<std::streamsize> (data.size ()));
+		if (!f)
+			return false;
+	}
+	fs::rename (tmp, p, ec);
+	return !ec;
+}
+
+/** A part's name as a file's: the characters Windows refuses, and control characters, as _. */
+std::string fileName (const std::string& part)
+{
+	std::string s;
+	for (unsigned char c : part)
+		s += (c < 32 || std::string ("<>:\"/\\|?*").find (static_cast<char> (c)) != std::string::npos) ? '_' : static_cast<char> (c);
+	return s.empty () ? "_" : s;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// An instrument's window: the plugin's own view in a window of ours.
+
+struct Editor : public IPlugFrame
+{
+	HWND hwnd = nullptr;
+	IPtr<IPlugView> view;
+	std::string part;
+	std::function<void (Editor*)> closed;
+
+	tresult PLUGIN_API resizeView (IPlugView* v, ViewRect* r) override
+	{
+		if (!r || v != view.get () || !hwnd)
+			return kInvalidArgument;
+		RECT rc {0, 0, r->getWidth (), r->getHeight ()};
+		AdjustWindowRectExForDpi (&rc, GetWindowLong (hwnd, GWL_STYLE), FALSE, GetWindowLong (hwnd, GWL_EXSTYLE), GetDpiForWindow (hwnd));
+		SetWindowPos (hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		view->onSize (r);
+		return kResultTrue;
+	}
+	tresult PLUGIN_API queryInterface (const TUID iid, void** obj) override
+	{
+		if (FUnknownPrivate::iidEqual (iid, IPlugFrame::iid) || FUnknownPrivate::iidEqual (iid, FUnknown::iid))
+		{
+			*obj = static_cast<IPlugFrame*> (this);
+			return kResultTrue;
+		}
+		*obj = nullptr;
+		return kNoInterface;
+	}
+	uint32 PLUGIN_API addRef () override { return 1000; }
+	uint32 PLUGIN_API release () override { return 1000; }
+
+	void detach ()
+	{
+		if (view)
+		{
+			view->setFrame (nullptr);
+			view->removed ();
+			view = nullptr;
+		}
+	}
+};
+
+LRESULT CALLBACK editorProc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+	auto* e = reinterpret_cast<Editor*> (GetWindowLongPtrW (hwnd, GWLP_USERDATA));
+	switch (msg)
+	{
+		case WM_SIZE:
+			if (e && e->view)
+			{
+				ViewRect r {0, 0, LOWORD (lp), HIWORD (lp)};
+				e->view->onSize (&r);
+			}
+			return 0;
+		case WM_DPICHANGED:
+			// (moved to a screen of another scale: the view told, the window where Windows suggests)
+			if (e && e->view)
+				if (auto scale = U::cast<IPlugViewContentScaleSupport> (e->view))
+					scale->setContentScaleFactor (HIWORD (wp) / 96.f);
+			if (const RECT* s = reinterpret_cast<const RECT*> (lp))
+				SetWindowPos (hwnd, nullptr, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);
+			return 0;
+		case WM_CLOSE:
+			SetWindowLongPtrW (hwnd, GWLP_USERDATA, 0);
+			if (e)
+			{
+				e->detach ();
+				if (e->closed)
+					e->closed (e);   // (deletes e)
+			}
+			DestroyWindow (hwnd);
+			return 0;
+	}
+	return DefWindowProcW (hwnd, msg, wp, lp);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+class Host
+{
+public:
+	Host (std::string suonatorePath) : suonatorePath (std::move (suonatorePath)) {}
+
+	bool start ()
+	{
+		std::string why;
+		if (!device.start (Engine::Block, [this] (float* out, int frames) { engine.render (out, frames); }, why))
+		{
+			error ("no sound: " + why);
+			return false;
+		}
+		engine.setRate (device.rate ());
+		char line[256];
+		std::snprintf (line, sizeof line, "{\"event\":\"ready\",\"sampleRate\":%.0f,\"block\":%d,\"latencyMs\":%.1f}", device.rate (), Engine::Block, device.latencyMs ());
+		say (line);
+		return true;
+	}
+
+	void stop ()
+	{
+		saveAll ();
+		for (auto& [part, e] : editors)
+			if (e->hwnd)
+			{
+				e->detach ();
+				DestroyWindow (e->hwnd);
+			}
+		editors.clear ();
+		device.stop ();
+		engine.swap ({});
+	}
+
+	void handle (const std::string& line)
+	{
+		Value m;
+		std::string why;
+		if (!json::parse (line, m, &why))
+		{
+			error ("not a command (" + why + "): " + line.substr (0, 80));
+			return;
+		}
+		const std::string cmd = m["cmd"].str ();
+		const double q = m["q"].num ();
+		const double to = m["to"].isNumber () ? m["to"].number : -1;
+		const bool repeat = m["repeat"].isBool () && m["repeat"].boolean;
+		if (cmd == "open")
+			open (m);
+		else if (cmd == "song")
+			song (m);
+		else if (cmd == "play")
+			engine.transport.play (q, to, repeat);
+		else if (cmd == "loop")
+			engine.transport.loop (q, to, repeat);
+		else if (cmd == "pause")
+			engine.transport.pause ();
+		else if (cmd == "stop")
+			engine.transport.stop ();
+		else if (cmd == "assign")
+			assign (m["part"].str (), m["plugin"].str (), m["uid"].str (), !m["show"].isBool () || m["show"].boolean);
+		else if (cmd == "level")
+			level ();
+		else if (cmd == "edit")
+			edit (m["part"].str ());
+		else if (cmd == "scan")
+			scan ();
+		else if (cmd == "save")
+		{
+			saveAll ();
+			say ("{\"event\":\"saved\"}");
+		}
+		else if (cmd == "quit")
+			PostQuitMessage (0);
+		else
+			error ("no such command: " + cmd);
+	}
+
+private:
+	// The song's map and parts: the transport's map; a track for each part (Suonatore in it, told the part), the ones
+	// gone taken away; the mutes as the score says.
+	void song (const Value& m)
+	{
+		std::vector<TempoPoint> tempo;
+		for (auto& p : m["tempo"].array)
+			tempo.push_back ({p.at (0).num (), p.at (1).num (120)});
+		std::vector<MeterPoint> meters;
+		for (auto& p : m["meters"].array)
+			meters.push_back ({p.at (0).num (), static_cast<int> (p.at (1).num (4)), static_cast<int> (p.at (2).num (4))});
+		engine.transport.setMap (tempo, meters, m["end"].num ());
+		if (!m["parts"].isArray ())
+			return;
+		std::vector<std::pair<std::string, bool>> parts;
+		for (auto& p : m["parts"].array)
+			parts.push_back ({p["name"].str (), p["muted"].isBool () && p["muted"].boolean});
+		// New parts' Suonatore made here, off the device's thread.
+		std::map<std::string, std::unique_ptr<Track>> made;
+		std::vector<std::string> have;
+		engine.with ([&] (auto& tracks) { for (auto& t : tracks) have.push_back (t->part); });
+		for (auto& [name, muted] : parts)
+		{
+			if (std::find (have.begin (), have.end (), name) != have.end ())
+				continue;
+			auto t = std::make_unique<Track> ();
+			t->part = name;
+			std::string why;
+			t->suonatore = Plug::load (suonatorePath, {}, engine.sampleRate (), Engine::Block, why);
+			if (!t->suonatore)
+			{
+				error ("Suonatore could not be loaded for " + name + ": " + why);
+				continue;
+			}
+			const bool hasInstrument = rig.count (name) > 0;
+			const std::string state = "{\"suonatore\":1,\"path\":" + quote (lys) + ",\"score\":" + quote (score) + ",\"part\":" + quote (name) +
+			                          ",\"sound\":" + (hasInstrument ? "false" : "true") + "}";
+			t->suonatore->setState (state, {});
+			made[name] = std::move (t);
+		}
+		// A part gone from the song is kept, silent: a part all rests is not in it (2026-12-01, the E2E), nor one typed
+		// half-way — taken away, its instrument went with the sound chosen in its window.
+		engine.with ([&] (std::vector<std::unique_ptr<Track>>& tracks) {
+			std::vector<std::unique_ptr<Track>> next;
+			for (auto& [name, muted] : parts)
+			{
+				auto it = std::find_if (tracks.begin (), tracks.end (), [&] (auto& t) { return t && t->part == name; });
+				if (it != tracks.end ())
+					next.push_back (std::move (*it));
+				else if (made.count (name))
+					next.push_back (std::move (made[name]));
+				else
+					continue;
+				next.back ()->muted = muted;
+			}
+			for (auto& t : tracks)
+				if (t)
+				{
+					t->muted = true;
+					next.push_back (std::move (t));
+				}
+			tracks = std::move (next);
+		});
+		// The instruments the rig names for the new parts.
+		for (auto& [name, muted] : parts)
+			if (rig.count (name) && !hasInstrument (name))
+				assign (name, rig[name].path, rig[name].uid, false);
+	}
+
+	void open (const Value& m)
+	{
+		lys = m["lys"].str ();
+		score = m["score"].str ();
+		rigFolder = fs::u8path (m["rig"].str ());
+		readRig ();
+		song (m);
+		char line[160];
+		std::snprintf (line, sizeof line, "{\"event\":\"opened\",\"parts\":%zu}", m["parts"].array.size ());
+		say (line);
+	}
+
+	bool hasInstrument (const std::string& part)
+	{
+		bool has = false;
+		engine.with ([&] (auto& tracks) { for (auto& t : tracks) if (t->part == part && t->instrument) has = true; });
+		return has;
+	}
+
+	// The part's instrument (an empty path: none — the part back on Suonatore's sound font). `show`: its window opened.
+	void assign (const std::string& part, const std::string& path, const std::string& uid, bool show)
+	{
+		std::unique_ptr<Plug> next;
+		const auto t0 = std::chrono::steady_clock::now ();
+		if (!path.empty ())
+		{
+			std::string why;
+			next = Plug::load (path, uid, engine.sampleRate (), Engine::Block, why);
+			if (!next)
+			{
+				error (part + ": " + why);
+				return;
+			}
+			// Its saved state, when the rig has one for this very instrument.
+			auto it = rig.find (part);
+			if (it != rig.end () && it->second.path == path && (uid.empty () || it->second.uid == next->uid ()))
+			{
+				std::string a, b;
+				if (readFile (rigFolder / fs::u8path (fileName (part) + ".component"), a))
+				{
+					readFile (rigFolder / fs::u8path (fileName (part) + ".controller"), b);
+					next->setState (a, b);
+				}
+			}
+		}
+		const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
+		closeEditor (part);
+		std::unique_ptr<Plug> old;
+		bool found = false;
+		engine.with ([&] (auto& tracks) {
+			for (auto& t : tracks)
+				if (t->part == part)
+				{
+					found = true;
+					old = std::move (t->instrument);
+					t->instrument = std::move (next);
+					t->sounding = {};
+					t->suonatore->performEdit (SoundParam, t->instrument ? 0.0 : 1.0);
+				}
+		});
+		if (!found)
+		{
+			error ("no part " + part);
+			return;
+		}
+		old.reset ();
+		if (path.empty ())
+			rig.erase (part);
+		else
+		{
+			std::string name;
+			std::string id;
+			engine.with ([&] (auto& tracks) { for (auto& t : tracks) if (t->part == part && t->instrument) { name = t->instrument->name (); id = t->instrument->uid (); } });
+			rig[part] = {path, id, name};
+		}
+		writeRig ();
+		char line[64];
+		std::snprintf (line, sizeof line, "%.0f", ms);
+		say ("{\"event\":\"loaded\",\"part\":" + quote (part) + ",\"name\":" + quote (path.empty () ? std::string () : rig[part].name) + ",\"ms\":" + line + "}");
+		if (show && !path.empty ())
+			edit (part);
+	}
+
+	void edit (const std::string& part)
+	{
+		if (auto it = editors.find (part); it != editors.end () && it->second->hwnd)
+		{
+			bringForward (it->second->hwnd);
+			return;
+		}
+		IPtr<IPlugView> view;
+		std::string name;
+		engine.with ([&] (auto& tracks) {
+			for (auto& t : tracks)
+				if (t->part == part && t->instrument)
+				{
+					view = owned (t->instrument->createView ());
+					name = t->instrument->name ();
+				}
+		});
+		if (!view)
+		{
+			error (part + ": no instrument with a window");
+			return;
+		}
+		if (view->isPlatformTypeSupported (kPlatformTypeHWND) != kResultTrue)
+		{
+			error (part + ": its window is not a Windows one");
+			return;
+		}
+		auto e = std::make_unique<Editor> ();
+		e->part = part;
+		e->view = view;
+		e->closed = [this] (Editor* ed) {
+			// (the sound chosen in the window: kept at once)
+			save (ed->part);
+			editors.erase (ed->part);
+		};
+		const DWORD style = view->canResize () == kResultTrue ? WS_OVERLAPPEDWINDOW : (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX);
+		const std::wstring title = wide (part + " — " + name + " (Suonatore)");
+		e->hwnd = CreateWindowExW (0, L"SuonatoreEditor", title.c_str (), style, CW_USEDEFAULT, CW_USEDEFAULT, 400, 300,
+		                           nullptr, nullptr, GetModuleHandleW (nullptr), nullptr);
+		// The screen's scale told first (the host is DPI-aware: a view drawn at 100% on a 150% screen was cut off, 2026-12-01),
+		// then the view's size in it.
+		const UINT dpi = GetDpiForWindow (e->hwnd);
+		if (auto scale = U::cast<IPlugViewContentScaleSupport> (view))
+			scale->setContentScaleFactor (dpi / 96.f);
+		ViewRect size {};
+		view->getSize (&size);
+		RECT rc {0, 0, std::max (size.getWidth (), 200), std::max (size.getHeight (), 100)};
+		AdjustWindowRectExForDpi (&rc, style, FALSE, 0, dpi);
+		SetWindowPos (e->hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		SetWindowLongPtrW (e->hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR> (e.get ()));
+		view->setFrame (e.get ());
+		if (view->attached (e->hwnd, kPlatformTypeHWND) != kResultTrue)
+		{
+			view->setFrame (nullptr);
+			DestroyWindow (e->hwnd);
+			error (part + ": its window could not be opened");
+			return;
+		}
+		ShowWindow (e->hwnd, SW_SHOWNORMAL);
+		bringForward (e->hwnd);
+		editors[part] = std::move (e);
+	}
+
+	static void bringForward (HWND hwnd)
+	{
+		// (Windows lets a process in the back raise no window of its own: on top for a moment, then not)
+		ShowWindow (hwnd, IsIconic (hwnd) ? SW_RESTORE : SW_SHOW);
+		SetWindowPos (hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+		SetWindowPos (hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+		SetForegroundWindow (hwnd);
+	}
+
+	void closeEditor (const std::string& part)
+	{
+		auto it = editors.find (part);
+		if (it == editors.end ())
+			return;
+		auto e = std::move (it->second);
+		editors.erase (it);
+		e->closed = nullptr;
+		e->detach ();
+		if (e->hwnd)
+		{
+			SetWindowLongPtrW (e->hwnd, GWLP_USERDATA, 0);
+			DestroyWindow (e->hwnd);
+		}
+	}
+
+	// The loudest sample since the last ask: the mix's and each part's (dBFS), whether it plays, and where; the blocks held off.
+	void level ()
+	{
+		auto db = [] (float x) { char b[32]; std::snprintf (b, sizeof b, "%.1f", 20 * std::log10 (x + 1e-9f)); return std::string (b); };
+		std::string parts;
+		engine.with ([&] (auto& tracks) {
+			for (auto& t : tracks)
+				parts += std::string (parts.empty () ? "" : ",") + quote (t->part) + ":{\"db\":" + db (t->peak.exchange (0)) + ",\"instrument\":" +
+				         quote (t->instrument ? t->instrument->name () : std::string ()) + ",\"muted\":" + (t->muted ? "true" : "false") + "}";
+		});
+		say ("{\"event\":\"level\",\"db\":" + db (engine.takePeak ()) + ",\"playing\":" + (engine.transport.isPlaying () ? "true" : "false") +
+		     ",\"heldOff\":" + std::to_string (engine.heldOff ()) + ",\"parts\":{" + parts + "}}");
+	}
+
+	void scan ()
+	{
+		std::vector<std::string> problems;
+		const auto t0 = std::chrono::steady_clock::now ();
+		const auto list = scanInstruments (problems);
+		const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
+		std::string s = "{\"event\":\"instruments\",\"list\":[";
+		for (size_t i = 0; i < list.size (); ++i)
+			s += std::string (i ? "," : "") + "{\"path\":" + quote (list[i].path) + ",\"uid\":" + quote (list[i].uid) + ",\"name\":" + quote (list[i].name) +
+			     ",\"vendor\":" + quote (list[i].vendor) + "}";
+		s += "],\"problems\":[";
+		for (size_t i = 0; i < problems.size (); ++i)
+			s += std::string (i ? "," : "") + quote (problems[i]);
+		char tail[48];
+		std::snprintf (tail, sizeof tail, "],\"ms\":%.0f}", ms);
+		say (s + tail);
+	}
+
+	// The rig (§2): which instrument each part plays, and each one's state beside it.
+	struct RigPart
+	{
+		std::string path, uid, name;
+	};
+	std::map<std::string, RigPart> rig;
+
+	void readRig ()
+	{
+		rig.clear ();
+		std::string text;
+		Value v;
+		if (!readFile (rigFolder / "rig.json", text) || !json::parse (text, v))
+			return;
+		for (auto& [part, p] : v["parts"].object)
+			rig[part] = {p["plugin"].str (), p["uid"].str (), p["name"].str ()};
+	}
+
+	void writeRig ()
+	{
+		if (rigFolder.empty ())
+			return;
+		std::string s = "{\n  \"suonatore\": 1,\n  \"parts\": {";
+		bool first = true;
+		for (auto& [part, p] : rig)
+		{
+			s += std::string (first ? "" : ",") + "\n    " + quote (part) + ": { \"plugin\": " + quote (p.path) + ", \"uid\": " + quote (p.uid) + ", \"name\": " + quote (p.name) + " }";
+			first = false;
+		}
+		s += "\n  }\n}\n";
+		if (rig.empty () && !fs::exists (rigFolder))
+			return;
+		if (!writeFile (rigFolder / "rig.json", s))
+			error ("the rig could not be written: " + utf8 (rigFolder / "rig.json"));
+	}
+
+	void save (const std::string& part)
+	{
+		std::string a, b;
+		bool got = false;
+		engine.with ([&] (auto& tracks) {
+			for (auto& t : tracks)
+				if (t->part == part && t->instrument)
+					got = t->instrument->getState (a, b);
+		});
+		if (!got)
+			return;
+		writeFile (rigFolder / fs::u8path (fileName (part) + ".component"), a);
+		writeFile (rigFolder / fs::u8path (fileName (part) + ".controller"), b);
+		log ("saved " + part + "'s instrument (" + std::to_string (a.size () + b.size ()) + " bytes)");
+	}
+
+	void saveAll ()
+	{
+		if (rigFolder.empty ())
+			return;
+		for (auto& [part, p] : rig)
+			save (part);
+	}
+
+	std::string suonatorePath;
+	std::string lys, score;
+	fs::path rigFolder;
+	Device device;
+	Engine engine;
+	std::map<std::string, std::unique_ptr<Editor>> editors;
+};
+
+std::mutex queueLock;
+std::deque<std::string> queue;
+Host* theHost = nullptr;
+
+// The commands' window (message-only): a thread's message would be lost in a modal loop (a window dragged, a
+// plugin's dialog); a window's is not.
+LRESULT CALLBACK commandsProc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+	if (msg != WM_COMMANDS)
+		return DefWindowProcW (hwnd, msg, wp, lp);
+	for (;;)
+	{
+		std::string line;
+		{
+			std::lock_guard<std::mutex> g (queueLock);
+			if (queue.empty ())
+				break;
+			line = std::move (queue.front ());
+			queue.pop_front ();
+		}
+		if (theHost)
+			theHost->handle (line);
+	}
+	return 0;
+}
+
+} // namespace
+} // namespace suonatore::host
+
+using namespace suonatore::host;
+
+int main (int argc, char** argv)
+{
+	// The arguments in UTF-8 (the path to Suonatore.vst3 may not be in the system's code page).
+	int wargc = 0;
+	LPWSTR* wargv = CommandLineToArgvW (GetCommandLineW (), &wargc);
+	auto arg = [&] (int i) {
+		const int n = WideCharToMultiByte (CP_UTF8, 0, wargv[i], -1, nullptr, 0, nullptr, nullptr);
+		std::string s (static_cast<size_t> (n > 0 ? n - 1 : 0), '\0');
+		WideCharToMultiByte (CP_UTF8, 0, wargv[i], -1, s.data (), n, nullptr, nullptr);
+		return s;
+	};
+	(void) argc;
+	(void) argv;
+	if (wargc < 2)
+	{
+		std::fprintf (stderr, "usage: suonatore-host <path to Suonatore.vst3>\n");
+		return 2;
+	}
+	const std::string suonatorePath = arg (1);
+	LocalFree (wargv);
+
+	SetProcessDpiAwarenessContext (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+	OleInitialize (nullptr);
+	static HostApp app;
+	PluginContextFactory::instance ().setPluginContext (&app);
+
+	WNDCLASSW wc {};
+	wc.lpfnWndProc = editorProc;
+	wc.hInstance = GetModuleHandleW (nullptr);
+	wc.hCursor = LoadCursor (nullptr, IDC_ARROW);
+	wc.hbrBackground = reinterpret_cast<HBRUSH> (COLOR_WINDOW + 1);
+	wc.lpszClassName = L"SuonatoreEditor";
+	RegisterClassW (&wc);
+	WNDCLASSW cc {};
+	cc.lpfnWndProc = commandsProc;
+	cc.hInstance = GetModuleHandleW (nullptr);
+	cc.lpszClassName = L"SuonatoreCommands";
+	RegisterClassW (&cc);
+	HWND commands = CreateWindowExW (0, L"SuonatoreCommands", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW (nullptr), nullptr);
+
+	Host host (suonatorePath);
+	theHost = &host;
+	if (!host.start ())
+		return 1;
+
+	// The commands: read on a thread of their own, handled on this one (the windows' thread). The end of stdin
+	// (VS Code gone): the states kept, then out.
+	const DWORD mainThread = GetCurrentThreadId ();
+	std::thread reader ([mainThread, commands] {
+		std::string line;
+		while (std::getline (std::cin, line))
+		{
+			if (!line.empty () && line.back () == '\r')
+				line.pop_back ();
+			if (line.empty ())
+				continue;
+			{
+				std::lock_guard<std::mutex> g (queueLock);
+				queue.push_back (line);
+			}
+			PostMessageW (commands, WM_COMMANDS, 0, 0);
+		}
+		PostThreadMessageW (mainThread, WM_QUIT, 0, 0);
+	});
+	reader.detach ();
+
+	MSG msg;
+	while (GetMessageW (&msg, nullptr, 0, 0) > 0)
+	{
+		TranslateMessage (&msg);
+		DispatchMessageW (&msg);
+	}
+	host.stop ();
+	releaseModules ();
+	say ("{\"event\":\"bye\"}");
+	OleUninitialize ();
+	// (a plugin's threads may still hold on: out without waiting for them)
+	ExitProcess (0);
+}

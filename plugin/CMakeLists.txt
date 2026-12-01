@@ -45,7 +45,27 @@ smtg_add_vst3plugin(Suonatore
 )
 target_link_libraries(Suonatore PRIVATE sdk suonatore-core)
 
+# The host (docs/host-design.md): a small DAW for one .lys — Suonatore and an instrument per part, to the sound card.
+if(WIN32)
+    add_executable(suonatore-host
+        host/main.cpp
+        host/plug.cpp
+        host/plug.h
+        host/engine.cpp
+        host/engine.h
+        host/transport.h
+        host/wasapi.cpp
+        host/wasapi.h
+        ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/plugprovider.cpp
+        ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/module_win32.cpp
+        ${vst3sdk_SOURCE_DIR}/public.sdk/source/common/memorystream.cpp
+    )
+    target_include_directories(suonatore-host PRIVATE host)
+    target_link_libraries(suonatore-host PRIVATE sdk_hosting suonatore-core ole32 avrt)
+endif()
+
 enable_testing()
 add_executable(suonatore-tests test/tests.cpp)
+target_include_directories(suonatore-tests PRIVATE host)
 target_link_libraries(suonatore-tests PRIVATE suonatore-core)
 add_test(NAME suonatore-tests COMMAND suonatore-tests)

@@ -1,0 +1,94 @@
+// A VST3 plugin the host runs (docs/host-design.md): Suonatore itself, or the instrument after it. Made, set up and
+// torn down on the main thread; `process` on the device's thread.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "public.sdk/source/vst/hosting/eventlist.h"
+#include "public.sdk/source/vst/hosting/module.h"
+#include "public.sdk/source/vst/hosting/parameterchanges.h"
+#include "public.sdk/source/vst/hosting/plugprovider.h"
+#include "public.sdk/source/vst/hosting/processdata.h"
+#include "pluginterfaces/gui/iplugview.h"
+#include "pluginterfaces/vst/ivstaudioprocessor.h"
+#include "pluginterfaces/vst/ivsteditcontroller.h"
+#include "pluginterfaces/vst/ivstprocesscontext.h"
+
+#include "transport.h"
+
+namespace suonatore::host {
+
+/** An instrument the machine has: its file, its class, its name. */
+struct InstrumentInfo
+{
+	std::string path, uid, name, vendor;
+};
+
+/** The modules loaded so far, by path (each read once: a scan and a load share it). */
+VST3::Hosting::Module::Ptr moduleAt (const std::string& path, std::string& error);
+
+/** Every module let go (each told it is unloaded: a plugin's DLL left loaded at the process's end crashed it). */
+void releaseModules ();
+
+/** Every VST3 instrument in the places Windows keeps them (Suonatore left out). */
+std::vector<InstrumentInfo> scanInstruments (std::vector<std::string>& problems);
+
+class Plug : public Steinberg::Vst::IComponentHandler
+{
+public:
+	/** The class `uid` in `path` (empty uid: the first instrument there); null (and `error`) when it cannot be made. */
+	static std::unique_ptr<Plug> load (const std::string& path, const std::string& uid, double rate, int maxBlock, std::string& error);
+	~Plug ();
+
+	const std::string& name () const { return className; }
+	const std::string& path () const { return modulePath; }
+	std::string uid () const;
+
+	/** The component's state, then the controller's (empty: none). */
+	bool getState (std::string& component, std::string& controller);
+	void setState (const std::string& component, const std::string& controller);
+
+	/** One block: `time` told, `events` in (copied), the audio written into its own buffers. */
+	void process (const BlockTime& time, double rate, int samples);
+	Steinberg::Vst::EventList& eventsIn () { return inEvents; }
+	Steinberg::Vst::EventList& eventsOut () { return outEvents; }
+	/** The first output's left and right (null: none). */
+	float* left () const;
+	float* right () const;
+	/** A MIDI controller sent to the parameter it is mapped to (VST3 takes no controllers as events). */
+	void controller (int number, int value, int offset);
+
+	/** The plugin's window; null when it has none. */
+	Steinberg::IPlugView* createView ();
+
+	// IComponentHandler: what the window turns, handed to the processor in the next block.
+	Steinberg::tresult PLUGIN_API beginEdit (Steinberg::Vst::ParamID) override { return Steinberg::kResultOk; }
+	Steinberg::tresult PLUGIN_API performEdit (Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue value) override;
+	Steinberg::tresult PLUGIN_API endEdit (Steinberg::Vst::ParamID) override { return Steinberg::kResultOk; }
+	Steinberg::tresult PLUGIN_API restartComponent (Steinberg::int32) override { return Steinberg::kResultOk; }
+	Steinberg::tresult PLUGIN_API queryInterface (const Steinberg::TUID iid, void** obj) override;
+	Steinberg::uint32 PLUGIN_API addRef () override { return 1000; }
+	Steinberg::uint32 PLUGIN_API release () override { return 1000; }
+
+private:
+	Plug () = default;
+
+	VST3::Hosting::Module::Ptr module;
+	Steinberg::IPtr<Steinberg::Vst::PlugProvider> provider;
+	Steinberg::IPtr<Steinberg::Vst::IComponent> component;
+	Steinberg::IPtr<Steinberg::Vst::IAudioProcessor> processor;
+	Steinberg::IPtr<Steinberg::Vst::IEditController> edit;
+	Steinberg::Vst::HostProcessData data;
+	Steinberg::Vst::ProcessContext context {};
+	Steinberg::Vst::EventList inEvents, outEvents;
+	Steinberg::Vst::ParameterChanges inParams {64};
+	Steinberg::Vst::ParameterChangeTransfer fromWindow {4096};
+	std::vector<Steinberg::Vst::ParamID> ccParam;   // by controller number (kNoParamId: none)
+	std::string modulePath, className;
+	VST3::UID classId;
+	bool active = false;
+};
+
+} // namespace suonatore::host

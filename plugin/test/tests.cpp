@@ -23,6 +23,7 @@
 #include "link.h"
 #include "player.h"
 #include "sound.h"
+#include "transport.h"
 
 using namespace suonatore;
 
@@ -665,8 +666,54 @@ static void testCapture ()
 	fs::remove_all (dir);
 }
 
+// The host's transport (host/transport.h): the place moved on by the tempo map, A-B once and round, the pause, the end.
+static void testTransport ()
+{
+	using namespace suonatore::host;
+	Transport t;
+	t.setMap ({{0, 120}, {4, 60}}, {{0, 3, 4}}, 8);
+	CHECK (!t.next (480, 48000).playing);
+	t.play (0, -1, false);
+	BlockTime b = t.next (24000, 48000);   // half a second at 120: a quarter
+	CHECK (b.playing && b.q == 0 && b.bpm == 120 && b.num == 3 && b.den == 4);
+	b = t.next (24000, 48000);
+	CHECK (std::abs (b.q - 1) < 1e-9 && b.samples == 24000);
+	t.play (4, -1, false);
+	b = t.next (48000, 48000);   // a second at 60: a quarter
+	CHECK (b.bpm == 60 && std::abs (b.bar - 3) < 1e-9);
+	CHECK (std::abs (t.next (1, 48000).q - 5) < 1e-6);
+	// A-B once: the block that reaches B is played; the next is stopped.
+	t.play (0, 1, false);
+	CHECK (t.next (24000, 48000).playing);
+	CHECK (!t.next (240, 48000).playing);
+	// Round: past B, on from A by what went past.
+	t.play (1, 2, true);
+	b = t.next (36000, 48000);   // 1.5 quarters
+	CHECK (b.cycle && b.cycleStart == 1 && b.cycleEnd == 2);
+	b = t.next (1, 48000);
+	CHECK (b.playing && std::abs (b.q - 1.5) < 1e-6);
+	// The loop button: stopping at B instead, the place kept.
+	t.loop (1, 2, false);
+	b = t.next (12000, 48000);
+	CHECK (!b.cycle && std::abs (b.q - 1.5) < 1e-3);
+	// Paused, the place kept; on again from there.
+	t.play (0, -1, false);
+	t.next (24000, 48000);
+	t.pause ();
+	b = t.next (24000, 48000);
+	CHECK (!b.playing && std::abs (b.q - 1) < 1e-9);
+	t.pause ();
+	CHECK (t.next (1, 48000).playing && std::abs (t.next (1, 48000).q - 1) < 1e-3);
+	// The end: on past it by Tail, then stopped by itself.
+	t.play (7, -1, false);
+	for (int i = 0; i < 20 && t.isPlaying (); ++i)
+		t.next (48000, 48000);
+	CHECK (!t.isPlaying ());
+}
+
 int main ()
 {
+	testTransport ();
 	testCapture ();
 	testVoice ();
 	testSound ();

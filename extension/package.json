@@ -31,6 +31,22 @@
       {
         "command": "suonatore.showTracks",
         "title": "Suonatore: Show the DAW's Tracks"
+      },
+      {
+        "command": "suonatore.playWithInstruments",
+        "title": "Suonatore: Play This Score with VST Instruments (Prototype)"
+      },
+      {
+        "command": "suonatore.chooseInstrument",
+        "title": "Suonatore: Choose a Part's VST Instrument (Prototype)"
+      },
+      {
+        "command": "suonatore.showInstrument",
+        "title": "Suonatore: Show a Part's Instrument Window (Prototype)"
+      },
+      {
+        "command": "suonatore.closeInstruments",
+        "title": "Suonatore: Close the VST Instruments (Prototype)"
       }
     ],
     "menus": {

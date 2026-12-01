@@ -34,7 +34,7 @@ if (-not (Test-Path (Join-Path $build 'CMakeCache.txt'))) {
     if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 }
 # (the build runs the SDK's validator on the plugin: a plugin it fails fails the build)
-Run $cmake @('--build', $build, '--config', $Config, '--target', 'Suonatore', 'suonatore-tests')
+Run $cmake @('--build', $build, '--config', $Config, '--target', 'Suonatore', 'suonatore-tests', 'suonatore-host')
 if ($LASTEXITCODE -ne 0) { throw 'the plugin did not build' }
 & (Join-Path $build "bin/$Config/suonatore-tests.exe")
 if ($LASTEXITCODE -ne 0) { throw 'the plugin''s tests failed' }
@@ -64,6 +64,8 @@ Get-ChildItem (Join-Path $stage 'dist') -Filter *.map | Remove-Item
 Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'THIRD-PARTY-NOTICES.md') $stage
 New-Item -ItemType Directory -Force (Join-Path $stage 'plugin') | Out-Null
 Copy-Item $bundle (Join-Path $stage 'plugin/Suonatore.vst3') -Recurse
+# The host (docs/host-design.md): the instruments played without a DAW.
+Copy-Item (Join-Path $build "bin/$Config/suonatore-host.exe") (Join-Path $stage 'plugin/suonatore-host.exe')
 Get-ChildItem (Join-Path $stage 'plugin') -Recurse -Include *.pdb, *.lib, *.exp, *.ilk | Remove-Item
 # The SDK's license (MIT) goes with the plugin built from it.
 Copy-Item (Join-Path $plugin 'external/vst3sdk/LICENSE.txt') (Join-Path $stage 'plugin/VST3-SDK-LICENSE.txt')
