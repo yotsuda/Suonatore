@@ -50,7 +50,7 @@
       },
       {
         "command": "suonatore.saveSound",
-        "title": "Suonatore: Save the Part's Sound (Prototype)"
+        "title": "Suonatore: Save the Part's Sound As… (Prototype)"
       }
     ],
     "menus": {
@@ -68,7 +68,7 @@
         },
         {
           "command": "suonatore.saveSound",
-          "when": "false"
+          "when": "editorLangId == lilysharp"
         }
       ]
     },

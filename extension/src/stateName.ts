@@ -23,6 +23,12 @@ function runs(text: string): string[] {
     return text.split(/[\u0000-\u001f\u007f�]+/).filter(s => s.length > 0);
 }
 
+/** Whether the state is of the shape that names its sound (HALion Sonic's: a `programs` in its tree) — so even one with
+ *  no sound loaded yet (`Init`) says this instrument's sounds can be read (the Save Sound lens is then not needed). */
+export function stateNamesSounds(state: Uint8Array): boolean {
+    return runs(stateText(state)).includes('programs');
+}
+
 /** The name of the sound loaded into the instrument's first slot, or null when the state does not say. */
 export function soundNameOfState(state: Uint8Array): string | null {
     const words = runs(stateText(state));

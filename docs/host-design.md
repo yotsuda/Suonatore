@@ -106,8 +106,12 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
 - **Save Sound**: 窓で選んだ音を名前を付けて `.vstpreset` に（`Documents\VST3 Presets\<会社>\<音源>\`＝VST3 の決まり・Cubase と REAPER も
   一覧に出す）。見出しが `sound "音源/その名前"` になる。HALion Sonic は自分の音色を VST3 の一覧（Program List）に出さず、`VST3 Presets`
   にも置かない（調べた: Program List は空・スロットごとの Program Change だけ）＝**窓で選んで Save Sound した音色を送りキーで回す**形。
-- **CodeLens**（パートの見出しの上）: `sound` があれば「Show 音源」（窓を開く・ホストが無ければ起こす）と「Save Sound…」、無ければホストが
-  動いている間だけ「VST Instrument…」（選ぶと見出しに `sound "音源"` を書く）。「Lily#'s sound font」を選ぶと `sound` を消す。
+- **CodeLens**（パートの見出しの上）: `sound` があれば「Show 音源」（窓を開く・ホストが無ければ起こす）と「Change…」（別の音源・
+  「Lily#'s sound font」で `sound` を消す・今の音源を選ぶと音色はそのまま窓を開く＝オーナーの報告 2026-12-01「一度 HALion を選ぶと違う
+  音源を選べない、行を手で消すしかない」）、無ければホストが動いている間だけ「VST Instrument…」（選ぶと見出しに `sound "音源"` を書く）。
+  「Save Sound…」は**状態から音色名を読めない音源のときだけ**（オーナーと決めた 2026-12-01）: 読めるか（`stateNamesSounds`＝状態に
+  `programs` がある・Init でも分かる）は音源を初めて読んだときに状態を訊いて覚える（globalState `soundNamesReadable`）。読める音源で
+  音色をいじって別の名前で残すのはパレットの「Save the Part's Sound As…」。
 - E2E（Lab `go-sound.ps1`）: テキストの `sound "Omnivocal"` で起動時に鳴る・Save Sound を 2 回（見出しが後の名前に）・Lily# の Up で前の音色へ
   （テキストとホストの両方）・端で止まる・Down で戻る・音源を外すと `sound` が消える。最初の E2E（`go.ps1`）も選んだ音源が見出しに書かれ、
   開き直すとそこから戻る。⚠️ この PC の Documents は OneDrive（`C:\Users\…\OneDrive\Documents\VST3 Presets`）。Cubase が作った空の

@@ -11,7 +11,7 @@ import { Host, hostProgram, rigFolder, shadowCopy, songMessage, type HostEvent, 
 import type { LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
-import { soundNameOfState } from './stateName.ts';
+import { soundNameOfState, stateNamesSounds } from './stateName.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri): Promise<LinkSong>;
@@ -43,6 +43,16 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     let instruments: Instrument[] | undefined;
     const lensChanged = new vscode.EventEmitter<void>();
     context.subscriptions.push(lensChanged);
+    // Whether each instrument's state names its sound (stateName.ts), by its name in lower case — remembered across
+    // windows: where it does, closing its window names the sound, and the Save Sound lens is not shown (owner 2026-12-01).
+    const readable = new Map<string, boolean>(Object.entries(context.globalState.get<Record<string, boolean>>('soundNamesReadable') ?? {}));
+    const learn = (plugin: string, state: Uint8Array) => {
+        const key = plugin.toLowerCase(), now = stateNamesSounds(state);
+        if (!plugin || readable.get(key) === now) { return; }
+        readable.set(key, now);
+        void context.globalState.update('soundNamesReadable', Object.fromEntries(readable));
+        lensChanged.fire();
+    };
 
     const activeLys = () => {
         const editor = vscode.window.activeTextEditor;
@@ -67,6 +77,15 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         return instruments;
     };
     const instrumentNamed = async (h: Host, name: string) => (await scan(h)).find(i => i.name.toLowerCase() === name.toLowerCase());
+
+    /** An instrument not met before: its state asked for, to learn whether it names its sounds. */
+    const probe = async (r: Running, part: string, plugin: string) => {
+        if (!plugin || readable.has(plugin.toLowerCase())) { return; }
+        try {
+            const saved = await r.host.ask({ cmd: 'saveState', part }, 'stateSaved');
+            learn(plugin, await fs.promises.readFile(String(saved.state)));
+        } catch { /* learnt another time */ }
+    };
 
     /** One assignment, in turn with the others. */
     const inTurn = <T>(r: Running, f: () => Promise<T>): Promise<T> => {
@@ -94,6 +113,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const loaded = await r.host.ask({ cmd: 'assign', part: p.Name, plugin: inst.path, uid: inst.uid, sound: want, presetName: preset, show: false }, 'loaded');
             log(`host: ${p.Name} — ${want} (${String(loaded.ms)} ms${loaded.restored ? ', as it was left' : ''})`);
             if (loaded.problem) { void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${String(loaded.problem)}.`); }
+            await probe(r, p.Name, inst.name);
         }
     });
 
@@ -161,7 +181,11 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         const current = partHeaders(doc.getText()).find(x => x.part === part)?.sound?.value ?? r.applied.get(part) ?? '';
         const { plugin, preset } = parseSound(current);
         let name: string | null = null;
-        try { name = soundNameOfState(await fs.promises.readFile(stateFile)); } catch { /* no state: nothing to read */ }
+        try {
+            const state = await fs.promises.readFile(stateFile);
+            learn(plugin, state);
+            name = soundNameOfState(state);
+        } catch { /* no state: nothing to read */ }
         if (name) {
             if (name === preset) { return; }
             const saved = await r.host.ask({ cmd: 'savePreset', part, name }, 'presetSaved');
@@ -181,7 +205,11 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     // window closes (reflectWindow).
     const keepHeard = async (r: Running, part: string, stateFile: string) => {
         let name: string | null = null;
-        try { name = soundNameOfState(await fs.promises.readFile(stateFile)); } catch { /* gone */ }
+        try {
+            const state = await fs.promises.readFile(stateFile);
+            learn(parseSound(r.applied.get(part) ?? '').plugin, state);
+            name = soundNameOfState(state);
+        } catch { /* gone */ }
         if (!name || r.heard.get(part) === name) { return; }
         r.heard.set(part, name);
         const saved = await inTurn(r, () => r.host.ask({ cmd: 'savePreset', part, name, heard: true }, 'presetSaved'));
@@ -236,7 +264,12 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 if (h.sound) {
                     const { plugin } = parseSound(h.sound.value);
                     lenses.push(new vscode.CodeLens(range, { title: `$(window) Show ${plugin}`, command: 'suonatore.showInstrument', arguments: [doc.uri, h.part] }));
-                    if (here) { lenses.push(new vscode.CodeLens(range, { title: '$(save) Save Sound…', command: 'suonatore.saveSound', arguments: [doc.uri, h.part] })); }
+                    // (another instrument, or Lily#'s sound font — the line gone: owner's report 2026-12-01, a part once on HALion
+                    // Sonic could be given no other but by deleting its line by hand)
+                    lenses.push(new vscode.CodeLens(range, { title: '$(arrow-swap) Change…', command: 'suonatore.chooseInstrument', arguments: [h.part, undefined, true, doc.uri] }));
+                    // (an instrument whose state names its sound names it as its window closes: no lens — Save the Part's
+                    // Sound As… in the palette keeps a changed sound under a name of its own)
+                    if (here && readable.get(plugin.toLowerCase()) !== true) { lenses.push(new vscode.CodeLens(range, { title: '$(save) Save Sound…', command: 'suonatore.saveSound', arguments: [doc.uri, h.part] })); }
                 } else if (here) {
                     lenses.push(new vscode.CodeLens(range, { title: '$(add) VST Instrument…', command: 'suonatore.chooseInstrument', arguments: [h.part, undefined, true, doc.uri] }));
                 }
@@ -277,13 +310,22 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 if (!part) { return; }
             }
             const list = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Suonatore: looking for VST3 instruments…' }, () => scan(r.host));
+            const doc = await vscode.workspace.openTextDocument(uri);
+            const now = partHeaders(doc.getText()).find(h => h.part === part)?.sound?.value ?? null;
+            const nowPlugin = now ? parseSound(now).plugin.toLowerCase() : null;
             const choices = [
-                { label: 'Lily#\'s sound font', description: 'no instrument', i: undefined as Instrument | undefined },
-                ...list.map(i => ({ label: i.name, description: i.vendor, i })),
+                { label: 'Lily#\'s sound font', description: nowPlugin === null ? 'now · no instrument' : 'no instrument — takes the sound line away', i: undefined as Instrument | undefined },
+                ...list.map(i => ({ label: i.name, description: i.name.toLowerCase() === nowPlugin ? `now: ${now}` : i.vendor, i })),
             ];
             const choice = named !== undefined ? choices.find(c => c.i?.name === named || (named === '' && !c.i))
                 : await vscode.window.showQuickPick(choices, { title: `Suonatore: ${part} plays through…` });
             if (!choice) { return; }
+            // The instrument it has already: its sound kept, its window opened.
+            if (choice.i && choice.i.name.toLowerCase() === nowPlugin) {
+                if (show) { const p = part; await inTurn(r, async () => { r.host.send({ cmd: 'edit', part: p }); }); }
+                return;
+            }
+            if (!choice.i && nowPlugin === null) { return; }
             const value = choice.i ? choice.i.name : null;
             const p = part;
             return inTurn(r, async () => {
@@ -292,6 +334,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     () => r.host.ask({ cmd: 'assign', part: p, plugin: choice.i?.path ?? null, uid: choice.i?.uid ?? null, sound: value ?? '', show }, 'loaded'));
                 log(`host: ${p} — ${choice.label} (${String(loaded.ms)} ms)`);
                 await writeSound(uri, p, value);
+                if (choice.i) { await probe(r, p, choice.i.name); }
                 return loaded;
             }).catch(e => { void vscode.window.showErrorMessage(`Suonatore: ${choice.label} could not be loaded — ${e instanceof Error ? e.message : String(e)}`); });
         }),
@@ -310,12 +353,21 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         }),
         // The part's instrument as it now is, as a sound of its own: a .vstpreset in Documents\VST3 Presets (Cubase and
         // REAPER list it too), and the header says it.
+        // (from the palette — Save the Part's Sound As…: which part asked; a sound changed in its window kept under a name
+        // of its own, for every song)
         vscode.commands.registerCommand('suonatore.saveSound', async (lys?: vscode.Uri, part?: string, named?: string) => {
             const uri = lys ?? activeLys();
-            if (!uri || !part) { return; }
+            if (!uri) { void vscode.window.showWarningMessage('Suonatore: open a .lys first.'); return; }
+            const doc = await vscode.workspace.openTextDocument(uri);
+            if (!part) {
+                const withSound = partHeaders(doc.getText()).filter(h => h.sound);
+                if (withSound.length === 0) { void vscode.window.showWarningMessage('Suonatore: no part here has a sound "PLUGIN/SOUND" yet.'); return; }
+                part = withSound.length === 1 ? withSound[0].part
+                    : (await vscode.window.showQuickPick(withSound.map(h => ({ label: h.part, description: h.sound!.value })), { title: 'Suonatore: save which part\'s sound?' }))?.label;
+                if (!part) { return; }
+            }
             const r = await openHost(uri);
             if (!r) { return; }
-            const doc = await vscode.workspace.openTextDocument(uri);
             const current = partHeaders(doc.getText()).find(h => h.part === part)?.sound?.value ?? '';
             const { plugin, preset } = parseSound(current);
             const name = named ?? (await vscode.window.showInputBox({ title: `Suonatore: save ${part}'s ${plugin || 'instrument'} sound as…`, value: preset, prompt: 'Its name: it goes to Documents\\VST3 Presets, where Cubase and REAPER find it too' }))?.trim();
@@ -331,7 +383,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         }),
         vscode.commands.registerCommand('suonatore.closeInstruments', closeHost),
         // What a test reads: the host's state; and a command to it, answered by `event`.
-        vscode.commands.registerCommand('suonatore._host', () => running ? { lys: running.uri.fsPath, alive: running.host.alive, applied: Object.fromEntries(running.applied) } : null),
+        vscode.commands.registerCommand('suonatore._host', () => running ? { lys: running.uri.fsPath, alive: running.host.alive, applied: Object.fromEntries(running.applied), readable: Object.fromEntries(readable) } : null),
         vscode.commands.registerCommand('suonatore._hostAsk', (command: Record<string, unknown>, event?: string) =>
             !running ? null : event ? running.host.ask(command, event) : (running.host.send(command), true)),
     );
