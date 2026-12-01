@@ -1,4 +1,4 @@
-# Suonatore — Lily# scores played through your VST3 instruments
+# Suonatore Instrument Player — Lily# scores played through your VST3 instruments
 
 *Suonatore* is Italian for a player, one who sounds an instrument. It plays a [Lily#](https://yotsuda.github.io/LilySharp/)
 score through the VST3 instruments you own — on its own, or in your DAW — and an edit made in VS Code is heard at once.

@@ -1,6 +1,6 @@
 {
   "name": "suonatore",
-  "displayName": "Suonatore",
+  "displayName": "Suonatore Instrument Player",
   "description": "Plays a Lily# score through your VST3 instruments: a part's sound chosen in the text, heard at once; expression maps for keyswitches; a DAW (REAPER, Cubase) played from the preview. Windows.",
   "version": "0.1.0",
   "preview": true,
