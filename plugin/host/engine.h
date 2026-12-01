@@ -37,21 +37,29 @@ struct Track
 	struct AuditionNote { int key = 60; double atMs = 0, lenMs = 600; };
 	std::vector<AuditionNote> audition;
 	bool auditionNew = false;
-	double auditionPos = 0;           // samples into the plan (below 0: waiting to play it again)
-	// Played again from the top when the instrument said nothing through it this long after its first notes (still reading
-	// its samples — the first beat of a Groove Agent SE kit just loaded was lost while the rest was heard, 2026-12-02): this
-	// many times at most, this long apart — about 8 s in all (HALion given a sound while open took over 6 s to sound it,
-	// 2026-12-01); heard above this level (−100 dB). Unheard tries are let go, and the first heard ends them.
-	static constexpr int AuditionTries = 12;
-	static constexpr double AuditionAgainS = 0.4;
-	static constexpr double AuditionProbeS = 0.25;
-	// Heard: its first notes rise this far over the loudest sample of the block before them (6 dB) — the sound before still
-	// ringing out is not this one heard (2026-12-02).
-	static constexpr float AuditionRise = 2.0f;
-	float auditionBefore = 0;
+	double auditionPos = 0;           // samples into the plan
+	// Played once the instrument answers (engine.cpp, 2026-12-02): its first notes struck softly (ProbeVelocity) with the
+	// part's output shut; answered within ProbeAnswerS — its output above −100 dB and twice the block before's — it is ready;
+	// else let go, and struck again ProbeAgainS later; after ProbeGiveUpS, played as it is (HALion given a sound while open
+	// took over 6 s to sound it, 2026-12-01).
+	static constexpr float ProbeVelocity = 0.15f;
+	static constexpr double ProbeAnswerS = 0.02;
+	static constexpr double ProbeAgainS = 0.04;
+	static constexpr double ProbeGiveUpS = 1.5;
 	static constexpr float AuditionSilence = 1e-5f;
+	static constexpr float AuditionRise = 2.0f;
+	// …and the plan's first notes heard all the same: its output, before the next notes are struck, above twice what sounded
+	// before the soft notes (one drum answering is not the kit ready — Lab 2026-12-02: Grooving Future Kit 01 answered, and
+	// its first beat was silent); else listened for again and played again, this many times at most.
+	static constexpr int AuditionTries = 4;
+	static constexpr double AuditionJudgeS = 0.25;
 	bool auditionHeard = false;
 	int auditionTries = 0;
+	float quietPeak = 0;                   // the instrument's loudest sample before the first soft notes
+	bool auditionReady = false;
+	bool probeOn = false, letGoNext = false;
+	double probeAge = 0, probeWait = 0, probeSpent = 0;   // (samples)
+	float lastPeak = 0;                    // the instrument's loudest sample in the block before
 	std::array<bool, 128> auditionOn {};   // its notes sounding
 	// A muted track (a part not in the score — `score { staff vn }` with `part kit` beside it) is heard while its audition
 	// plays and this long after, its last notes ringing out (owner's report 2026-12-01: Groove Agent SE on such a kit part

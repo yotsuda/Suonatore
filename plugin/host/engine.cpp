@@ -41,6 +41,7 @@ void Engine::renderBlock (float* out, int n)
 			continue;
 		s->process (t, rate, n);
 		Plug* sound = s;
+		bool probing = false;   // (the soft notes struck in this block: its output shut)
 		if (Plug* inst = track->instrument.get ())
 		{
 			// Suonatore's MIDI to the instrument: the part's own channel to the first (one part to an instrument), a channel an
@@ -82,63 +83,92 @@ void Engine::renderBlock (float* out, int n)
 			// The audition's notes, at their samples (a new plan lets the old one's notes go first), handed over in order.
 			std::array<Event, 64> heard {};
 			size_t heardCount = 0;
-			auto note = [&] (bool on, int key, int offset) {
+			auto note = [&] (bool on, int key, int offset, float velocity = 0.75f) {
 				if (heardCount == heard.size ())
 					return;
 				Event& e = heard[heardCount++];
 				e = {};
 				e.sampleOffset = offset;
 				e.type = on ? Event::kNoteOnEvent : Event::kNoteOffEvent;
-				if (on) { e.noteOn.channel = 0; e.noteOn.pitch = static_cast<int16> (key); e.noteOn.velocity = 0.75f; e.noteOn.noteId = -1; }
+				if (on) { e.noteOn.channel = 0; e.noteOn.pitch = static_cast<int16> (key); e.noteOn.velocity = velocity; e.noteOn.noteId = -1; }
 				else { e.noteOff.channel = 0; e.noteOff.pitch = static_cast<int16> (key); e.noteOff.noteId = -1; }
 				track->auditionOn[key & 127] = on;
 			};
-			if (track->auditionNew)
-			{
+			auto letGo = [&] {
 				for (int k = 0; k < 128; ++k)
 					if (track->auditionOn[k])
 						note (false, k, 0);
+			};
+			if (track->auditionNew)
+			{
+				letGo ();
 				track->auditionNew = false;
 				track->auditionPos = 0;
+				track->auditionReady = false;
+				track->probeOn = false;
+				track->probeWait = 0;
+				track->probeSpent = 0;
+				track->letGoNext = false;
 				track->auditionHeard = false;
 				track->auditionTries = 0;
-				track->auditionBefore = 0;
+				track->quietPeak = track->lastPeak;
 			}
-			// The first notes not heard a moment after they began: the instrument was still reading the sound's samples (HALion,
-			// just loaded after a while untouched — owner's report 2026-12-01: the first sound chosen never heard; Groove Agent SE,
-			// a kit just loaded — 2026-12-02: now and then its first beat alone was silent, the rest heard, and a plan judged
-			// heard as a whole was not played again). Let go, and the plan played again from the top after a moment, until it is
-			// heard or the tries run out.
-			// Judged on the first notes alone: before the block that would strike the plan's next ones (Lab drive-ga.ps1,
-			// 2026-12-02: judged 0.25 s after a drum plan's first beat, the block had struck the hi-hat due exactly then, and a
-			// silent first beat was taken as heard — Banger CD, Bourbon).
-			double firstOn = 0, judgeAt = 0;   // (in samples: the plan's first notes; the judging)
-			if (!track->audition.empty ())
+			if (track->letGoNext)
+			{
+				letGo ();
+				track->letGoNext = false;
+			}
+			// The plan's first notes not heard, before the block that would strike its next ones: listened for again, and the
+			// plan played again from its top (see AuditionTries).
+			if (!track->audition.empty () && track->auditionReady && !track->auditionHeard && track->auditionTries < Track::AuditionTries)
 			{
 				double first = track->audition.front ().atMs;
 				for (auto& a : track->audition)
 					first = std::min (first, a.atMs);
-				double next = first + Track::AuditionProbeS * 1000.0;
+				double next = first + Track::AuditionJudgeS * 1000.0;
 				for (auto& a : track->audition)
 					if (a.atMs > first)
 						next = std::min (next, a.atMs);
-				firstOn = first / 1000.0 * rate;
-				judgeAt = next / 1000.0 * rate;
-			}
-			if (!track->audition.empty () && !track->auditionHeard && track->auditionTries < Track::AuditionTries)
-			{
-				// (once the first notes are struck — a block after theirs — and the coming block would reach the next)
-				if (track->auditionPos > firstOn && track->auditionPos + n > judgeAt)
+				if (track->auditionPos > first / 1000.0 * rate && track->auditionPos + n > next / 1000.0 * rate)
 				{
-					for (int k = 0; k < 128; ++k)
-						if (track->auditionOn[k])
-							note (false, k, 0);
+					letGo ();
 					++track->auditionTries;
-					track->auditionPos = -Track::AuditionAgainS * rate;
+					track->auditionReady = false;
+					track->probeOn = false;
+					track->probeWait = Track::ProbeAgainS * rate;
+					track->auditionPos = 0;
 				}
 			}
-			const double blockFrom = track->auditionPos;
-			if (!track->audition.empty ())
+			const bool playingPlan = !track->audition.empty () && track->auditionReady;
+			// Not played till the instrument answers (Lab drive-lead.ps1, 2026-12-02): a sound just loaded sounds nothing at
+			// first, for as long as it reads its samples — a Groove Agent SE kit 200 to 700 ms on the owner's PC, a different time
+			// for each kit and surely for each PC (struck at once, its first beat came 165–245 ms late or not within 250 ms;
+			// 300 ms after the load, a quarter of the kits were still silent; 1200 ms, none; HALion's first note 165–190 ms late,
+			// 2026-12-01). A fixed wait was too long for most and too short for some: the owner heard the wait, and now and then
+			// a first beat lost. So the plan's first notes are struck softly with the part's output shut (unheard) and the
+			// instrument's own output watched: answered at once, it is ready — they are let go, the output opened, and the plan
+			// played from its top; else let go and struck again a moment later. Given up after ProbeGiveUpS: played as it is.
+			if (!track->audition.empty () && !track->auditionReady)
+			{
+				if (track->probeOn)
+				{
+					// (judged below, from this block's output)
+				}
+				else if (track->probeWait > 0)
+					track->probeWait -= n;
+				else
+				{
+					double first = track->audition.front ().atMs;
+					for (auto& a : track->audition)
+						first = std::min (first, a.atMs);
+					for (auto& a : track->audition)
+						if (a.atMs == first)
+							note (true, a.key, 0, Track::ProbeVelocity);
+					track->probeOn = true;
+					track->probeAge = 0;
+				}
+			}
+			else if (!track->audition.empty ())
 			{
 				const double from = track->auditionPos, until = from + n;
 				bool left = false;
@@ -168,25 +198,48 @@ void Engine::renderBlock (float* out, int n)
 				to.addEvent (heard[i]);
 			inst->process (t, rate, n);
 			sound = inst;
-			// Whether the audition is heard: the instrument's own output (the strip's fader aside) rising at its first notes above
-			// what sounded just before them — the sound before, ringing out, is no hearing of this one (owner's report 2026-12-02:
-			// a Groove Agent SE kit's first beat lost now and then, the kit before still ringing, judged heard).
-			if (!track->audition.empty () && !track->auditionHeard)
-				if (const float* il = inst->left (); il && inst->right ())
+			// The soft notes answered: the instrument's own output (the strip's fader aside) rising over the block before — the
+			// sound before, or an earlier soft note, ringing out is no answer (owner's report 2026-12-02: a kit's first beat lost,
+			// the kit before still ringing, judged heard).
+			float pk = 0;
+			if (const float* il = inst->left (); il && inst->right ())
+			{
+				const float* ir = inst->right ();
+				for (int i = 0; i < n; ++i)
+					pk = std::max ({pk, std::abs (il[i]), std::abs (ir[i])});
+			}
+			if (playingPlan && !track->auditionHeard)
+				track->auditionHeard = pk > std::max (Track::AuditionSilence, Track::AuditionRise * track->quietPeak);
+			probing = !track->audition.empty () && !track->auditionReady;
+			if (probing)
+			{
+				track->probeSpent += n;
+				if (track->probeOn && pk > std::max (Track::AuditionSilence, Track::AuditionRise * track->lastPeak))
 				{
-					const float* ir = inst->right ();
-					float pk = 0;
-					for (int i = 0; i < n; ++i)
-						pk = std::max ({pk, std::abs (il[i]), std::abs (ir[i])});
-					if (blockFrom + n <= firstOn)
-						track->auditionBefore = pk;   // (the last block before the first notes: what rings there)
-					else
-						track->auditionHeard = pk > std::max (Track::AuditionSilence, Track::AuditionRise * track->auditionBefore);
+					track->auditionReady = true;   // (the soft notes let go, and the plan's first struck, in the next block)
+					track->auditionPos = 0;
+					track->letGoNext = true;
 				}
+				else if (track->probeOn && (track->probeAge += n) >= Track::ProbeAnswerS * rate)
+				{
+					track->probeOn = false;
+					track->probeWait = Track::ProbeAgainS * rate;
+					track->letGoNext = true;
+				}
+				if (!track->auditionReady && track->probeSpent >= Track::ProbeGiveUpS * rate)
+				{
+					track->auditionReady = true;
+					track->auditionHeard = true;   // (given up: played as it is, not judged again)
+					track->auditionPos = 0;
+					track->letGoNext = true;
+				}
+			}
+			track->lastPeak = pk;
 		}
 		const bool ringing = track->auditionRing > 0 && !t.playing;
 		track->auditionRing = std::max (0.0, track->auditionRing - n);
-		if (track->muted && !ringing)
+		// (shut while the soft notes are struck: they are not to be heard)
+		if ((track->muted && !ringing) || probing)
 			continue;
 		const float* l = sound->left ();
 		const float* r = sound->right ();

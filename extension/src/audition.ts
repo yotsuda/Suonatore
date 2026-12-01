@@ -42,10 +42,11 @@ export function soundKind(name: string, a: SoundAttributes | null, drumInstrumen
     return 'single';
 }
 
-/** How long after a sound is loaded its audition begins (ms): HALion Sonic, a sound just loaded into it, sounded the first
- *  note 165–190 ms late and the rest on time — four notes handed evenly were heard 150, 320, 320 ms apart (owner's report
- *  2026-12-01; measured with the host's trace, Lab stepped.ts). */
-export const AFTER_LOAD_MS = 300;
+/** How long after a sound is loaded its audition begins (ms): none — the host itself waits until the instrument answers
+ *  (engine.cpp: its first notes struck softly and unheard, the plan played once they sound at once; 2026-12-02). A fixed
+ *  wait (300 ms, for HALion Sonic's first note 165–190 ms late, 2026-12-01) was heard by the owner, and too short for a
+ *  quarter of Groove Agent SE's kits (Lab drive-lead.ps1) — the time is the PC's and the sound's. */
+export const AFTER_LOAD_MS = 0;
 
 /** The notes, all `ms` later. */
 export function later(notes: AuditionNote[], ms: number): AuditionNote[] {
