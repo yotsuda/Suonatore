@@ -11,7 +11,8 @@ import { Host, hostProgram, instrumentsFor, isDrumInstrument, isDrumPart, rigFol
 import type { LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
-import { soundNameOfState, soundOfState, stateNamesSounds } from './stateName.ts';
+import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } from './stateName.ts';
+import { auditionNotes, soundKind } from './audition.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri): Promise<LinkSong>;
@@ -252,8 +253,13 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 const value = soundValue(inst.name, list[i].name);
                 r.applied.set(part, value);
                 await r.host.ask({ cmd: 'assign', part, plugin: inst.path, uid: inst.uid, sound: value, preset: list[i].file, show: false }, 'loaded');
+                // Heard in what suits it (owner's request 2026-12-01): a bass low, a distorted guitar's power chord, a clean
+                // one's chord… — its kind from what the sound says of itself (audition.ts), else from its name.
                 const song = await api.song(lys).catch(() => undefined);
-                r.host.send({ cmd: 'audition', part, key: auditionKey(song, part), ms: 700 });
+                let attributes = null;
+                try { attributes = soundOfState(presetComponent(await fs.promises.readFile(list[i].file))).attributes; } catch { /* its name alone */ }
+                const kind = soundKind(list[i].name, attributes, isDrumInstrument(inst));
+                r.host.send({ cmd: 'audition', part, notes: auditionNotes(kind, auditionKey(song, part)) });
                 return { value, message: `sound "${value}": ${i + 1} of ${list.length}` };
             });
         },

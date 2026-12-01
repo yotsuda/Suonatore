@@ -271,14 +271,22 @@ public:
 		else if (cmd == "savePreset")
 			savePreset (m["part"].str (), m["name"].str (), m["heard"].isBool () && m["heard"].boolean);
 		else if (cmd == "audition")
+		{
+			// notes: [[key, at ms, length ms], …] (what suits the instrument: VS Code's choice); else one key for ms.
+			std::vector<Track::AuditionNote> plan;
+			for (auto& n : m["notes"].array)
+				plan.push_back ({static_cast<int> (n.at (0).num (60)) & 127, n.at (1).num (), n.at (2).num (600)});
+			if (plan.empty ())
+				plan.push_back ({static_cast<int> (m["key"].num (60)) & 127, 0, m["ms"].num (600)});
 			engine.with ([&] (auto& tracks) {
 				for (auto& t : tracks)
 					if (t->part == m["part"].str ())
 					{
-						t->auditionMs.store (static_cast<int> (m["ms"].num (600)));
-						t->auditionKey.store (static_cast<int> (m["key"].num (60)));
+						t->audition = plan;
+						t->auditionNew = true;
 					}
 			});
+		}
 		else if (cmd == "level")
 			level ();
 		else if (cmd == "programs")

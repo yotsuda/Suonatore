@@ -65,32 +65,51 @@ void Engine::renderBlock (float* out, int n)
 				else if (e.type == Event::kLegacyMIDICCOutEvent)
 					inst->controller (e.midiCCOut.controlNumber, e.midiCCOut.value, e.sampleOffset);
 			}
-			// The audition's note: on now, off when its time is up (an earlier one let go first).
-			auto off = [&] {
-				Event e {};
-				e.type = Event::kNoteOffEvent;
-				e.noteOff.channel = 0;
-				e.noteOff.pitch = static_cast<int16> (track->auditionNote);
-				e.noteOff.noteId = -1;
-				to.addEvent (e);
-				track->auditionNote = -1;
+			// The audition's notes, at their samples (a new plan lets the old one's notes go first), handed over in order.
+			std::array<Event, 64> heard {};
+			size_t heardCount = 0;
+			auto note = [&] (bool on, int key, int offset) {
+				if (heardCount == heard.size ())
+					return;
+				Event& e = heard[heardCount++];
+				e = {};
+				e.sampleOffset = offset;
+				e.type = on ? Event::kNoteOnEvent : Event::kNoteOffEvent;
+				if (on) { e.noteOn.channel = 0; e.noteOn.pitch = static_cast<int16> (key); e.noteOn.velocity = 0.75f; e.noteOn.noteId = -1; }
+				else { e.noteOff.channel = 0; e.noteOff.pitch = static_cast<int16> (key); e.noteOff.noteId = -1; }
+				track->auditionOn[key & 127] = on;
 			};
-			if (const int key = track->auditionKey.exchange (-1); key >= 0 && key < 128)
+			if (track->auditionNew)
 			{
-				if (track->auditionNote >= 0)
-					off ();
-				Event e {};
-				e.type = Event::kNoteOnEvent;
-				e.noteOn.channel = 0;
-				e.noteOn.pitch = static_cast<int16> (key);
-				e.noteOn.velocity = 0.75f;
-				e.noteOn.noteId = -1;
-				to.addEvent (e);
-				track->auditionNote = key;
-				track->auditionLeft = track->auditionMs.load () / 1000.0 * rate;
+				for (int k = 0; k < 128; ++k)
+					if (track->auditionOn[k])
+						note (false, k, 0);
+				track->auditionNew = false;
+				track->auditionPos = 0;
 			}
-			else if (track->auditionNote >= 0 && (track->auditionLeft -= n) <= 0)
-				off ();
+			if (!track->audition.empty ())
+			{
+				const double from = track->auditionPos, until = from + n;
+				bool left = false;
+				for (auto& a : track->audition)
+				{
+					const double on = a.atMs / 1000.0 * rate, offAt = (a.atMs + a.lenMs) / 1000.0 * rate;
+					if (on >= from && on < until)
+						note (true, a.key, static_cast<int> (on - from));
+					if (offAt >= from && offAt < until)
+						note (false, a.key, static_cast<int> (offAt - from));
+					left = left || offAt >= until;
+				}
+				track->auditionPos = until;
+				if (!left)
+					track->audition.clear ();
+			}
+			// (an off before an on at the same sample: a key struck again is let go first)
+			std::stable_sort (heard.begin (), heard.begin () + static_cast<std::ptrdiff_t> (heardCount), [] (const Event& a, const Event& b) {
+				return a.sampleOffset != b.sampleOffset ? a.sampleOffset < b.sampleOffset : (a.type == Event::kNoteOffEvent && b.type != Event::kNoteOffEvent);
+			});
+			for (size_t i = 0; i < heardCount; ++i)
+				to.addEvent (heard[i]);
 			inst->process (t, rate, n);
 			sound = inst;
 		}

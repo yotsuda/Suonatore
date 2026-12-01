@@ -103,6 +103,15 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
   状態（窓で触ったまま）を、違えば音色のプリセットを読む。
 - **Ctrl+Shift+Up / Down**: Lily# が `sound` の上だと Suonatore に訊く（`setSoundStepper`）→ その音源の保存した音色を名前順に、Up で前へ・
   PageUp / PageDown で 8 つ。読み込んで、パートの真ん中の音を 0.7 秒鳴らす（ホストの `audition`）。テキストも書き換わる。
+- **送りキーの試し弾きは楽器に沿う**（オーナーの依頼 2026-12-01「bass なら低い音、歪みギターならパワーコード、クリーンならコード。
+  sound font ではある程度実装済み」＝Lily# の `NoteStepper.Values.cs` `InstrumentVoice`）: 音色が自分で言う属性（MediaBay: `Category`
+  Bass・Piano・Keyboard・Synth Comp・Drum&Perc…／`SubCategory`／`MusicalCharacter` …|Distorted|…／`MusicalGmSound` 1 から）を
+  状態から読み（`soundOfState().attributes`・`.vstpreset` は `presetComponent` で Comp の塊）、無ければ名前の語で種類を決める
+  （`audition.ts` `soundKind`）。鳴らす音（`auditionNotes`）: ベース＝E1 A1 D2 G2 を 1 本ずつ（Lily# と同じ）・歪みギター＝E5（E2 B2 E3）・
+  クリーンのギター＝E のオープンコードをかき鳴らす・ヴァイオリン／ヴィオラ／チェロ＝開放弦（Lily# と同じ）・鍵盤＝C3 と C4 E4 G4・
+  弦／パッド／合唱／金管＝三和音・ドラム＝キック・ハイハット・スネアの 1 小節・他＝1 音（GM の音域、無ければパートの真ん中）。ホストの
+  `audition` は `notes: [[鍵, 何 ms 後, 長さ ms]]` の並び（`Track::audition`・音源へ渡す事象は順に並べ直す）。実測（Lab `audition.ts`・
+  オーナーの音色 7 つ）: どれも種類どおりに鳴る。⚠️ HALion Sonic を立ち上げて最初の音色はまだ鳴らないことがある（読み込み待ち）。
 - **Save Sound**: 窓で選んだ音を名前を付けて `.vstpreset` に（`Documents\VST3 Presets\<会社>\<音源>\`＝VST3 の決まり・Cubase と REAPER も
   一覧に出す）。見出しが `sound "音源/その名前"` になる。HALion Sonic は自分の音色を VST3 の一覧（Program List）に出さず、`VST3 Presets`
   にも置かない（調べた: Program List は空・スロットごとの Program Change だけ）＝**窓で選んで Save Sound した音色を送りキーで回す**形。

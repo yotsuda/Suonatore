@@ -23,11 +23,14 @@ struct Track
 	std::unique_ptr<Plug> instrument;
 	std::array<bool, 128> sounding {};   // the instrument's notes on (let go when it is taken away)
 	std::atomic<float> peak {0};         // the loudest sample since it was last asked (`level`)
-	// A note heard as its sound is chosen (`audition`): the key asked for (-1: none) and how long; the device's thread
-	// plays it into the instrument and lets it go.
-	std::atomic<int> auditionKey {-1}, auditionMs {600};
-	int auditionNote = -1;
-	double auditionLeft = 0;   // samples
+	// What is heard as its sound is chosen (`audition`): notes at their times — a chord, a strum, a bass's strings one by
+	// one, a drum groove (owner's request 2026-12-01: what suits the instrument). Set under the engine's lock (the device's
+	// thread holds it while it renders); played from the block after, into the instrument.
+	struct AuditionNote { int key = 60; double atMs = 0, lenMs = 600; };
+	std::vector<AuditionNote> audition;
+	bool auditionNew = false;
+	double auditionPos = 0;           // samples into the plan
+	std::array<bool, 128> auditionOn {};   // its notes sounding
 };
 
 class Engine
