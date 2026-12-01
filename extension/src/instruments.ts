@@ -577,7 +577,13 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     // (HALion gives it new ids), its name is not (owner's report 2026-12-01: at the bottom, Enter on and on).
                     let name: string | null = null;
                     try { name = soundNameOfState(await fs.promises.readFile(String(step.state))); } catch { /* gone */ }
-                    if (name !== null && name === previous) { ended = `the list's end (${name} again)`; break; }
+                    if (name !== null && name === previous) {
+                        // (at the first step, not the end: the keys moved nothing that loads — owner's report 2026-12-02, Groove Agent SE)
+                        ended = kept + known <= 1
+                            ? `${plugin || p} loaded no next sound with the keyboard (Down, then Enter): ${name} still`
+                            : `the list's end (${name} again)`;
+                        break;
+                    }
                     previous = name;
                     const { kept: now } = await keepHeard(r, p, String(step.state));
                     if (now) { kept++; } else { known++; }
