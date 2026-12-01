@@ -1,9 +1,10 @@
 // The name of the sound an instrument's state holds — what was chosen in its window, which VST3 gives no way to ask
 // (owner's question 2026-12-01: "the right name"). Read from the state itself, where a plugin keeps it: HALion Sonic's
-// (and Steinberg's like it) is a header, then zlib — a tree whose program names its preset, e.g.
-// `vstsound:\\…\VST3 Presets\Steinberg Media Technologies\HALion Sonic\Program\[GM 001] Acoustic Grand Piano.vstpreset`,
-// and `name` / `[GM 001] Acoustic Grand Piano` under `programs` (seen 2026-12-01; an empty one says only `Init`).
-// Undocumented: a state not of that shape gives null, and the editor asks for a name instead.
+// (and Steinberg's like it) is a header, then zlib — a tree. Under `programs`, the first program's node (seen 2026-12-01):
+//   chosen:  … name · [GM 001] Acoustic Grand Piano · attributes · Category · Piano · … · path · vstsound:\\…\Program\[GM 001] Acoustic Grand Piano.vstpreset
+//   Init:    … name · attributes · Category · Empty · …     (no name: the next key follows at once)
+// (a short run of one character before a value is its length, printable by chance: "!" before the piano's name).
+// Undocumented: a state not of that shape gives nothing, and the editor asks for a name instead.
 
 import { inflateSync } from 'node:zlib';
 
@@ -20,29 +21,48 @@ function stateText(state: Uint8Array): string {
 /** The runs of text in it (what lies between the binary). */
 function runs(text: string): string[] {
     // eslint-disable-next-line no-control-regex
-    return text.split(/[\u0000-\u001f\u007f�]+/).filter(s => s.length > 0);
+    return text.split(/[\u0000-\u001f\u007f�﻿]+/).filter(s => s.length > 0);
 }
 
-/** Whether the state is of the shape that names its sound (HALion Sonic's: a `programs` in its tree) — so even one with
- *  no sound loaded yet (`Init`) says this instrument's sounds can be read (the Save Sound lens is then not needed). */
-export function stateNamesSounds(state: Uint8Array): boolean {
-    return runs(stateText(state)).includes('programs');
+/** The keys a program's node has after its name: met where a name was looked for, there was none. */
+const KEYS = new Set(['attributes', 'Category', 'path', 'plugid', 'fattributes', 'uid', 'name', 'layers', 'midiModules']);
+
+export interface StateSound {
+    /** The state is of the shape that names its sound (so even `Init` says the instrument's sounds can be read). */
+    namesSounds: boolean;
+    /** No sound loaded (HALion Sonic's `Init`: its first program's name empty, its category Empty). */
+    empty: boolean;
+    /** The sound's name, or null. */
+    name: string | null;
 }
 
-/** The name of the sound loaded into the instrument's first slot, or null when the state does not say. */
-export function soundNameOfState(state: Uint8Array): string | null {
+export function soundOfState(state: Uint8Array): StateSound {
     const words = runs(stateText(state));
-    // The preset a program came from: its file's name.
-    for (const w of words) {
-        const m = /[\\/]Program[\\/]([^\\/]+)\.vstpreset$/i.exec(w);
-        if (m) { return m[1]; }
-    }
-    // Else the first program's own name.
     const at = words.indexOf('programs');
-    if (at >= 0) {
-        for (let i = at + 1; i + 1 < words.length; i++) {
-            if (words[i] === 'name' && words[i + 1] !== 'Init') { return words[i + 1].trim() || null; }
-        }
+    if (at < 0) { return { namesSounds: false, empty: false, name: null }; }
+    // The first program's node: from its `name` to the next program's.
+    const n = words.indexOf('name', at + 1);
+    if (n < 0) { return { namesSounds: true, empty: true, name: null }; }
+    let value = words[n + 1] ?? '';
+    if (value.length === 1 && words[n + 2] !== undefined && !KEYS.has(words[n + 2])) { value = words[n + 2]; }   // (a length before it)
+    const next = words.indexOf('name', n + 1);
+    const node = words.slice(n, next < 0 ? Math.min(words.length, n + 80) : next);
+    const category = node[node.indexOf('Category') + 1];
+    if (KEYS.has(value) || value.trim() === '' || (node.includes('Category') && category === 'Empty')) {
+        return { namesSounds: true, empty: true, name: null };
     }
-    return null;
+    // Its preset's file, when the name read is odd: the file's name.
+    const file = node.find(w => /\.vstpreset$/i.test(w));
+    const fromFile = file ? /([^\\/]+)\.vstpreset$/i.exec(file)?.[1] ?? null : null;
+    return { namesSounds: true, empty: false, name: value.trim() || fromFile };
+}
+
+/** Whether the state is of the shape that names its sound — even one with none loaded yet. */
+export function stateNamesSounds(state: Uint8Array): boolean {
+    return soundOfState(state).namesSounds;
+}
+
+/** The name of the sound loaded into the instrument's first slot, or null when there is none or the state does not say. */
+export function soundNameOfState(state: Uint8Array): string | null {
+    return soundOfState(state).name;
 }

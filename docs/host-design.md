@@ -147,7 +147,13 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
 - **窓で聴いた音色は全部残す（オーナーの決定 2026-12-01・案 A）**: 窓を開いている間、ホストが 2 秒おきに状態を見て（`Editor::TickMs`・
   ハッシュで比べる）、変われば `<パート>.heard` に書いて `stateChanged` → 拡張が名前を読み、その名前の音色がまだどこにも無ければ
   `savePreset heard` で **`…\VST3 Presets\<会社>\<音源>\Heard\`** に保存（テキストはそのまま）。窓を閉じた音色は上の階に保存し、Heard の
-  同じ名前のものは消す。送りキーは上の階も Heard も回す。保存先はいつも同じ（`.lys` の隣ではない＝オーナーと確かめた）。E2E（Lab
+  同じ名前のものは消す。送りキーは上の階も Heard も回す。
+- **読み方の直し（オーナーの報告 2026-12-01「音色を選ばずに閉じると sound "HALion Sonic/attributes" が出て鳴らない」）**: Init の
+  最初のプログラムは `name` の値が空で、次の鍵 `attributes` がすぐ続き、`Category` が `Empty`。前の読み方は `programs` の後の最初の
+  `name` の次の語を名前にしていた＝鍵を名前と取り違えた。いま（`soundOfState`）: 最初のプログラムのノードの `name` の値（1 文字の
+  長さの印は飛ばす）、それが鍵か空か `Category Empty` なら「音色なし」＝窓を閉じても何もしない（訊きもしない）。実物で確かめた:
+  Init・ピアノ・オーナーの `.vstpreset` 5 つ（HALion Sonic 3・Groove Agent SE 2）。誤って作られた `HALion Sonic\attributes.vstpreset`
+  （中身は Init）は消した。E2E（Lab `go-window.ps1 -Run run-init.js`）: Init のまま開いて閉じる → 見出しもフォルダーもそのまま。保存先はいつも同じ（`.lys` の隣ではない＝オーナーと確かめた）。E2E（Lab
   `go-window.ps1 -Run run-heard.js`）: Init の窓を開いたままピアノを読む → Heard に入る → 閉じると見出しがその名前・ファイルは上の階へ。
 
 ## 5. まだ決めないこと

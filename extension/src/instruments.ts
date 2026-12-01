@@ -11,7 +11,7 @@ import { Host, hostProgram, instrumentsFor, isDrumInstrument, isDrumPart, rigFol
 import type { LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
-import { soundNameOfState, stateNamesSounds } from './stateName.ts';
+import { soundNameOfState, soundOfState, stateNamesSounds } from './stateName.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri): Promise<LinkSong>;
@@ -186,11 +186,15 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         const current = partHeaders(doc.getText()).find(x => x.part === part)?.sound?.value ?? r.applied.get(part) ?? '';
         const { plugin, preset } = parseSound(current);
         let name: string | null = null;
+        let empty = false;
         try {
             const state = await fs.promises.readFile(stateFile);
             learn(plugin, state);
-            name = soundNameOfState(state);
+            ({ name, empty } = soundOfState(state));
         } catch { /* no state: nothing to read */ }
+        // (closed with no sound chosen — HALion Sonic's Init: nothing to name, nothing to ask; owner's report 2026-12-01,
+        // it wrote sound "HALion Sonic/attributes")
+        if (empty) { return; }
         if (name) {
             if (name === preset) { return; }
             const saved = await r.host.ask({ cmd: 'savePreset', part, name }, 'presetSaved');
