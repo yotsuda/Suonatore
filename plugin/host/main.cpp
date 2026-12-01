@@ -135,9 +135,12 @@ struct Editor : public IPlugFrame
 	// Enter this long after Down (owner's report 2026-12-01: posted together, Down moved the selection and Enter loaded
 	// nothing — HALion moves its selection a moment later).
 	static constexpr ULONGLONG EnterAfterMs = 250;
+	// A new state answered once it has rested this long (2026-12-02, Groove Agent SE: an instrument that keeps its list's
+	// selection in its state changes it at Down, before the sound is loaded — answered then, the same name ended the scan).
+	static constexpr ULONGLONG SettleMs = 700;
 	HWND focus = nullptr;
-	size_t scanFrom = 0;
-	ULONGLONG scanUntil = 0, enterAt = 0;
+	size_t scanFrom = 0, scanSeen = 0;
+	ULONGLONG scanUntil = 0, enterAt = 0, scanSeenAt = 0;
 	bool enterSent = true;
 	std::function<void (Editor*)> scanTick;
 
@@ -195,6 +198,12 @@ LRESULT CALLBACK editorProc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 			if (const RECT* s = reinterpret_cast<const RECT*> (lp))
 				SetWindowPos (hwnd, nullptr, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);
 			return 0;
+		case WM_ACTIVATE:
+			// (leaving for VS Code's Start: where the keyboard was, kept for scanStep — the 2 s tick may not have looked yet)
+			if (e && LOWORD (wp) == WA_INACTIVE)
+				if (HWND f = GetFocus (); f && IsChild (hwnd, f))
+					e->focus = f;
+			return DefWindowProcW (hwnd, msg, wp, lp);
 		case WM_TIMER:
 			if (e && wp == 1 && e->tick)
 				e->tick (e);
@@ -385,6 +394,8 @@ public:
 		}
 		else if (cmd == "scanStep")
 			scanStep (m["part"].str (), m["ms"].num (10000));
+		else if (cmd == "scanReady")
+			scanReady (m["part"].str ());
 		else if (cmd == "closeEditor")
 		{
 			// (as its close box: a test's)
@@ -729,7 +740,14 @@ private:
 			std::string a, b;
 			const bool read = p && p->getState (a, b);
 			const size_t h = read ? std::hash<std::string> {} (a) : 0;
-			if (read && h != ed->scanFrom)
+			const ULONGLONG now = GetTickCount64 ();
+			if (read && h != ed->scanFrom && h != ed->scanSeen)
+			{
+				ed->scanSeen = h;   // (changed again: rest from now)
+				ed->scanSeenAt = now;
+			}
+			const bool moved = read && h != ed->scanFrom;
+			if (moved && (now - ed->scanSeenAt >= Editor::SettleMs || now > ed->scanUntil))
 			{
 				KillTimer (ed->hwnd, 2);
 				ed->lastState = h;   // (the tick's own look finds nothing new: this one is told here)
@@ -737,7 +755,7 @@ private:
 				writeFile (file, a);
 				say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":true,\"state\":" + quote (utf8 (file)) + "}");
 			}
-			else if (GetTickCount64 () > ed->scanUntil)
+			else if (!moved && now > ed->scanUntil)
 			{
 				KillTimer (ed->hwnd, 2);
 				say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":false}");
@@ -794,11 +812,39 @@ private:
 		}
 		std::string a, b;
 		ed->scanFrom = p->getState (a, b) ? std::hash<std::string> {} (a) : 0;
+		ed->scanSeen = 0;
 		postKey (ed->focus, VK_DOWN);
 		ed->enterAt = GetTickCount64 () + Editor::EnterAfterMs;
 		ed->enterSent = false;
 		ed->scanUntil = ed->enterAt + static_cast<ULONGLONG> (std::max (500.0, ms));
 		SetTimer (ed->hwnd, 2, Editor::ScanTickMs, nullptr);
+	}
+
+	/** The scan's start, when the owner says it (owner's report 2026-12-02: Groove Agent SE's first kit, loaded again by a
+	 *  double-click, changed no state, and the scan waited on for it): answered by `scanReady` — ready (the owner has clicked in
+	 *  the window: where Down and Enter go) with the state as it now is, written beside the rig's; or not. */
+	void scanReady (const std::string& part)
+	{
+		auto it = editors.find (part);
+		Plug* p = instrumentOf (part);
+		if (it == editors.end () || !it->second->hwnd || !p)
+		{
+			error (part + ": its window is not open");
+			return;
+		}
+		Editor* ed = it->second.get ();
+		if (HWND f = GetFocus (); f && IsChild (ed->hwnd, f))
+			ed->focus = f;
+		std::string a, b;
+		if (!ed->focus || !IsWindow (ed->focus) || !p->getState (a, b))
+		{
+			say ("{\"event\":\"scanReady\",\"part\":" + quote (part) + ",\"ready\":false}");
+			return;
+		}
+		ed->lastState = std::hash<std::string> {} (a);   // (told here: the tick's own look finds nothing new)
+		const fs::path file = rigFolder / fs::u8path (fileName (part) + ".heard");
+		writeFile (file, a);
+		say ("{\"event\":\"scanReady\",\"part\":" + quote (part) + ",\"ready\":true,\"state\":" + quote (utf8 (file)) + "}");
 	}
 
 	/** A key pressed and let go, posted to a window of the host's own (a plugin's, in its editor). */

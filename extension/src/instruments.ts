@@ -546,35 +546,49 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const p = part;
             const plugin = parseSound(r.applied.get(p) ?? '').plugin;
             await inTurn(r, async () => { r.host.send({ cmd: 'edit', part: p }); });
-            let kept = 0, known = 0, last = '';
+            let kept = 0, known = 0, last = '', ended = 'cancelled';
+            // The start said by the owner (owner's report 2026-12-02: waiting for the first sound's state to change, the scan never
+            // began on Groove Agent SE — its first kit loaded again changed none; and a plugin's window is one window, so the
+            // keyboard in it says no click either): the first sound loaded in its window, then Start.
+            const start = await vscode.window.showInformationMessage(
+                `Suonatore: in ${plugin || p}'s window, click the first sound of its list and load it (double-click it, or Enter), then press Start. Down and Enter then go to the list for you.`,
+                'Start');
+            if (start !== 'Start') { return; }
             await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: `Suonatore: every sound of ${plugin || p}` }, async (progress, cancel) => {
-                progress.report({ message: 'in its window, click the first sound of the list and press Enter — then leave the window to it.' });
-                // The owner's first sound: the window's own look at its state (every 2 s) tells it.
-                const first = await Promise.race([
-                    r.host.wait('stateChanged', 10 * 60_000).then(e => String(e.state)),
-                    new Promise<null>(resolve => cancel.onCancellationRequested(() => resolve(null))),
-                ]).catch(() => null);
-                if (!first) { return; }
+                const first = await r.host.ask({ cmd: 'scanReady', part: p }, 'scanReady');
+                if (!first.ready) { ended = `click the list of sounds in ${plugin || p}'s window first`; return; }
                 let previous: string | null = null;
-                try { previous = soundNameOfState(await fs.promises.readFile(first)); } catch { /* read at the first step */ }
+                if (first.ready) {
+                    try { previous = soundNameOfState(await fs.promises.readFile(String(first.state))); } catch { /* unread */ }
+                    const { kept: now } = await keepHeard(r, p, String(first.state));
+                    if (now) { kept++; } else { known++; }
+                    last = previous ?? last;
+                }
                 while (!cancel.isCancellationRequested) {
+                    progress.report({ message: `${kept} kept, ${known} kept before — ${last || '…'} (the next: Down, Enter)` });
                     const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 10_000 }, 'scanStepped', 20_000);
-                    if (!step.changed) { break; }
+                    if (!step.changed) {
+                        ended = kept + known <= 1
+                            ? `${plugin || p} did not move to the next sound with the keyboard (Down, then Enter, sent to where you clicked) in 10 s`
+                            : 'the list\'s end (no next sound in 10 s)';
+                        break;
+                    }
                     // The list's end: Down moves nowhere, and Enter loads the same sound again — its state is new all the same
                     // (HALion gives it new ids), its name is not (owner's report 2026-12-01: at the bottom, Enter on and on).
                     let name: string | null = null;
                     try { name = soundNameOfState(await fs.promises.readFile(String(step.state))); } catch { /* gone */ }
-                    if (name !== null && name === previous) { break; }
+                    if (name !== null && name === previous) { ended = `the list's end (${name} again)`; break; }
                     previous = name;
                     const { kept: now } = await keepHeard(r, p, String(step.state));
                     if (now) { kept++; } else { known++; }
                     last = name ?? last;
-                    progress.report({ message: `${kept} kept, ${known} kept before — ${last}` });
                 }
-            }).then(undefined, e => { void vscode.window.showWarningMessage(`Suonatore: ${e instanceof Error ? e.message : String(e)}`); });
+            }).then(undefined, e => { ended = e instanceof Error ? e.message : String(e); });
             if (plugin) { forgetSounds(plugin); }
-            log(`host: every sound of ${plugin || p} — ${kept} kept, ${known} kept before, the last ${last}`);
-            void vscode.window.showInformationMessage(`Suonatore: ${kept} sound(s) of ${plugin || p} kept${known ? ` (${known} kept before)` : ''} — at hand with the step keys and in sound "…".`);
+            log(`host: every sound of ${plugin || p} — ${kept} kept, ${known} kept before, the last ${last || '(none)'}; ended: ${ended}`);
+            const said = `Suonatore: ${kept} sound(s) of ${plugin || p} kept${known ? ` (${known} kept before)` : ''} — ${ended}.`;
+            if (kept + known <= 1 && ended !== 'cancelled') { void vscode.window.showWarningMessage(said); }
+            else { void vscode.window.showInformationMessage(said); }
         }),
         // The part's instrument as it now is, as a sound of its own: a .vstpreset in Documents\VST3 Presets (Cubase and
         // REAPER list it too), and the header says it.
