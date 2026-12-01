@@ -110,8 +110,9 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     };
 
     /** The parts' `sound`s as the text now has them, given to the host where they changed. */
-    const applySounds = (r: Running, song: LinkSong) => inTurn(r, async () => {
+    const applySounds = (r: Running, song: LinkSong, skip: ReadonlySet<string> = new Set()) => inTurn(r, async () => {
         for (const p of song.Parts) {
+            if (skip.has(p.Name)) { continue; }
             const want = p.Sound;
             if ((r.applied.get(p.Name) ?? null) === want) { continue; }
             r.applied.set(p.Name, want);
@@ -140,7 +141,10 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         }
     });
 
-    const openHost = async (uri: vscode.Uri): Promise<Running | undefined> => {
+    /** The host for the .lys, started if it is not. `coming`: parts whose sound is about to be given by the caller (a step
+     *  key's) — not loaded here: the sound before it was restored for nothing, and HALion, reading its samples behind the
+     *  scenes, held the next sound back 7 s after a while untouched (owner's report and log, 2026-12-01). */
+    const openHost = async (uri: vscode.Uri, coming: ReadonlyMap<string, string> = new Map()): Promise<Running | undefined> => {
         const key = pathKey(uri.fsPath);
         if (running?.key === key && running.host.alive) { return running; }
         closeHost();
@@ -170,7 +174,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             void vscode.window.showErrorMessage(`Suonatore Host could not start — ${e instanceof Error ? e.message : String(e)}`);
             return undefined;
         }
-        const r: Running = { host: h, uri, key, applied: new Map(), chain: Promise.resolve(), heard: new Map(), song };
+        const r: Running = { host: h, uri, key, applied: new Map(coming), chain: Promise.resolve(), heard: new Map(), song };
         running = r;
         api.setDawPlayer(uri, {
             name: 'Suonatore',
@@ -180,7 +184,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             stop: () => h.send({ cmd: 'stop' }),
         });
         lensChanged.fire();
-        await applySounds(r, song).catch(e => log(`host: the sounds — ${e instanceof Error ? e.message : String(e)}`));
+        // (the song may be the text before the step key's change: a part a step gives its sound is left to it)
+        await applySounds(r, song, new Set(coming.keys())).catch(e => log(`host: the sounds — ${e instanceof Error ? e.message : String(e)}`));
         return r;
     };
 
@@ -273,7 +278,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 // Each step's times, from the key (owner's report 2026-12-01: after a while untouched, the first key's sound late):
                 // the host ready, the sound loaded (the host's own count of it), the sound's file read, the audition sent.
                 const since = () => Date.now() - p.at;
-                const r = await openHost(p.lys);
+                const r = await openHost(p.lys, new Map([[p.part, p.value]]));
                 if (!r) { continue; }
                 const hostReady = since();
                 const inst = await instrumentNamed(r.host, p.plugin);
