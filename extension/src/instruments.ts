@@ -13,6 +13,7 @@ import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
 import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } from './stateName.ts';
 import { AFTER_LOAD_MS, auditionNotes, later, soundKind } from './audition.ts';
+import { presetRoots, savedSounds, type SavedSound } from './soundsOnDisk.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri): Promise<LinkSong>;
@@ -43,6 +44,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     let running: Running | undefined;
     let instruments: Instrument[] | undefined;
     const warnedDrums = new Set<string>();   // (file and part: a drum instrument on a part that is not one, said once)
+    // The step keys' list of a plugin's sounds read again from the disk (a sound saved: set below, by the step keys).
+    let forgetSounds: (plugin: string) => void = () => undefined;
     const lensChanged = new vscode.EventEmitter<void>();
     context.subscriptions.push(lensChanged);
     // Whether each instrument's state names its sound (stateName.ts), by its name in lower case — remembered across
@@ -199,6 +202,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         if (name) {
             if (name === preset) { return; }
             const saved = await r.host.ask({ cmd: 'savePreset', part, name }, 'presetSaved');
+            forgetSounds(plugin);
             r.applied.set(part, String(saved.sound));
             await writeSound(r.uri, part, String(saved.sound));
             vscode.window.setStatusBarMessage(`$(check) Suonatore: ${part} — sound "${String(saved.sound)}"`, 5000);
@@ -224,45 +228,73 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         r.heard.set(part, name);
         const saved = await inTurn(r, () => r.host.ask({ cmd: 'savePreset', part, name, heard: true }, 'presetSaved'));
         if (!saved.skipped) {
+            forgetSounds(parseSound(r.applied.get(part) ?? '').plugin);
             log(`host: heard ${name} — kept in ${String(saved.file)}`);
             vscode.window.setStatusBarMessage(`$(save) Suonatore: ${name} kept (Heard)`, 3000);
         }
     };
 
-    // The step keys on a `sound` (Lily# asks): the instrument's saved sounds in turn — loaded at once and heard.
+    // The step keys on a `sound` (Lily# asks): the instrument's saved sounds in turn. The text moves at once — the next
+    // sound found on the disk (soundsOnDisk.ts) — and the sound follows: the host started if it is not, the sound loaded
+    // and heard (owner's request 2026-12-01: the text waited for the VST to start). Keys pressed on and on: the last
+    // sound alone is loaded.
+    const sounds = new Map<string, Promise<SavedSound[]>>();   // (by plugin, in lower case; forgotten when one is saved)
+    const roots = presetRoots();
+    const soundsOf = (plugin: string) => {
+        const key = plugin.toLowerCase();
+        let list = sounds.get(key);
+        if (!list) { list = roots.then(rs => savedSounds(plugin, rs)); sounds.set(key, list); }
+        return list;
+    };
+    forgetSounds = plugin => { sounds.delete(plugin.toLowerCase()); };
+    const pending = new Map<string, { lys: vscode.Uri; part: string; plugin: string; value: string; sound: SavedSound }>();
+    let following = false;
+    const follow = async () => {
+        if (following) { return; }
+        following = true;
+        try {
+            while (pending.size > 0) {
+                const [key, p] = pending.entries().next().value!;
+                pending.delete(key);
+                const r = await openHost(p.lys);
+                if (!r) { continue; }
+                const inst = await instrumentNamed(r.host, p.plugin);
+                if (!inst) { void vscode.window.showWarningMessage(`Suonatore: no VST3 instrument named "${p.plugin}" on this machine.`); continue; }
+                if (pending.has(key)) { continue; }   // (pressed again meanwhile: that one)
+                await inTurn(r, async () => {
+                    r.applied.set(p.part, p.value);
+                    await r.host.ask({ cmd: 'assign', part: p.part, plugin: inst.path, uid: inst.uid, sound: p.value, preset: p.sound.file, show: false }, 'loaded');
+                    if (pending.has(key)) { return; }
+                    // Heard in what suits it (owner's request 2026-12-01): a bass low, a distorted guitar's power chord, a
+                    // clean one's chord… — its kind from what the sound says of itself (audition.ts), else from its name;
+                    // a little after the load (the sound just loaded sounds its first note late — AFTER_LOAD_MS).
+                    const song = await api.song(p.lys).catch(() => undefined);
+                    let attributes = null;
+                    try { attributes = soundOfState(presetComponent(await fs.promises.readFile(p.sound.file))).attributes; } catch { /* its name alone */ }
+                    const kind = soundKind(p.sound.name, attributes, isDrumInstrument(inst));
+                    r.host.send({ cmd: 'audition', part: p.part, notes: later(auditionNotes(kind, auditionKey(song, p.part)), AFTER_LOAD_MS) });
+                }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
+            }
+        } finally {
+            following = false;
+        }
+    };
     api.setSoundStepper?.({
         step: async (lys, part, current, direction, semitone) => {
             const { plugin, preset } = parseSound(current);
             if (!plugin) { return { value: null, message: 'sound: write the instrument first, e.g. sound "HALion Sonic"' }; }
-            const r = await openHost(lys);
-            if (!r) { return { value: null, message: 'sound: Suonatore Host could not start' }; }
-            const inst = await instrumentNamed(r.host, plugin);
-            if (!inst) { return { value: null, message: `sound: no VST3 instrument named "${plugin}" on this machine` }; }
-            return inTurn(r, async () => {
-                // (the part on this instrument first: the text may have just named it)
-                if (parseSound(r.applied.get(part) ?? '').plugin.toLowerCase() !== plugin.toLowerCase()) {
-                    await r.host.ask({ cmd: 'assign', part, plugin: inst.path, uid: inst.uid, sound: current, presetName: preset, show: false }, 'loaded');
-                    r.applied.set(part, current);
-                }
-                const list = (await r.host.ask({ cmd: 'presets', part }, 'presets')).list as { name: string; file: string }[];
-                if (list.length === 0) {
-                    return { value: null, message: `sound: ${inst.name} has no saved sounds yet — choose one in its window (Show ${inst.name}, above the part), then Save Sound` };
-                }
-                const i = stepIndex(list.map(s => s.name), preset, direction, semitone);
-                if (i === null) { return { value: null, message: `sound "${current}": already the ${direction > 0 ? 'first' : 'last'} of ${list.length}` }; }
-                const value = soundValue(inst.name, list[i].name);
-                r.applied.set(part, value);
-                await r.host.ask({ cmd: 'assign', part, plugin: inst.path, uid: inst.uid, sound: value, preset: list[i].file, show: false }, 'loaded');
-                // Heard in what suits it (owner's request 2026-12-01): a bass low, a distorted guitar's power chord, a clean
-                // one's chord… — its kind from what the sound says of itself (audition.ts), else from its name.
-                const song = await api.song(lys).catch(() => undefined);
-                let attributes = null;
-                try { attributes = soundOfState(presetComponent(await fs.promises.readFile(list[i].file))).attributes; } catch { /* its name alone */ }
-                const kind = soundKind(list[i].name, attributes, isDrumInstrument(inst));
-                // (a little after the load: the sound just loaded sounds its first note late — audition.ts AFTER_LOAD_MS)
-                r.host.send({ cmd: 'audition', part, notes: later(auditionNotes(kind, auditionKey(song, part)), AFTER_LOAD_MS) });
-                return { value, message: `sound "${value}": ${i + 1} of ${list.length}` };
-            });
+            const list = await soundsOf(plugin);
+            if (list.length === 0) {
+                return { value: null, message: `sound: ${plugin} has no saved sounds yet — choose one in its window (Show ${plugin}, above the part)` };
+            }
+            const i = stepIndex(list.map(s => s.name), preset, direction, semitone);
+            if (i === null) { return { value: null, message: `sound "${current}": already the ${direction > 0 ? 'first' : 'last'} of ${list.length}` }; }
+            const value = soundValue(plugin, list[i].name);
+            // (the host's own song sync leaves it to this: it is told the sound now, before the text says it)
+            if (running?.key === pathKey(lys.fsPath)) { running.applied.set(part, value); }
+            pending.set(`${pathKey(lys.fsPath)}\n${part}`, { lys, part, plugin, value, sound: list[i] });
+            void follow();
+            return { value, message: `sound "${value}": ${i + 1} of ${list.length}` };
         },
     });
     context.subscriptions.push({ dispose: () => api.setSoundStepper?.(undefined) });
@@ -399,6 +431,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const p = part;
             return inTurn(r, async () => {
                 const saved = await r.host.ask({ cmd: 'savePreset', part: p, name }, 'presetSaved');
+                forgetSounds(parseSound(String(saved.sound)).plugin);
                 r.applied.set(p, String(saved.sound));
                 await writeSound(uri, p, String(saved.sound));
                 vscode.window.setStatusBarMessage(`$(save) Suonatore: ${String(saved.sound)} saved`, 4000);

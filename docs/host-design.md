@@ -103,6 +103,11 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
   状態（窓で触ったまま）を、違えば音色のプリセットを読む。
 - **Ctrl+Shift+Up / Down**: Lily# が `sound` の上だと Suonatore に訊く（`setSoundStepper`）→ その音源の保存した音色を名前順に、Up で前へ・
   PageUp / PageDown で 8 つ。読み込んで、パートの真ん中の音を 0.7 秒鳴らす（ホストの `audition`）。テキストも書き換わる。
+- **送りキーはテキストをすぐ動かす**（オーナーの依頼 2026-12-01「VST が起動するまで動かない。音を待たず、エディタ上はすぐ動くように」）:
+  次の音色はディスクの `.vstpreset` から決める（`soundsOnDisk.ts`: Documents＝レジストリの本当の場所・ここは OneDrive／AppData／
+  ProgramData の `VST3 Presets\<会社>\<音源の名前>\` の下、ホストと同じ順）→ すぐ答えてテキストが動き、音は後ろで追う（ホストを起こし、
+  読み、鳴らす）。続けて押したら最後の音色だけ読む。保存したら一覧を読み直す。E2E（Lab `go-fast.ps1`）: ホストが無い状態で 37〜46 ms で
+  テキストが動き、約 1.1 秒で音が追いつく。続けて 3 回は 5・9・16 ms、最後の音色が読まれる。
 - **送りキーの試し弾きは楽器に沿う**（オーナーの依頼 2026-12-01「bass なら低い音、歪みギターならパワーコード、クリーンならコード。
   sound font ではある程度実装済み」＝Lily# の `NoteStepper.Values.cs` `InstrumentVoice`）: 音色が自分で言う属性（MediaBay: `Category`
   Bass・Piano・Keyboard・Synth Comp・Drum&Perc…／`SubCategory`／`MusicalCharacter` …|Distorted|…／`MusicalGmSound` 1 から）を
