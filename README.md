@@ -10,9 +10,12 @@ score through the VST3 instruments you own — on its own, or in your DAW — an
 - **Your instruments, no DAW needed.** Write a part's instrument and sound in its header — `sound "HALion Sonic/Solo Violin"`
   — and the Lily# preview's Play sounds the part through it. Typing `sound "` lists the sounds at hand; Ctrl+Shift+Up / Down
   on it steps through them, and each is heard as you go, during playback too. A sound tried in the instrument's own window
-  is kept for the text (*Show* above the part), and **Suonatore: Keep Every Sound of an Instrument…** goes down the
-  instrument's list of sounds for you. The score's `mix` sets each line's level and place, and a part a singer sings sounds
-  its voice.
+  is kept for the text (*Show* above the part). The score's `mix` sets each line's level and place, and a part a singer
+  sings sounds its voice.
+- **Every sound of an instrument at hand.** **Suonatore: Keep Every Sound of an Instrument…** goes down the list in the
+  instrument's window for you: double-click its first sound, and leave the keyboard and the window to it — Down and Enter
+  are typed for you, and each sound is kept (never into another window: if one comes in front, a click on the list's row
+  goes on). [The guide](https://yotsuda.github.io/LilySharp/instruments.html#keep) has it step by step.
 - **Expression maps.** `expression "HALion Sonic/Solo Violin" { natural key C0  staccato key D0  pizz key E0 }` in the score —
   or a Cubase `.expressionmap` read with `from "….expressionmap"` — turns the score's techniques (staccato, slurs, tremolo,
   `@pizz … @arco`, `@conSord`, `@tech("…")`) and its dynamics into the keyswitches, controllers and program changes the
