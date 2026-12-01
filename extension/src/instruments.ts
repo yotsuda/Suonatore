@@ -80,18 +80,30 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         running = undefined;
         lensChanged.fire();
     };
-    const scan = async (h: Host): Promise<Instrument[]> => {
-        if (!instruments) {
+    // The VST3 instruments: the host's scan remembered across windows (owner's log 2026-12-01: the scan was half a second
+    // of the first step key's wait), each still where it was; looked for anew when one asked for is not among them (a new
+    // instrument) or one remembered is gone. The `sound "…"` completion lists them without starting the host.
+    const remembered = (): Instrument[] | undefined => {
+        const list = context.globalState.get<Instrument[]>('instruments');
+        return list && list.length > 0 && list.every(i => typeof i.path === 'string' && fs.existsSync(i.path)) ? list : undefined;
+    };
+    let scanned = false;   // (this window's own scan done: what it found is what there is)
+    const scan = async (h: Host, fresh = false): Promise<Instrument[]> => {
+        if (!fresh) { instruments ??= remembered(); }
+        if (!instruments || fresh) {
             const found = await h.ask({ cmd: 'scan' }, 'instruments');
             instruments = found.list as Instrument[];
+            scanned = true;
             for (const p of found.problems as string[]) { log(`host: ${p}`); }
             log(`host: ${instruments.length} VST3 instrument(s) found in ${String(found.ms)} ms`);
-            // Remembered for the `sound "…"` completion, which lists them without starting the host.
-            void context.globalState.update('instruments', instruments.map(i => ({ name: i.name, drum: isDrumInstrument(i) })));
+            void context.globalState.update('instruments', instruments);
         }
         return instruments;
     };
-    const instrumentNamed = async (h: Host, name: string) => (await scan(h)).find(i => i.name.toLowerCase() === name.toLowerCase());
+    const instrumentNamed = async (h: Host, name: string) => {
+        const named = (list: Instrument[]) => list.find(i => i.name.toLowerCase() === name.toLowerCase());
+        return named(await scan(h)) ?? (scanned ? undefined : named(await scan(h, true)));
+    };
 
     /** An instrument not met before: its state asked for, to learn whether it names its sounds. */
     const probe = async (r: Running, part: string, plugin: string) => {
@@ -337,8 +349,9 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const at = soundValueAt(text, offset);
             const header = at ? partHeaders(text).find(h => h.open < offset && offset <= h.close) : undefined;
             if (!at || !header) { return undefined; }
-            const remembered = context.globalState.get<KnownInstrument[]>('instruments');
-            const known = remembered ?? (await presetPlugins(await roots)).map(name => ({ name, drum: false }));
+            const list = instruments ?? remembered();
+            const known: KnownInstrument[] = list ? list.map(i => ({ name: i.name, drum: isDrumInstrument(i) }))
+                : (await presetPlugins(await roots)).map(name => ({ name, drum: false }));
             const saved = new Map<string, SavedSound[]>();
             await Promise.all(known.map(async i => { saved.set(i.name.toLowerCase(), await soundsOf(i.name)); }));
             const choices = soundChoices(known, saved, isDrumHeader(text.slice(header.start, header.close)));
