@@ -41,6 +41,8 @@ interface Running {
  *  extension; docs/free-instruments-2026-12-01.md has what was checked). */
 export const FREE_INSTRUMENTS_PAGE = 'https://yotsuda.github.io/LilySharp/instruments.html#free';
 const FREE_INSTRUMENTS_LABEL = 'Get a Free Instrument';
+/** Keep Every Sound: the same sound's name this many times in a row is the list's end (Enter loading the last again). */
+const REPEATS_AT_END = 4;
 
 /** A host's load told in its parts: the instrument loaded, the sound looked for by its name, its file read, the instrument given it. */
 function loadParts(loaded: Record<string, unknown>): string {
@@ -551,19 +553,26 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             // began on Groove Agent SE — its first kit loaded again changed none; and a plugin's window is one window, so the
             // keyboard in it says no click either): the first sound loaded in its window, then Start.
             const start = await vscode.window.showInformationMessage(
-                `Suonatore: in ${plugin || p}'s window, click the first sound of its list and load it (double-click it, or Enter), then press Start. Down and Enter are then typed into its window for you: leave the keyboard to it (if another window comes in front, the scan waits for a click on the instrument's).`,
+                `Suonatore: in ${plugin || p}'s window, load the first sound of its list (double-click it), press Start, then click that row once more. Down and Enter are then typed into the list for you: leave the keyboard and the window to it (side by side with VS Code is easiest; if another window comes in front, the scan waits for a click on the row).`,
                 'Start');
             if (start !== 'Start') { return; }
             await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: `Suonatore: every sound of ${plugin || p}` }, async (progress, cancel) => {
-                const first = await r.host.ask({ cmd: 'scanReady', part: p }, 'scanReady');
-                if (!first.ready) { ended = `click the list of sounds in ${plugin || p}'s window first`; return; }
-                let previous: string | null = null;
-                if (first.ready) {
-                    try { previous = soundNameOfState(await fs.promises.readFile(String(first.state))); } catch { /* unread */ }
-                    const { kept: now } = await keepHeard(r, p, String(first.state));
-                    if (now) { kept++; } else { known++; }
-                    last = previous ?? last;
+                // Where the keys go is the list's row the owner clicks (owner's report 2026-12-02: brought in front by its title bar,
+                // Alt+Tab or the taskbar, Groove Agent SE's list had the keyboard no more and the keys moved nothing; a click on the
+                // row, and they did): the click waited for, said in the notification.
+                const clickRow = `click the selected row of ${plugin || p}'s list (the sound loaded now) — in front of the other windows — and leave the keyboard to it.`;
+                let first = await r.host.ask({ cmd: 'scanReady', part: p }, 'scanReady');
+                while (!first.ready && !cancel.isCancellationRequested) {
+                    progress.report({ message: clickRow });
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                    first = await r.host.ask({ cmd: 'scanReady', part: p }, 'scanReady');
                 }
+                if (!first.ready) { return; }
+                let previous: string | null = null, repeats = 0;
+                try { previous = soundNameOfState(await fs.promises.readFile(String(first.state))); } catch { /* unread */ }
+                const { kept: firstKept } = await keepHeard(r, p, String(first.state));
+                if (firstKept) { kept++; } else { known++; }
+                last = previous ?? last;
                 while (!cancel.isCancellationRequested) {
                     progress.report({ message: `${kept} kept, ${known} kept before — ${last || '…'} (the next: Down, Enter)` });
                     const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 10_000 }, 'scanStepped', 20_000);
@@ -572,7 +581,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     // The keys are typed (owner's report 2026-12-02: Groove Agent SE took no posted Enter), so they go to the window
                     // in front: with another there, none is sent — the scan waits for the owner's click on the instrument's window.
                     if (step.notInFront) {
-                        progress.report({ message: `${kept} kept — click ${plugin || p}'s window (its title bar) to go on, and leave the keyboard to it.` });
+                        progress.report({ message: `${kept} kept — to go on, ${clickRow}` });
                         await new Promise(resolve => setTimeout(resolve, 500));
                         continue;
                     }
@@ -583,16 +592,20 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                         break;
                     }
                     // The list's end: Down moves nowhere, and Enter loads the same sound again — its state is new all the same
-                    // (HALion gives it new ids), its name is not (owner's report 2026-12-01: at the bottom, Enter on and on).
+                    // (HALion gives it new ids), its name is not (owner's report 2026-12-01: at the bottom, Enter on and on). Said only
+                    // after REPEATS_AT_END of them in a row: rows next to each other may carry one name — Groove Agent SE's state names
+                    // the kit, and two presets of one kit ended the scan a fifth of the way down (owner's report 2026-12-02).
                     let name: string | null = null;
                     try { name = soundNameOfState(await fs.promises.readFile(String(step.state))); } catch { /* gone */ }
                     if (name !== null && name === previous) {
-                        // (at the first step, not the end: the keys moved nothing that loads — owner's report 2026-12-02, Groove Agent SE)
+                        if (++repeats < REPEATS_AT_END) { continue; }
+                        // (at the first steps, not the end: the keys moved nothing that loads — owner's report 2026-12-02, Groove Agent SE)
                         ended = kept + known <= 1
                             ? `${plugin || p} loaded no next sound with the keyboard (Down, then Enter): ${name} still`
                             : `the list's end (${name} again)`;
                         break;
                     }
+                    repeats = 0;
                     previous = name;
                     const { kept: now } = await keepHeard(r, p, String(step.state));
                     if (now) { kept++; } else { known++; }
