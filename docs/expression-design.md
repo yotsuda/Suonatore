@@ -84,6 +84,34 @@ expression "HALion Sonic/Solo Violin" {   // どの音色に（"HALion Sonic" �
 - **状態の追いつき**: 再生の始め・シーク・ループの戻りで、その場所より前の最後のキースイッチと、各 CC の最後の値を、ブロックの頭で送り直す。
 - 書き方の名前は記号の正式名（`@harmonic` は `flageolet` と同じ）。パームミュート・pizz. などは後で。
 
+## 5.5 Cubase の `.expressionmap` の調べ（2026-12-01）
+
+オーナー「`.expressionmap` を直接読めるのはとても良い」「ほかの VST にも使える汎用の仕組みに」→ 実物を調べた。
+この PC には 1 つも無い（Cubase 16 も工場出荷の表を入れていない・VST Sound の束の中にも無い）。GitHub の公開の表 76 個で調べた
+（alex-fortunato/Expression-Maps 13・tpoots/cubase-expression-maps 52・mvy/symseries-exprmap 11、BBC・VSL・Symphony Series など。
+置き場所は scratchpad、**リポジトリには入れない**＝許諾が分からない。試験の材料は自分で書く）。
+
+- **形**: XML。`<InstrumentMap>` の下に `slotvisuals`（奏法の一覧 `USlotVisuals`: 名前 `description`・`articulationtype` 0 属性
+  〔1 音だけ〕／1 方向〔続く〕・`group` 0〜）と `slots`（`PSoundSlot`: どの奏法の組み合わせか `sv`、送るもの `PSlotMidiAction` の
+  `midiMessages` の `POutputEvent` status/data1/data2・`channel`・`velocityFact`・`lengthFact`・`transpose`、名前 `name`）。どの音源にも
+  縛られない（送る MIDI だけ）＝汎用。
+- **新旧 2 つの版**: 旧（action version 600・72 個）と Cubase 15 の新（`fileVersion` 2・version 1500・4 個）。新は奏法に Dorico と同じ
+  **標準の ID**（`techniqueID` `pt.staccato`・`pt.pizzicato`・`pt.tremolo`・`pt.detache`・`pt.trill`、自前は `pt.user.…`）、
+  `offMidiMessages`（奏法を抜けるとき送る）・`preDelayMs`・`techniqueGroups`（グループの名前）を足した。旧の項目はそのまま。
+- **数えたこと**: 送るものは 5,845 個**すべてキースイッチ**（status 144）。CC・プログラムチェンジの例はこの 76 個には無い（形式は
+  持てる）。チャンネルを変える slot 84。**1 つの slot が複数のキースイッチ**を送るのは 1,478／2,050。**複数の奏法の組み合わせ**の slot が
+  1,356／2,050（例: 奏法 × ビブラート × 弱音器をグループで重ねる）。velocityFact・lengthFact を変えた例は 0。
+- **奏法の名前は自由な文字**: 多い順に Staccato 19・Long 19・Marcato 15・Legato 15・…、残りは「Leg Agile (Vel E R)」「Trem 160 (T)」
+  「Spic/Stac (XF A)」のようなライブラリ固有の名前が大半。標準の ID は新しい版の一部だけ。
+
+### 分かったことからの設計の向き（案）
+
+1. 中の型を「奏法の**組み合わせ**（グループごとに 1 つ）→ 送る MIDI（キースイッチの音と強さ・CC・PC・チャンネル、抜けるときのもの）」
+   にする。今の「1 音に 1 奏法・キースイッチ 1 つ」では表の 2/3 が表せない。
+2. Lily# の記号との結び付け: 標準の ID（新）→ よくある名前（Staccato・Legato・Marcato・Tremolo・Pizz…・旧）→ `.lys` で名指し。
+3. ライブラリ固有の奏法（Leg Agile・Spiccato・Col legno・ビブラートの種類）を楽譜でどう書くか＝**オーナーに決めてもらう**（下の問い）。
+   `articulationtype` 0（1 音）は `@staccato` のような記号、1（続く）は `@pizz … @arco` のような区間に当たる。
+
 ## 6. 決めたこと
 
 1. 対応表は Lily# の文法（`expression "…" { }`）・曲に直接か `using` で（§4）。
