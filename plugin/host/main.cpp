@@ -280,6 +280,17 @@ public:
 		}
 		else if (cmd == "edit")
 			edit (m["part"].str ());
+		else if (cmd == "param")
+		{
+			// A parameter of the part's instrument, as its window would turn it (normalized 0–1).
+			if (Plug* p = instrumentOf (m["part"].str ()))
+				p->performEdit (static_cast<ParamID> (m["id"].num ()), m["value"].num ());
+		}
+		else if (cmd == "saveState")
+		{
+			save (m["part"].str ());
+			say ("{\"event\":\"stateSaved\",\"part\":" + quote (m["part"].str ()) + ",\"state\":" + quote (utf8 (rigFolder / fs::u8path (fileName (m["part"].str ()) + ".component"))) + "}");
+		}
 		else if (cmd == "closeEditor")
 		{
 			// (as its close box: a test's)
