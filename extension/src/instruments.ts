@@ -516,10 +516,18 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     new Promise<null>(resolve => cancel.onCancellationRequested(() => resolve(null))),
                 ]).catch(() => null);
                 if (!first) { return; }
+                let previous: string | null = null;
+                try { previous = soundNameOfState(await fs.promises.readFile(first)); } catch { /* read at the first step */ }
                 while (!cancel.isCancellationRequested) {
                     const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 10_000 }, 'scanStepped', 20_000);
                     if (!step.changed) { break; }
-                    const { name, kept: now } = await keepHeard(r, p, String(step.state));
+                    // The list's end: Down moves nowhere, and Enter loads the same sound again — its state is new all the same
+                    // (HALion gives it new ids), its name is not (owner's report 2026-12-01: at the bottom, Enter on and on).
+                    let name: string | null = null;
+                    try { name = soundNameOfState(await fs.promises.readFile(String(step.state))); } catch { /* gone */ }
+                    if (name !== null && name === previous) { break; }
+                    previous = name;
+                    const { kept: now } = await keepHeard(r, p, String(step.state));
                     if (now) { kept++; } else { known++; }
                     last = name ?? last;
                     progress.report({ message: `${kept} kept, ${known} kept before — ${last}` });
