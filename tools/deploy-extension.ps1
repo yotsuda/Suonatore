@@ -38,6 +38,9 @@ try {
     Rename-Item "$target.new" (Split-Path $target -Leaf)
     "  the plugin: $target"
 } catch {
+    # Never left there: a DAW reads Suonatore.vst3.new as a bundle of its own and plays its build (the extension's
+    # installPlugin learnt it on 2026-11-30; this script left one again on 2026-12-01).
+    Remove-Item "$target.new" -Recurse -Force -ErrorAction SilentlyContinue
     "  the plugin was not replaced ($($_.Exception.Message)): close the DAW, then reload VS Code"
 }
 
