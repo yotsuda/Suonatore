@@ -310,7 +310,7 @@ export function cubaseTempoGuide(title: string, tempoFile: string, tempoTrackFil
 }
 
 /** Every DAW Suonatore knows, in the order a choice lists them. */
-export const DAWS: readonly Daw[] = [REAPER, CUBASE];
+export const DAWS: readonly Daw[] = [CUBASE, REAPER];   // (in the alphabet's order: owner's request 2026-12-01)
 
 export interface Found { daw: Daw; program: string }
 

@@ -1,7 +1,7 @@
 {
   "name": "suonatore",
   "displayName": "Suonatore Instrument Player",
-  "description": "Plays a Lily# score through your VST3 instruments: a part's sound chosen in the text, heard at once; expression maps for keyswitches; a DAW (REAPER, Cubase) played from the preview. Windows.",
+  "description": "Plays a Lily# score through your VST3 instruments: a part's sound chosen in the text, heard at once; expression maps for keyswitches; a DAW (Cubase, REAPER) played from the preview. Windows.",
   "version": "0.1.0",
   "preview": true,
   "publisher": "yotsuda",
@@ -29,8 +29,8 @@
     "VST3",
     "notation",
     "DAW",
-    "REAPER",
     "Cubase",
+    "REAPER",
     "HALion"
   ],
   "extensionDependencies": [
