@@ -21,7 +21,7 @@ test('the song as the host takes it: the map, the end, the parts and their mutes
     };
     assert.deepEqual(songMessage(song), {
         tempo: [[0, 120], [8, 90]], meters: [[0, 3, 4]], end: 16,
-        parts: [{ name: 'melody', muted: false, volume: 0, pan: 0 }, { name: 'extra', muted: true, volume: 0, pan: 0 }],
+        parts: [{ name: 'melody', muted: false, volume: 0, pan: 0, channel: 0 }, { name: 'extra', muted: true, volume: 0, pan: 0, channel: 1 }],
         master: { volume: 0, pan: 0 },
     });
 });
@@ -43,11 +43,11 @@ test('the mix goes with the tracks, and a part a voice sings has its voice\'s tr
         ],
     };
     assert.deepEqual(songMessage(song).parts, [
-        { name: 'melody', muted: false, volume: 0, pan: 0 },
-        { name: 'melody (voice)', muted: false, volume: 2, pan: 0 },
-        { name: 'bass', muted: false, volume: -6, pan: -0.5 },
-        { name: 'alto', muted: false, volume: 0, pan: 0 },
-        { name: 'alto (voice)', muted: true, volume: 0, pan: 0 },   // (the mix turns the voice off)
+        { name: 'melody', muted: false, volume: 0, pan: 0, channel: 0 },
+        { name: 'melody (voice)', muted: false, volume: 2, pan: 0, channel: 0 },
+        { name: 'bass', muted: false, volume: -6, pan: -0.5, channel: 1 },
+        { name: 'alto', muted: false, volume: 0, pan: 0, channel: 2 },
+        { name: 'alto (voice)', muted: true, volume: 0, pan: 0, channel: 2 },   // (the mix turns the voice off)
     ]);
     assert.deepEqual(songMessage(song).master, { volume: -3, pan: 0.25 });
 });

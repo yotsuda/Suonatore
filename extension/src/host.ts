@@ -38,7 +38,9 @@ export function rigFolder(lys: string): string {
 }
 
 /** A track as the host takes it: its name, whether it sounds, its fader (dB) and its place (−1 left … 1 right). */
-export interface HostTrack { name: string; muted: boolean; volume: number; pan: number }
+/** A track of the host: its name, mute and strip; channel — the part's own (0–15): its notes go to the instrument's first
+ *  channel, and a note an expression map moved to another channel keeps that one. */
+export interface HostTrack { name: string; muted: boolean; volume: number; pan: number; channel: number }
 
 /** The song as the host takes it (owner's request 2026-12-01: it plays by the score's mix, and a part a singer sings
  *  sounds its voice): the tempo map, the meters, the end; the tracks — each part's instrument, as the mix has its line
@@ -54,10 +56,10 @@ export function songMessage(song: LinkSong): {
     const parts: HostTrack[] = [];
     for (const p of song.Parts) {
         const chords = p.Name.endsWith(' (chords)');
-        parts.push({ name: p.Name, muted: p.Muted, ...strip(chords ? line('chords', p.Name) : line('part', p.Name)) });
+        parts.push({ name: p.Name, muted: p.Muted, ...strip(chords ? line('chords', p.Name) : line('part', p.Name)), channel: p.Channel });
         if (p.Notes.some(n => n.Sung)) {
             const voice = line('voice', p.Name);
-            parts.push({ name: `${p.Name}${VOICE_TRACK}`, muted: voice?.On === false, ...strip(voice) });
+            parts.push({ name: `${p.Name}${VOICE_TRACK}`, muted: voice?.On === false, ...strip(voice), channel: p.Channel });
         }
     }
     return {

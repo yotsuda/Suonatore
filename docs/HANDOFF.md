@@ -63,8 +63,11 @@
 
 - **奏法と強弱の対応表（L5）**: E0〜E3 と案 C 済み（2026-12-01・`docs/expression-design.md` §5.6）。Lily# の
   `expression "PLUGIN[/SOUND]" [from "….expressionmap"] { … }`・奏法の語 `@pizz … @arco`・`@tech("…")` → part の伝言の `switches`
-  [q, [[status, d1, d2]…]]・`ccs` → プラグインが鳴らす・途中からの再生で送り直す。残り: E4（ホストで音源に届く事象を記録して見る）・
-  キースイッチのある音色での実機（オーナー・Lily# のデプロイと Suonatore のデプロイが要る）・パームミュート（今は文字の線のまま）。
+  [q, [[status, d1, d2]…]]・`ccs` → プラグインが鳴らす・途中からの再生で送り直す。E4 済み（ホストの `traceGet` の `events` で音源に
+  届く事象を見る・Lab `go-expr.ps1`）。残り: キースイッチのある音色での実機（オーナー・Lily# のデプロイと Suonatore のデプロイが要る）・
+  パームミュート（今は文字の線のまま）。
+- ⚠️ 開発版の拡張（`--extensionDevelopmentPath`）はプラグインを同梱しないので、ホストは `%LOCALAPPDATA%\Programs\Common\VST3\Suonatore.vst3`
+  の入っている版を読む。プラグインを変えたら、そこへ写してから E2E を走らせる（2026-12-01 の E4 で古い版を読み、キースイッチが届かなかった）。
 
 - Cubase の手で送る道具は Lab `sessions/p1426/cubase-mmc/mmc.ps1`（`-Do cc`・`-Do set`）。
 - 確認済み（2026-11-30、オーナー）: Cubase の `.smt` の読み込み・REAPER のループだけのボタン・曲の途中のループでの歌声。

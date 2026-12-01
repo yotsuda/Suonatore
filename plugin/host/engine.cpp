@@ -43,9 +43,16 @@ void Engine::renderBlock (float* out, int n)
 		Plug* sound = s;
 		if (Plug* inst = track->instrument.get ())
 		{
-			// Suonatore's MIDI to the instrument, every part on its first channel (one part to an instrument).
+			// Suonatore's MIDI to the instrument: the part's own channel to the first (one part to an instrument), a channel an
+			// expression map moved a note to kept.
 			EventList& from = s->eventsOut ();
 			EventList& to = inst->eventsIn ();
+			const bool tracing = track->traceLeft > 0 && track->traceEvents.size () < track->traceEvents.capacity ();
+			auto traced = [&] (int offset, int kind, int channel, int d1, int d2) {
+				if (tracing && track->traceEvents.size () < track->traceEvents.capacity ())
+					track->traceEvents.push_back ({track->trace.size (), offset, kind, channel, d1, d2});
+			};
+			auto channelOf = [&] (int16 ch) { return static_cast<int16> (ch == track->channel ? 0 : ch); };
 			for (int32 i = 0; i < from.getEventCount (); ++i)
 			{
 				Event e {};
@@ -53,18 +60,23 @@ void Engine::renderBlock (float* out, int n)
 					continue;
 				if (e.type == Event::kNoteOnEvent)
 				{
-					e.noteOn.channel = 0;
+					e.noteOn.channel = channelOf (e.noteOn.channel);
 					track->sounding[e.noteOn.pitch & 127] = true;
 					to.addEvent (e);
+					traced (e.sampleOffset, 1, e.noteOn.channel, e.noteOn.pitch, static_cast<int> (std::lround (e.noteOn.velocity * 127)));
 				}
 				else if (e.type == Event::kNoteOffEvent)
 				{
-					e.noteOff.channel = 0;
+					e.noteOff.channel = channelOf (e.noteOff.channel);
 					track->sounding[e.noteOff.pitch & 127] = false;
 					to.addEvent (e);
+					traced (e.sampleOffset, 0, e.noteOff.channel, e.noteOff.pitch, 0);
 				}
 				else if (e.type == Event::kLegacyMIDICCOutEvent)
+				{
 					inst->controller (e.midiCCOut.controlNumber, e.midiCCOut.value, e.sampleOffset);
+					traced (e.sampleOffset, 2, channelOf (e.midiCCOut.channel), e.midiCCOut.controlNumber, e.midiCCOut.value);
+				}
 			}
 			// The audition's notes, at their samples (a new plan lets the old one's notes go first), handed over in order.
 			std::array<Event, 64> heard {};

@@ -322,17 +322,27 @@ public:
 						t->traceWall.reserve (blocks);
 						t->traceOns.clear ();
 						t->traceOns.reserve (64);
+						t->traceEvents.clear ();
+						t->traceEvents.reserve (4096);
 						t->traceLeft = blocks;
 					}
 			});
 		}
 		else if (cmd == "traceGet")
 		{
-			std::string peaks, ons, wall;
+			std::string peaks, ons, wall, events;
 			engine.with ([&] (auto& tracks) {
 				for (auto& t : tracks)
 					if (t->part == m["part"].str ())
 					{
+						// What reached the instrument: [block, sample, kind (0 off, 1 on, 2 controller), channel, data1, data2].
+						for (size_t i = 0; i < t->traceEvents.size (); ++i)
+						{
+							const auto& e = t->traceEvents[i];
+							char b[80];
+							std::snprintf (b, sizeof b, "%s[%zu,%d,%d,%d,%d,%d]", i ? "," : "", e.block, e.offset, e.kind, e.channel, e.data1, e.data2);
+							events += b;
+						}
 						for (size_t i = 0; i < t->traceWall.size (); ++i)
 						{
 							char b[32];
@@ -351,7 +361,7 @@ public:
 			});
 			char head[96];
 			std::snprintf (head, sizeof head, "{\"event\":\"trace\",\"blockMs\":%.4f,\"heldOff\":%d,", 1000.0 * Engine::Block / engine.sampleRate (), engine.heldOff ());
-			say (std::string (head) + "\"peaks\":[" + peaks + "],\"ons\":[" + ons + "],\"wall\":[" + wall + "]}");
+			say (std::string (head) + "\"peaks\":[" + peaks + "],\"ons\":[" + ons + "],\"wall\":[" + wall + "],\"events\":[" + events + "]}");
 		}
 		else if (cmd == "closeEditor")
 		{
@@ -389,10 +399,12 @@ private:
 		// Each track (an instrument's, a voice's `NAME (voice)`) with its strip as the score's mix has it; the score's own.
 		std::vector<std::pair<std::string, bool>> parts;
 		std::map<std::string, std::pair<float, float>> gains;
+		std::map<std::string, int> channels;
 		for (auto& p : m["parts"].array)
 		{
 			parts.push_back ({p["name"].str (), p["muted"].isBool () && p["muted"].boolean});
 			gains[p["name"].str ()] = Engine::stripGains (p["volume"].num (0), p["pan"].num (0));
+			channels[p["name"].str ()] = std::clamp (static_cast<int> (p["channel"].num (0)), 0, 15);
 		}
 		engine.setMaster (m["master"]["volume"].num (0), m["master"]["pan"].num (0));
 		// New parts' Suonatore made here, off the device's thread.
@@ -432,6 +444,7 @@ private:
 				else
 					continue;
 				next.back ()->muted = muted;
+				next.back ()->channel = channels[name];
 				std::tie (next.back ()->gainL, next.back ()->gainR) = gains[name];
 			}
 			for (auto& t : tracks)

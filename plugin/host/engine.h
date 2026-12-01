@@ -21,6 +21,9 @@ struct Track
 {
 	std::string part;
 	bool muted = false;
+	// The part's own channel (0–15): its notes go to the instrument's first channel; a note an expression map moved to another
+	// channel keeps that one (docs/expression-design.md §5.6).
+	int channel = 0;
 	// Its strip, as the score's mix has its line (owner's request 2026-12-01): the fader and the place as the two
 	// channels' gains — the place a balance, as Lily#'s mixCore has it (a line is stereo).
 	float gainL = 1, gainR = 1;
@@ -42,6 +45,10 @@ struct Track
 	std::vector<double> traceWall;   // when each block was rendered (ms on the steady clock): a stall shows as a gap
 	size_t traceLeft = 0;
 	std::vector<std::pair<size_t, int>> traceOns;   // (the block's index in the trace, the key)
+	// What Suonatore handed the instrument while traced (E4 of docs/expression-design.md): the block, the sample, the kind (0 off,
+	// 1 on, 2 a controller — 130 a program change), the channel, data1, data2 (a note's velocity 0–127).
+	struct TraceEvent { size_t block; int offset, kind, channel, data1, data2; };
+	std::vector<TraceEvent> traceEvents;
 };
 
 class Engine

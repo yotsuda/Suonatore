@@ -68,7 +68,10 @@ expression "HALion Sonic/Solo Violin" {   // どの音色に（"HALion Sonic" �
 | E1 ✅ | Lily# `dc655f922`: `expression "…" { }` の文法（読み・検証 LYS9212〜9214・色・補完・GRAMMAR §2.8）。song の `LinkPart.Expression`（その part の `sound` に合う表）・`LinkNote.Art`・`LinkPart.Dynamics` |
 | E2 ✅ | Suonatore 拡張 `expression.ts`: part の伝言に `switches` [[q, key]] と `ccs` [[q, cc, value]] を足す（網 3） |
 | E3 ✅ | Suonatore.vst3 `player.cpp`: キースイッチを短い音として、CC を鳴らす・途中からの再生で状態を送り直す（網 `testExpression`） |
-| E4 | ホストで確かめる（音源に届く事象を記録して見る）。キースイッチのある音色での実機はオーナー（Lily# のデプロイが要る） |
+| E4 ✅ | ホストで確かめた（2026-12-01・Lab `go-expr.ps1`／`run-expr.js`）: ホストの `trace` が音源に渡した事象も記録する（`traceGet` の `events`）。HALion Sonic に、キースイッチ（強さも）・CC11 の曲線・組み合わせの CC32 とチャンネル 2・`@tech` のプログラムチェンジが、表のとおりの場所に届いた。途中（`@tech` の中）からの再生では、プログラムと CC11 の値を頭で送り直した。キースイッチのある音色での聞こえ方はオーナー（Lily# のデプロイが要る） |
+
+- **ホストのチャンネル**（E4 で直した）: ホストは part の音を全部音源の 1 番チャンネルにそろえていた＝表の `channel` が効かなかった。今は part 自身のチャンネルの音だけを 1 番に、表が移した音はそのチャンネルのまま渡す（song の伝言の各 part に `channel`）。CC の割り当て（IMidiMapping）は 1 番チャンネルのものだけを引く。
+- プログラムチェンジは VST3 の `kCtrlProgramChange` として音源のパラメーターに渡る（ホストはその段数で割る）。HALion がそれで音色を変えるかは確かめていない（届くところまで）。
 
 ### 実装で決めたこと（2026-12-01）
 
