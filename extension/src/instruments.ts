@@ -261,7 +261,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     context.subscriptions.push({ dispose: () => api.setSoundStepper?.(undefined) });
 
     // The lenses above a part: with a `sound`, its instrument's window and Save Sound (the host started if it is not);
-    // without one, while the host plays this file, a VST instrument for it.
+    // without one, a VST instrument for it.
     context.subscriptions.push(vscode.languages.registerCodeLensProvider({ language: 'lilysharp' }, {
         onDidChangeCodeLenses: lensChanged.event,
         provideCodeLenses: doc => {
@@ -279,7 +279,9 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     // (an instrument whose state names its sound names it as its window closes: no lens — Save the Part's
                     // Sound As… in the palette keeps a changed sound under a name of its own)
                     if (here && readable.get(plugin.toLowerCase()) !== true) { lenses.push(new vscode.CodeLens(range, { title: '$(save) Save Sound…', command: 'suonatore.saveSound', arguments: [doc.uri, h.part] })); }
-                } else if (here) {
+                } else {
+                    // (always: the host is started by the choice — shown only while it played, the lens was gone after a
+                    // reload, and with it the way in: owner's report 2026-12-01)
                     lenses.push(new vscode.CodeLens(range, { title: '$(add) VST Instrument…', command: 'suonatore.chooseInstrument', arguments: [h.part, undefined, true, doc.uri] }));
                 }
             }

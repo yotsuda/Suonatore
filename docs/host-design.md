@@ -108,7 +108,8 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
   にも置かない（調べた: Program List は空・スロットごとの Program Change だけ）＝**窓で選んで Save Sound した音色を送りキーで回す**形。
 - **CodeLens**（パートの見出しの上）: `sound` があれば「Show 音源」（窓を開く・ホストが無ければ起こす）と「Change…」（別の音源・
   「Lily#'s sound font」で `sound` を消す・今の音源を選ぶと音色はそのまま窓を開く＝オーナーの報告 2026-12-01「一度 HALion を選ぶと違う
-  音源を選べない、行を手で消すしかない」）、無ければホストが動いている間だけ「VST Instrument…」（選ぶと見出しに `sound "音源"` を書く）。
+  音源を選べない、行を手で消すしかない」）、無ければ「VST Instrument…」（選ぶと見出しに `sound "音源"` を書く・ホストはそこで起きる。
+  初めはホストが動いている間だけ出していたが、Reload Window の後に入口ごと消えた＝オーナーの報告 2026-12-01 → いつも出す）。
   「Save Sound…」は**状態から音色名を読めない音源のときだけ**（オーナーと決めた 2026-12-01）: 読めるか（`stateNamesSounds`＝状態に
   `programs` がある・Init でも分かる）は音源を初めて読んだときに状態を訊いて覚える（globalState `soundNamesReadable`）。読める音源で
   音色をいじって別の名前で残すのはパレットの「Save the Part's Sound As…」。
