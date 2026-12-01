@@ -131,10 +131,14 @@ struct Editor : public IPlugFrame
 	// Going down its list of sounds (`scanStep`, owner's request 2026-12-01: every sound kept without a click each): the part
 	// of its window that last had the keyboard (where the owner clicked the list), the state before the keys, and how long
 	// to wait for the next sound — looked at every ScanTickMs.
-	static constexpr UINT ScanTickMs = 150;
+	static constexpr UINT ScanTickMs = 50;
+	// Enter this long after Down (owner's report 2026-12-01: posted together, Down moved the selection and Enter loaded
+	// nothing — HALion moves its selection a moment later).
+	static constexpr ULONGLONG EnterAfterMs = 250;
 	HWND focus = nullptr;
 	size_t scanFrom = 0;
-	ULONGLONG scanUntil = 0;
+	ULONGLONG scanUntil = 0, enterAt = 0;
+	bool enterSent = true;
 	std::function<void (Editor*)> scanTick;
 
 	tresult PLUGIN_API resizeView (IPlugView* v, ViewRect* r) override
@@ -712,6 +716,15 @@ private:
 		};
 		// After scanStep's keys: the state looked at until it changes (the next sound loaded) or the time is up (the list's end).
 		e->scanTick = [this] (Editor* ed) {
+			if (!ed->enterSent)
+			{
+				if (GetTickCount64 () < ed->enterAt)
+					return;
+				if (ed->focus && IsWindow (ed->focus))
+					postKey (ed->focus, VK_RETURN);
+				ed->enterSent = true;
+				return;
+			}
 			Plug* p = instrumentOf (ed->part);
 			std::string a, b;
 			const bool read = p && p->getState (a, b);
@@ -781,16 +794,20 @@ private:
 		}
 		std::string a, b;
 		ed->scanFrom = p->getState (a, b) ? std::hash<std::string> {} (a) : 0;
-		auto key = [&] (UINT vk) {
-			const LPARAM scan = static_cast<LPARAM> (MapVirtualKeyW (vk, MAPVK_VK_TO_VSC)) << 16;
-			const LPARAM extended = vk == VK_DOWN ? (1 << 24) : 0;
-			PostMessageW (ed->focus, WM_KEYDOWN, vk, 1 | scan | extended);
-			PostMessageW (ed->focus, WM_KEYUP, vk, 1 | scan | extended | (1 << 30) | (static_cast<LPARAM> (1) << 31));
-		};
-		key (VK_DOWN);
-		key (VK_RETURN);
-		ed->scanUntil = GetTickCount64 () + static_cast<ULONGLONG> (std::max (500.0, ms));
+		postKey (ed->focus, VK_DOWN);
+		ed->enterAt = GetTickCount64 () + Editor::EnterAfterMs;
+		ed->enterSent = false;
+		ed->scanUntil = ed->enterAt + static_cast<ULONGLONG> (std::max (500.0, ms));
 		SetTimer (ed->hwnd, 2, Editor::ScanTickMs, nullptr);
+	}
+
+	/** A key pressed and let go, posted to a window of the host's own (a plugin's, in its editor). */
+	static void postKey (HWND w, UINT vk)
+	{
+		const LPARAM scan = static_cast<LPARAM> (MapVirtualKeyW (vk, MAPVK_VK_TO_VSC)) << 16;
+		const LPARAM extended = vk == VK_DOWN ? (1 << 24) : 0;
+		PostMessageW (w, WM_KEYDOWN, vk, 1 | scan | extended);
+		PostMessageW (w, WM_KEYUP, vk, 1 | scan | extended | (1 << 30) | (static_cast<LPARAM> (1) << 31));
 	}
 
 	static void bringForward (HWND hwnd)
