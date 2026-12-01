@@ -100,6 +100,8 @@ void Engine::renderBlock (float* out, int n)
 						note (false, k, 0);
 				track->auditionNew = false;
 				track->auditionPos = 0;
+				track->auditionHeard = false;
+				track->auditionTries = 0;
 			}
 			if (!track->audition.empty ())
 			{
@@ -119,7 +121,15 @@ void Engine::renderBlock (float* out, int n)
 					left = left || offAt >= until;
 				}
 				track->auditionPos = until;
-				if (!left)
+				// Played out, and the instrument said nothing: it was still reading the sound's samples (HALion, just loaded,
+				// after a while untouched — owner's report 2026-12-01: the first sound chosen never heard). Again after a
+				// moment, until it is heard or the tries run out.
+				if (!left && !track->auditionHeard && track->auditionTries < Track::AuditionTries)
+				{
+					++track->auditionTries;
+					track->auditionPos = -Track::AuditionAgainS * rate;
+				}
+				else if (!left)
 					track->audition.clear ();
 			}
 			// (an off before an on at the same sample: a key struck again is let go first)
@@ -130,6 +140,14 @@ void Engine::renderBlock (float* out, int n)
 				to.addEvent (heard[i]);
 			inst->process (t, rate, n);
 			sound = inst;
+			// Whether the audition is heard: the instrument's own output (the strip's fader aside).
+			if (!track->audition.empty () && !track->auditionHeard)
+				if (const float* il = inst->left (); il && inst->right ())
+				{
+					const float* ir = inst->right ();
+					for (int i = 0; i < n && !track->auditionHeard; ++i)
+						track->auditionHeard = std::abs (il[i]) > Track::AuditionSilence || std::abs (ir[i]) > Track::AuditionSilence;
+				}
 		}
 		if (track->muted)
 			continue;

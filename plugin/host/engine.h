@@ -37,7 +37,15 @@ struct Track
 	struct AuditionNote { int key = 60; double atMs = 0, lenMs = 600; };
 	std::vector<AuditionNote> audition;
 	bool auditionNew = false;
-	double auditionPos = 0;           // samples into the plan
+	double auditionPos = 0;           // samples into the plan (below 0: waiting to play it again)
+	// Played again when the instrument said nothing through it (still reading its samples): this many times at most, this
+	// long apart — about 10 s in all (HALion given a sound while open took over 6 s to sound it, 2026-12-01); heard above this
+	// level (−100 dB). Unheard tries are silent, and the first heard ends them.
+	static constexpr int AuditionTries = 12;
+	static constexpr double AuditionAgainS = 0.4;
+	static constexpr float AuditionSilence = 1e-5f;
+	bool auditionHeard = false;
+	int auditionTries = 0;
 	std::array<bool, 128> auditionOn {};   // its notes sounding
 	// A trace (`trace`, for the tests): the loudest sample of each block it sounds, for so many blocks; and the blocks at
 	// which the audition's notes began.
