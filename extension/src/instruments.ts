@@ -367,15 +367,19 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         provideCompletionItems: async (doc, position) => {
             const text = doc.getText();
             const offset = doc.offsetAt(position);
-            const at = soundValueAt(text, offset);
-            const header = at ? partHeaders(text).find(h => h.open < offset && offset <= h.close) : undefined;
-            if (!at || !header) { return undefined; }
+            // A part header's `sound`, or an expression map's target (owner's request 2026-12-02: `expression |` offers the
+            // same names — a map is for an instrument, "PLUGIN", or one of its sounds, "PLUGIN/SOUND").
+            const soundAt = soundValueAt(text, offset);
+            const header = soundAt ? partHeaders(text).find(h => h.open < offset && offset <= h.close) : undefined;
+            const expressionAt = header ? null : soundValueAt(text, offset, 'expression');
+            const at = header ? soundAt : expressionAt;
+            if (!at) { return undefined; }
             const list = instruments ?? remembered();
             const known: KnownInstrument[] = list ? list.map(i => ({ name: i.name, drum: isDrumInstrument(i) }))
                 : (await presetPlugins(await roots)).map(name => ({ name, drum: false }));
             const saved = new Map<string, SavedSound[]>();
             await Promise.all(known.map(async i => { saved.set(i.name.toLowerCase(), await soundsOf(i.name)); }));
-            const choices = soundChoices(known, saved, isDrumHeader(text.slice(header.start, header.close)));
+            const choices = soundChoices(known, saved, header ? isDrumHeader(text.slice(header.start, header.close)) : null);
             const inserting = new vscode.Range(doc.positionAt(at.start), position);
             const replacing = new vscode.Range(doc.positionAt(at.start), at.close !== null ? doc.positionAt(at.close) : position);
             const items = choices.map((c, i) => {
@@ -386,7 +390,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 if (!at.quoted) { item.insertText = JSON.stringify(c.value); item.filterText = c.value; }
                 item.sortText = String(i).padStart(5, '0');
                 // A sound chosen is heard (owner's request 2026-12-01), as a step key's is; an instrument alone has none yet.
-                if (!c.instrument) { item.command = { title: 'Hear it', command: 'suonatore._hearSound', arguments: [doc.uri, header.part, c.value] }; }
+                if (!c.instrument && header) { item.command = { title: 'Hear it', command: 'suonatore._hearSound', arguments: [doc.uri, header.part, c.value] }; }
                 return item;
             });
             // Last: the page of free instruments (owner's decision 2026-12-01) — it writes nothing, and opens the page.

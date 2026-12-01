@@ -12,10 +12,11 @@ export interface KnownInstrument { name: string; drum: boolean }
 /** One choice: what is written between the quotes, a word on it, an instrument alone or a sound of one. */
 export interface SoundChoice { value: string; detail: string; instrument: boolean }
 
-/** The choices, in the order shown: each instrument, then its saved sounds. */
-export function soundChoices(instruments: readonly KnownInstrument[], saved: ReadonlyMap<string, readonly SavedSound[]>, drumPart: boolean): SoundChoice[] {
-    const offered = instruments.filter(i => drumPart || !i.drum);
-    if (drumPart) { offered.sort((a, b) => Number(b.drum) - Number(a.drum)); }
+/** The choices, in the order shown: each instrument, then its saved sounds. `drumPart`: true — a drum part, the drum
+ *  instruments first; false — none of them; null — every instrument as found (an expression map's target, of no part). */
+export function soundChoices(instruments: readonly KnownInstrument[], saved: ReadonlyMap<string, readonly SavedSound[]>, drumPart: boolean | null): SoundChoice[] {
+    const offered = instruments.filter(i => drumPart !== false || !i.drum);
+    if (drumPart === true) { offered.sort((a, b) => Number(b.drum) - Number(a.drum)); }
     const out: SoundChoice[] = [];
     for (const inst of offered) {
         out.push({ value: inst.name, detail: inst.drum ? 'drum instrument — its sound chosen in its window' : 'instrument — its sound chosen in its window', instrument: true });
@@ -29,14 +30,16 @@ export function soundChoices(instruments: readonly KnownInstrument[], saved: Rea
 /** Where the caret stands for a `sound` value: inside `sound "…"` — the value typed so far starts at `start` (the offset after the
  *  quote), and its closing quote, if written, is at `close` — or after `sound ` with no quote yet (owner's request 2026-12-01:
  *  Ctrl+Space there lists the instruments too), `quoted` false, the choice then written with its quotes. Null elsewhere. */
-export function soundValueAt(text: string, offset: number): { start: number; close: number | null; quoted: boolean } | null {
+export function soundValueAt(text: string, offset: number, word: 'sound' | 'expression' = 'sound'): { start: number; close: number | null; quoted: boolean } | null {
     const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
     const before = text.slice(lineStart, offset);
-    const bare = /(^|[\s{;])sound[ \t]+([^\s"{};]*)$/.exec(before);
-    if (bare) { return { start: offset - bare[2].length, close: null, quoted: false }; }
-    const m = /(^|[\s{;])sound[ \t]+"([^"\n]*)$/.exec(before);
+    // (an expression map is a top-level item: its word heads the line)
+    const head = word === 'sound' ? '(^|[\\s{;])sound' : '^[ \\t]*expression';
+    const bare = new RegExp(`${head}[ \\t]+([^\\s"{};]*)$`).exec(before);
+    if (bare) { return { start: offset - bare[bare.length - 1].length, close: null, quoted: false }; }
+    const m = new RegExp(`${head}[ \\t]+"([^"\\n]*)$`).exec(before);
     if (!m) { return null; }
-    const start = offset - m[2].length;
+    const start = offset - m[m.length - 1].length;
     const close = text.indexOf('"', offset);
     const eol = text.indexOf('\n', offset);
     return { start, close: close >= 0 && (eol < 0 || close < eol) ? close : null, quoted: true };

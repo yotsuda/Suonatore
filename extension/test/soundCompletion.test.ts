@@ -29,6 +29,16 @@ test('the caret inside a sound\'s quotes: where the value starts, and its closin
     assert.equal(soundValueAt('part vn { clef treble ', 22), null);
 });
 
+test('an expression map\'s target: the same names, at the head of a line (owner\'s request 2026-12-02)', () => {
+    assert.deepEqual(soundValueAt('expression ', 11, 'expression'), { start: 11, close: null, quoted: false });
+    assert.deepEqual(soundValueAt('x\nexpression "HAL" {', 16, 'expression'), { start: 14, close: 17, quoted: true });
+    assert.equal(soundValueAt('part vn { expression ', 21, 'expression'), null);   // (not a top-level item)
+    assert.equal(soundValueAt('expression ', 11), null);                            // (not a sound)
+    const known = [{ name: 'HALion Sonic', drum: false }, { name: 'Groove Agent SE', drum: true }];
+    assert.deepEqual(soundChoices(known, new Map(), null).map(c => c.value), ['HALion Sonic', 'Groove Agent SE']);   // every one, as found
+    assert.deepEqual(soundChoices(known, new Map(), false).map(c => c.value), ['HALion Sonic']);
+});
+
 test('after `sound ` with no quote yet: the choices too, written with their quotes (owner\'s request 2026-12-01)', () => {
     assert.deepEqual(soundValueAt('part vn {\n  sound ', 18), { start: 18, close: null, quoted: false });
     assert.deepEqual(soundValueAt('part vn {\n  sound HAL', 21), { start: 18, close: null, quoted: false });
