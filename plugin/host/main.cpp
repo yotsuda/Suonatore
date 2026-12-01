@@ -491,6 +491,7 @@ private:
 	             const std::string& presetName, bool show)
 	{
 		const auto t0 = std::chrono::steady_clock::now ();
+		double instrumentMs = 0, searchMs = 0, readMs = 0, presetMs = 0;
 		Plug* current = instrumentOf (part);
 		if (current && (path.empty () || current->path () != path || (!uid.empty () && current->uid () != uid)))
 			current = nullptr;
@@ -499,6 +500,7 @@ private:
 		{
 			std::string why;
 			next = Plug::load (path, uid, engine.sampleRate (), Engine::Block, why);
+			instrumentMs = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
 			if (!next)
 			{
 				error (part + ": " + why);
@@ -522,6 +524,7 @@ private:
 			}
 			// The sound by its name (the text's `sound "PLUGIN/SOUND"`): the preset of that name among the instrument's.
 			std::string file = preset;
+			const auto searchFrom = std::chrono::steady_clock::now ();
 			if (!restored && file.empty () && !presetName.empty ())
 			{
 				for (auto& s : presetsOf (target->presetClass ()))
@@ -530,11 +533,17 @@ private:
 				if (file.empty ())
 					problem = target->name () + " has no saved sound \"" + presetName + "\"";
 			}
+			const auto readFrom = std::chrono::steady_clock::now ();
+			searchMs = std::chrono::duration<double, std::milli> (readFrom - searchFrom).count ();
 			if (!restored && !file.empty ())
 			{
 				std::string bytes;
-				if (!readFile (fs::u8path (file), bytes) || !target->loadPreset (bytes))
+				const bool read = readFile (fs::u8path (file), bytes);
+				const auto loadFrom = std::chrono::steady_clock::now ();
+				readMs = std::chrono::duration<double, std::milli> (loadFrom - readFrom).count ();
+				if (!read || !target->loadPreset (bytes))
 					problem = "the sound " + file + " could not be read";
+				presetMs = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - loadFrom).count ();
 			}
 		}
 		if (!current)
@@ -570,8 +579,9 @@ private:
 			rig.erase (part);
 		writeRig ();
 		const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
-		char line[64];
-		std::snprintf (line, sizeof line, "%.0f", ms);
+		// (and its parts: the instrument loaded, the sound looked for by its name, its file read, the instrument given it)
+		char line[160];
+		std::snprintf (line, sizeof line, "%.0f,\"instrumentMs\":%.0f,\"searchMs\":%.0f,\"readMs\":%.0f,\"presetMs\":%.0f", ms, instrumentMs, searchMs, readMs, presetMs);
 		say ("{\"event\":\"loaded\",\"part\":" + quote (part) + ",\"name\":" + quote (name) + ",\"sound\":" + quote (sound) + ",\"ms\":" + line +
 		     ",\"kept\":" + (current ? "true" : "false") + ",\"restored\":" + (restored ? "true" : "false") + ",\"problem\":" + quote (problem) + "}");
 		if (show && !path.empty ())

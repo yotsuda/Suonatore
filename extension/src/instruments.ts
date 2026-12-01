@@ -37,6 +37,11 @@ interface Running {
     song: LinkSong;
 }
 
+/** A host's load told in its parts: the instrument loaded, the sound looked for by its name, its file read, the instrument given it. */
+function loadParts(loaded: Record<string, unknown>): string {
+    return `instrument ${String(loaded.instrumentMs)}, search ${String(loaded.searchMs)}, file ${String(loaded.readMs)}, sound ${String(loaded.presetMs)} ms`;
+}
+
 /** A note to hear a sound by: the middle of the part's notes, else middle C. */
 export function auditionKey(song: LinkSong | undefined, part: string): number {
     const keys = song?.Parts.find(p => p.Name === part)?.Notes.map(n => n.Key).sort((a, b) => a - b) ?? [];
@@ -124,8 +129,12 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 warnedDrums.add(`${r.key}\n${p.Name}`);
                 void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${inst.name} is a drum instrument: it sounds a kit's keys alone (about 35 to 81), and a melody on it is hardly heard. It is meant for a drum part.`);
             }
-            const loaded = await r.host.ask({ cmd: 'assign', part: p.Name, plugin: inst.path, uid: inst.uid, sound: want, presetName: preset, show: false }, 'loaded');
-            log(`host: ${p.Name} — ${want} (${String(loaded.ms)} ms${loaded.restored ? ', as it was left' : ''})`);
+            // The sound's file found here, from the step keys' list (folder names alone — fast): by its name the host looks
+            // through every preset folder, opening each file, and took 7 s on the owner's OneDrive (2026-12-01's log).
+            const file = preset ? (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase())?.file : undefined;
+            const loaded = await r.host.ask({ cmd: 'assign', part: p.Name, plugin: inst.path, uid: inst.uid, sound: want,
+                ...(file ? { preset: file } : { presetName: preset }), show: false }, 'loaded');
+            log(`host: ${p.Name} — ${want} (${String(loaded.ms)} ms${loaded.restored ? ', as it was left' : ''}: ${loadParts(loaded)})`);
             if (loaded.problem) { void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${String(loaded.problem)}.`); }
             await probe(r, p.Name, inst.name);
         }
@@ -285,7 +294,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     const read = since();
                     const kind = soundKind(p.sound.name, attributes, isDrumInstrument(inst));
                     r.host.send({ cmd: 'audition', part: p.part, notes: later(auditionNotes(kind, auditionKey(r.song, p.part)), AFTER_LOAD_MS) });
-                    log(`step: ${p.part} — ${p.value}: host ${hostReady} ms, its turn ${turn} ms, loaded ${loadedAt} ms (the host's load ${String(loaded.ms)} ms), `
+                    log(`step: ${p.part} — ${p.value}: host ${hostReady} ms, its turn ${turn} ms, loaded ${loadedAt} ms (the host's load ${String(loaded.ms)} ms: ${loadParts(loaded)}), `
                         + `file read ${read} ms, audition sent ${since()} ms (heard ${AFTER_LOAD_MS} ms after)`);
                 }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
             }
