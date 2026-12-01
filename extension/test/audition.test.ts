@@ -28,7 +28,8 @@ test('guitars: distorted by its number, its character or its name; clean otherwi
 });
 
 test('the notes: low strings apart for a bass, a power chord, an open chord strummed, a groove for drums', () => {
-    assert.deepEqual(auditionNotes('bass'), [[28, 0, 320], [33, 320, 320], [38, 640, 320], [43, 960, 320]]);
+    // (each let go before the next: a mono synth bass strikes every one anew)
+    assert.deepEqual(auditionNotes('bass'), [[28, 0, 280], [33, 320, 280], [38, 640, 280], [43, 960, 280]]);
     assert.deepEqual(auditionNotes('distortedGuitar').map(n => n[0]), [40, 47, 52]);
     assert.ok(auditionNotes('distortedGuitar').every(n => n[1] === 0));
     const chord = auditionNotes('guitar');

@@ -95,7 +95,11 @@ void Engine::renderBlock (float* out, int n)
 				{
 					const double on = a.atMs / 1000.0 * rate, offAt = (a.atMs + a.lenMs) / 1000.0 * rate;
 					if (on >= from && on < until)
+					{
 						note (true, a.key, static_cast<int> (on - from));
+						if (track->traceLeft > 0 && track->traceOns.size () < track->traceOns.capacity ())
+							track->traceOns.push_back ({track->trace.size (), a.key});
+					}
 					if (offAt >= from && offAt < until)
 						note (false, a.key, static_cast<int> (offAt - from));
 					left = left || offAt >= until;
@@ -128,6 +132,11 @@ void Engine::renderBlock (float* out, int n)
 		}
 		if (pk > track->peak.load (std::memory_order_relaxed))
 			track->peak.store (pk, std::memory_order_relaxed);
+		if (track->traceLeft > 0 && track->trace.size () < track->trace.capacity ())
+		{
+			track->trace.push_back (pk);
+			--track->traceLeft;
+		}
 	}
 	float pk = 0;
 	for (int i = 0; i < 2 * n; ++i)

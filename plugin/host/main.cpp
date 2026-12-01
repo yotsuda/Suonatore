@@ -308,6 +308,43 @@ public:
 			save (m["part"].str ());
 			say ("{\"event\":\"stateSaved\",\"part\":" + quote (m["part"].str ()) + ",\"state\":" + quote (utf8 (rigFolder / fs::u8path (fileName (m["part"].str ()) + ".component"))) + "}");
 		}
+		else if (cmd == "trace")
+		{
+			// (the tests': the part's loudest sample block by block, from now, for `blocks` blocks)
+			const size_t blocks = static_cast<size_t> (m["blocks"].num (400));
+			engine.with ([&] (auto& tracks) {
+				for (auto& t : tracks)
+					if (t->part == m["part"].str ())
+					{
+						t->trace.clear ();
+						t->trace.reserve (blocks);
+						t->traceOns.clear ();
+						t->traceOns.reserve (64);
+						t->traceLeft = blocks;
+					}
+			});
+		}
+		else if (cmd == "traceGet")
+		{
+			std::string peaks, ons;
+			engine.with ([&] (auto& tracks) {
+				for (auto& t : tracks)
+					if (t->part == m["part"].str ())
+					{
+						for (size_t i = 0; i < t->trace.size (); ++i)
+						{
+							char b[24];
+							std::snprintf (b, sizeof b, "%s%.5f", i ? "," : "", t->trace[i]);
+							peaks += b;
+						}
+						for (size_t i = 0; i < t->traceOns.size (); ++i)
+							ons += std::string (i ? "," : "") + "[" + std::to_string (t->traceOns[i].first) + "," + std::to_string (t->traceOns[i].second) + "]";
+					}
+			});
+			char head[96];
+			std::snprintf (head, sizeof head, "{\"event\":\"trace\",\"blockMs\":%.4f,\"heldOff\":%d,", 1000.0 * Engine::Block / engine.sampleRate (), engine.heldOff ());
+			say (std::string (head) + "\"peaks\":[" + peaks + "],\"ons\":[" + ons + "]}");
+		}
 		else if (cmd == "closeEditor")
 		{
 			// (as its close box: a test's)

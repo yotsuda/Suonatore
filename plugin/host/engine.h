@@ -31,6 +31,11 @@ struct Track
 	bool auditionNew = false;
 	double auditionPos = 0;           // samples into the plan
 	std::array<bool, 128> auditionOn {};   // its notes sounding
+	// A trace (`trace`, for the tests): the loudest sample of each block it sounds, for so many blocks; and the blocks at
+	// which the audition's notes began.
+	std::vector<float> trace;
+	size_t traceLeft = 0;
+	std::vector<std::pair<size_t, int>> traceOns;   // (the block's index in the trace, the key)
 };
 
 class Engine

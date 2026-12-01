@@ -42,11 +42,17 @@ export function soundKind(name: string, a: SoundAttributes | null, drumInstrumen
     return 'single';
 }
 
+/** The silence between notes struck apart (ms): enough for a mono synth to strike the next anew. */
+export const APART_GAP_MS = 40;
+
 /** The notes a kind is heard in. `fallbackKey`: a single note's, where the kind says no register (the part's own middle). */
 export function auditionNotes(kind: SoundKind, fallbackKey = 60): AuditionNote[] {
-    // (a strum: string after string, 35 ms apart, ringing on; apart: each string stops as the next is struck — Lily#'s bass)
+    // (a strum: string after string, 35 ms apart, ringing on; apart: each string let go a little before the next is struck
+    // — Lily#'s bass. Let go exactly as the next came, a mono synth bass took the next as legato and did not strike it
+    // again: HALion Sonic's [GM 040] Synth Bass 2 had no attack on its third and fourth notes, and the four were heard
+    // unevenly though handed at 0, 320, 640 and 960 ms — owner's report 2026-12-01)
     const strum = (keys: number[], gap: number, len: number): AuditionNote[] => keys.map((k, i) => [k, i * gap, len - i * gap]);
-    const apart = (keys: number[], gap: number): AuditionNote[] => keys.map((k, i) => [k, i * gap, gap]);
+    const apart = (keys: number[], gap: number): AuditionNote[] => keys.map((k, i) => [k, i * gap, gap - APART_GAP_MS]);
     switch (kind) {
         case 'drums': return [[36, 0, 200], [42, 0, 150], [42, 250, 150], [38, 500, 200], [42, 500, 150], [42, 750, 150], [36, 1000, 300]];
         case 'bass': return apart([28, 33, 38, 43], 320);                       // E1 A1 D2 G2, the bass's open strings

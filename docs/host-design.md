@@ -112,6 +112,9 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
   弦／パッド／合唱／金管＝三和音・ドラム＝キック・ハイハット・スネアの 1 小節・他＝1 音（GM の音域、無ければパートの真ん中）。ホストの
   `audition` は `notes: [[鍵, 何 ms 後, 長さ ms]]` の並び（`Track::audition`・音源へ渡す事象は順に並べ直す）。実測（Lab `audition.ts`・
   オーナーの音色 7 つ）: どれも種類どおりに鳴る。⚠️ HALion Sonic を立ち上げて最初の音色はまだ鳴らないことがある（読み込み待ち）。
+  ⚠️ **1 本ずつ鳴らす音は、次の音の 40 ms 前に離す**（オーナーの報告「Synth Bass 2 の 4 つの音が等間隔で鳴らない」）: ホストの `trace`
+  （パートの出力をブロックごとに・Lab `onsets.ts`）で測ると、音源に渡した時刻は 0・320・640・960 ms ちょうど。だが前の音を離すのと同時に
+  次を渡すと、単音のシンセベースはレガートとして弾き直さず、3・4 音目に頭が無かった。40 ms 空けると 4 音とも渡した時刻に立ち上がる。
 - **Save Sound**: 窓で選んだ音を名前を付けて `.vstpreset` に（`Documents\VST3 Presets\<会社>\<音源>\`＝VST3 の決まり・Cubase と REAPER も
   一覧に出す）。見出しが `sound "音源/その名前"` になる。HALion Sonic は自分の音色を VST3 の一覧（Program List）に出さず、`VST3 Presets`
   にも置かない（調べた: Program List は空・スロットごとの Program Change だけ）＝**窓で選んで Save Sound した音色を送りキーで回す**形。
