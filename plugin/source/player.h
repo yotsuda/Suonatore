@@ -37,6 +37,20 @@ struct Pedal
 	uint8_t ch = 0;
 };
 
+/** A controller's value from a place on (an expression map's dynamics: docs/expression-design.md). */
+struct Cc
+{
+	double q = 0;
+	uint8_t controller = 11, value = 0, ch = 0;
+};
+
+/** A keyswitch struck at a place (an expression map's technique): also among the notes, kept here to be struck again. */
+struct Switch
+{
+	double q = 0;
+	uint8_t key = 0, ch = 0;
+};
+
 struct Snapshot
 {
 	int version = 0;
@@ -45,8 +59,10 @@ struct Snapshot
 	/** The part's General MIDI program (0–127); -1: none (drums alone). */
 	int program = -1;
 	bool muted = false;
-	std::vector<Note> notes;   // by place
+	std::vector<Note> notes;   // by place (the keyswitches among them)
 	std::vector<Pedal> pedals; // by place
+	std::vector<Cc> ccs;       // by place
+	std::vector<Switch> switches; // by place
 	/** The part message as it came (docs/DESIGN.md §2.4): kept in the plugin's state. */
 	std::string message;
 };
@@ -75,10 +91,11 @@ struct MidiOut
 {
 	// AllOff: every note the synth sounds let go, at a jump or a stop — whatever the player knows of (a note's end lost
 	// anywhere is ended there; owner's report 2026-11-29: REAPER's Play pressed again and again, the bass held a note).
-	enum class Kind : uint8_t { AllOff = 0, Off = 1, On = 2, Pedal = 3 };
+	// Cc: a controller (an expression map's dynamics) — at one sample before the notes struck, so their attack hears it.
+	enum class Kind : uint8_t { AllOff = 0, Off = 1, On = 2, Pedal = 3, Cc = 4 };
 	int offset = 0; // the sample in the block
 	Kind kind = Kind::On;
-	uint8_t ch = 0, key = 0, vel = 0; // a pedal: key 64, vel its value
+	uint8_t ch = 0, key = 0, vel = 0; // a pedal: key 64, vel its value; a controller: key its number, vel its value
 };
 
 class Player
@@ -102,6 +119,8 @@ public:
 	static constexpr double JumpTolerance = 0.02;
 	/** A step ahead up to this (quarters) goes on playing, the notes in the step played late, rather than a seek. */
 	static constexpr double CatchUp = 0.5;
+	/** How long a keyswitch struck again at a playback's start is held (quarters). */
+	static constexpr double SwitchLength = 1.0 / 64;
 	/** How many jumps were taken, and the last one's places (read by another thread, for the log). */
 	std::atomic<int> jumps {0};
 	std::atomic<double> jumpFrom {0}, jumpTo {0};

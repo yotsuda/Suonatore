@@ -5,6 +5,7 @@
 
 import { timingSafeEqual } from 'node:crypto';
 import type { LinkPart, LinkSong, SongSource } from './lily.ts';
+import { expressionOf } from './expression.ts';
 import { PROTOCOL, type Message } from './protocol.ts';
 
 export const SERVER = { name: 'Suonatore', version: '0.0.1' };
@@ -271,14 +272,19 @@ export function tempoMessage(song: LinkSong): Message {
 }
 
 function partBody(p: LinkPart, withoutSung = false) {
+    const notes = p.Notes.filter(n => !(withoutSung && n.Sung));
+    // The expression map's keyswitches and controller points (docs/expression-design.md): none without one.
+    const { switches, ccs } = expressionOf(p, notes);
     return {
         name: p.Name,
         channel: p.Channel,
         program: p.Program,
         muted: p.Muted,
         inScore: p.InScore,
-        notes: p.Notes.filter(n => !(withoutSung && n.Sung)).map(n => [n.Q, n.Len, n.Key, n.Vel, n.Ch, n.Bend]),
+        notes: notes.map(n => [n.Q, n.Len, n.Key, n.Vel, n.Ch, n.Bend]),
         pedals: p.Pedals.map(d => [d.Q, d.Down]),
+        ...(switches.length > 0 ? { switches } : {}),
+        ...(ccs.length > 0 ? { ccs } : {}),
     };
 }
 

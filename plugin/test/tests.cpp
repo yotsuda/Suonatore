@@ -85,6 +85,51 @@ static std::vector<MidiOut> run (Player& p, const Snapshot* s, bool playing, dou
 	return out;
 }
 
+// An expression map played (docs/expression-design.md): the keyswitches struck before their notes, the dynamics' controller
+// before the notes' attack, and at a start in the middle the keyswitch and the values standing there sent again.
+static void testExpression ()
+{
+	const std::string text = "{\"type\":\"part\",\"version\":1,\"name\":\"vn\",\"channel\":3,\"program\":40,\"muted\":false,\"inScore\":true,"
+	                         "\"notes\":[[0,1,72,80,3,0],[1,1,74,80,3,0],[2,1,76,80,3,0]],\"pedals\":[],"
+	                         "\"switches\":[[0,25],[1.984375,26]],\"ccs\":[[0,11,49],[1,11,96]]}";
+	json::Value v;
+	Snapshot s;
+	CHECK (json::parse (text, v) && snapshotOf (v, text, s));
+	CHECK (s.switches.size () == 2 && s.ccs.size () == 2 && s.ccs[1].value == 96 && s.ccs[0].ch == 3);
+	CHECK (s.notes.size () == 5 && s.notes[0].key == 25 && s.notes[1].key == 72);   // the keyswitch at 0 before the note at 0
+
+	const double qps = 120.0 / 60.0 / 48000.0;
+	Player p;
+	auto first = run (p, &s, true, 0, qps, 480);
+	// At sample 0: the controller, then the keyswitch, then the note.
+	CHECK (first.size () >= 3 && first[0].kind == MidiOut::Kind::Cc && first[0].key == 11 && first[0].vel == 49);
+	CHECK (first[1].kind == MidiOut::Kind::On && first[1].key == 25 && first[2].kind == MidiOut::Kind::On && first[2].key == 72);
+
+	// A start at q 2.5 (the third note sounding, its keyswitch passed): the keyswitch 26 and CC11 96 are sent again first.
+	Player q;
+	auto mid = run (q, &s, true, 2.5, qps, 480);
+	bool cc96 = false, ks26 = false;
+	for (auto& e : mid)
+	{
+		cc96 |= e.kind == MidiOut::Kind::Cc && e.key == 11 && e.vel == 96 && e.offset == 0;
+		ks26 |= e.kind == MidiOut::Kind::On && e.key == 26 && e.offset == 0;
+	}
+	CHECK (cc96 && ks26);
+	// The keyswitch struck again is let go soon after.
+	int offs = 0;
+	for (int b = 1; b < 10; ++b)
+		for (auto& e : run (q, &s, true, 2.5 + b * 480 * qps, qps, 480))
+			offs += e.kind == MidiOut::Kind::Off && e.key == 26;
+	CHECK (offs == 1);
+	// Played on block by block, nothing is sent again.
+	Player r;
+	int ccs = 0;
+	for (int b = 0; b < 300; ++b)
+		for (auto& e : run (r, &s, true, b * 480 * qps, qps, 480))
+			ccs += e.kind == MidiOut::Kind::Cc;
+	CHECK (ccs == 2);
+}
+
 static void testPlayer ()
 {
 	// 120 bpm at 48 kHz: a quarter is 24000 samples; blocks of 4800 samples are a fifth of a quarter.
@@ -720,6 +765,7 @@ int main ()
 	testJson ();
 	testSnapshot ();
 	testPlayer ();
+	testExpression ();
 	testSlot ();
 	testFrames ();
 	testSessions ();

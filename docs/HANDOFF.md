@@ -54,12 +54,16 @@
   控え `extensions.json.bak-suonatore-20261201`）。
 - Lily# の拡張もデプロイが要る（オーナーの仕事・Deploy-Lsp）。入った版は `~/.vscode/extensions/yotsuda.lilysharp-*/out` を **その変更に
   固有の文字列**で grep して確かめる（似た文字列で「入っている」と誤った）。
-- 網: `extension` で `npm test`（66）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（192、validator 94＝2 クラス）。cmake は VS 2026 の
+- 網: `extension` で `npm test`（92）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（214、validator 94＝2 クラス）。cmake は VS 2026 の
   `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`。
 - 実機の確かめは Lily# の Lab `sessions/p1426/suonatore-*`（`go.ps1`）。**REAPER が開いていると走らない**。
   ⚠️ `go.ps1` を呼ぶ前に `plugin.log` を消すと、オーナーの REAPER のログまで消える＝REAPER が開いていないことを先に確かめてから消す。
 
 ## まだのこと（候補）
+
+- **奏法と強弱の対応表（L5）**: E0〜E3 済み（2026-12-01・`docs/expression-design.md` §5）。Lily# の `expression "PLUGIN[/SOUND]" { … }` →
+  part の伝言の `switches`・`ccs` → プラグインが鳴らす・途中からの再生で送り直す。残り: E4（ホストで音源に届く事象を記録して見る）・
+  キースイッチのある音色での実機（オーナー・Lily# のデプロイと Suonatore のデプロイが要る）・パームミュート／pizz. などの記号。
 
 - Cubase の手で送る道具は Lab `sessions/p1426/cubase-mmc/mmc.ps1`（`-Do cc`・`-Do set`）。
 - 確認済み（2026-11-30、オーナー）: Cubase の `.smt` の読み込み・REAPER のループだけのボタン・曲の途中のループでの歌声。

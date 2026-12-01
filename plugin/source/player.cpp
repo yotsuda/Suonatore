@@ -46,6 +46,32 @@ bool snapshotOf (const json::Value& m, std::string message, Snapshot& out)
 		out.pedals.push_back ({p.at (0).number, p.at (1).isBool () && p.at (1).boolean, static_cast<uint8_t> (out.channel)});
 	}
 	std::stable_sort (out.pedals.begin (), out.pedals.end (), [] (const Pedal& a, const Pedal& b) { return a.q < b.q; });
+	// An expression map's (docs/expression-design.md): the dynamics' controller [q, cc, value], the keyswitches [q, key].
+	for (auto& c : m["ccs"].array)
+	{
+		if (!c.isArray () || c.array.size () < 3 || !c.at (0).isNumber ())
+			continue;
+		out.ccs.push_back ({c.at (0).number, byte (c.at (1), 0, 127, 11), byte (c.at (2), 0, 127, 0), static_cast<uint8_t> (out.channel)});
+	}
+	std::stable_sort (out.ccs.begin (), out.ccs.end (), [] (const Cc& a, const Cc& b) { return a.q < b.q; });
+	for (auto& s : m["switches"].array)
+	{
+		if (!s.isArray () || s.array.size () < 2 || !s.at (0).isNumber ())
+			continue;
+		out.switches.push_back ({s.at (0).number, byte (s.at (1), 0, 127, 0), static_cast<uint8_t> (out.channel)});
+	}
+	std::stable_sort (out.switches.begin (), out.switches.end (), [] (const Switch& a, const Switch& b) { return a.q < b.q; });
+	if (!out.switches.empty ())
+	{
+		// Struck as short notes — put first, so a keyswitch at a note's own place (the piece's first) is struck before it.
+		std::vector<Note> struck;
+		struck.reserve (out.switches.size () + out.notes.size ());
+		for (auto& sw : out.switches)
+			struck.push_back ({sw.q, Player::SwitchLength, sw.key, 100, sw.ch});
+		struck.insert (struck.end (), out.notes.begin (), out.notes.end ());
+		std::stable_sort (struck.begin (), struck.end (), [] (const Note& a, const Note& b) { return a.q < b.q; });
+		out.notes = std::move (struck);
+	}
 	out.message = std::move (message);
 	return true;
 }
@@ -150,6 +176,31 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 		// unplayed. A seek's place gains at most a note begun a few ms before it.
 		if (jumped)
 			from = qStart - qps * samples;
+		// A playback that starts here (a start, a seek, a loop's turn): the expression map's state standing at the place is
+		// sent again — the last keyswitch before it, and each controller's last value — or the sound plays on with whatever
+		// it was left at (docs/expression-design.md, "the state caught up").
+		if (!wasPlaying || jumped)
+		{
+			auto s = std::lower_bound (snap->switches.begin (), snap->switches.end (), from, [] (const Switch& w, double q) { return w.q < q; });
+			if (s != snap->switches.begin ())
+			{
+				--s;
+				emit (out, {base, MidiOut::Kind::On, s->ch, s->key, 100});
+				if (count < MaxSounding)
+					active[count++] = {qStart + SwitchLength, s->key, s->ch};
+			}
+			std::array<int16_t, 128> value;
+			value.fill (-1);
+			uint8_t ch = static_cast<uint8_t> (snap->channel);
+			for (auto c = snap->ccs.begin (); c != snap->ccs.end () && c->q < qStart; ++c)
+			{
+				value[c->controller & 127] = c->value;
+				ch = c->ch;
+			}
+			for (int cc = 0; cc < 128; ++cc)
+				if (value[cc] >= 0)
+					emit (out, {base, MidiOut::Kind::Cc, ch, static_cast<uint8_t> (cc), static_cast<uint8_t> (value[cc])});
+		}
 		auto it = std::lower_bound (snap->notes.begin (), snap->notes.end (), from, [] (const Note& n, double q) { return n.q < q; });
 		for (; it != snap->notes.end () && it->q < qEnd; ++it)
 		{
@@ -177,11 +228,25 @@ void Player::block (const Snapshot* snap, bool playing, double qStart, double qp
 			emit (out, {offsetOf (p->q), MidiOut::Kind::Pedal, p->ch, 64, static_cast<uint8_t> (p->down ? 127 : 0)});
 			pedalDown[p->ch & 15] = p->down;
 		}
+		auto c = std::lower_bound (snap->ccs.begin (), snap->ccs.end (), qStart, [] (const Cc& d, double q) { return d.q < q; });
+		for (; c != snap->ccs.end () && c->q < qEnd; ++c)
+			emit (out, {offsetOf (c->q), MidiOut::Kind::Cc, c->ch, c->controller, c->value});
 	}
-	// By sample; at one sample, offs before ons (a repeated key), and the pedal after them. An insertion
-	// sort: stable, few events, and no memory taken on the audio thread (std::stable_sort may take some).
-	auto before = [] (const MidiOut& a, const MidiOut& b) {
-		return a.offset != b.offset ? a.offset < b.offset : a.kind < b.kind;
+	// By sample; at one sample, offs before ons (a repeated key), a controller before the ons (their attack hears it), and
+	// the pedal after them. An insertion sort: stable, few events, and no memory taken on the audio thread (std::stable_sort
+	// may take some).
+	auto rank = [] (MidiOut::Kind k) {
+		switch (k)
+		{
+			case MidiOut::Kind::AllOff: return 0;
+			case MidiOut::Kind::Off: return 1;
+			case MidiOut::Kind::Cc: return 2;
+			case MidiOut::Kind::On: return 3;
+			default: return 4;
+		}
+	};
+	auto before = [&] (const MidiOut& a, const MidiOut& b) {
+		return a.offset != b.offset ? a.offset < b.offset : rank (a.kind) < rank (b.kind);
 	};
 	for (size_t i = first + 1; i < out.size (); ++i)
 	{
