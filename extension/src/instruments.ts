@@ -33,6 +33,8 @@ interface Running {
     chain: Promise<unknown>;
     /** The last sound heard in each part's open window (kept once). */
     heard: Map<string, string>;
+    /** The song the host plays now (its notes: where a part's audition is heard — a sound changed changes none). */
+    song: LinkSong;
 }
 
 /** A note to hear a sound by: the middle of the part's notes, else middle C. */
@@ -159,7 +161,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             void vscode.window.showErrorMessage(`Suonatore Host could not start — ${e instanceof Error ? e.message : String(e)}`);
             return undefined;
         }
-        const r: Running = { host: h, uri, key, applied: new Map(), chain: Promise.resolve(), heard: new Map() };
+        const r: Running = { host: h, uri, key, applied: new Map(), chain: Promise.resolve(), heard: new Map(), song };
         running = r;
         api.setDawPlayer(uri, {
             name: 'Suonatore',
@@ -250,7 +252,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         return list;
     };
     forgetSounds = plugin => { sounds.delete(plugin.toLowerCase()); };
-    const pending = new Map<string, { lys: vscode.Uri; part: string; plugin: string; value: string; sound: SavedSound }>();
+    const pending = new Map<string, { lys: vscode.Uri; part: string; plugin: string; value: string; sound: SavedSound; at: number }>();
     let following = false;
     const follow = async () => {
         if (following) { return; }
@@ -259,23 +261,32 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             while (pending.size > 0) {
                 const [key, p] = pending.entries().next().value!;
                 pending.delete(key);
+                // Each step's times, from the key (owner's report 2026-12-01: after a while untouched, the first key's sound late):
+                // the host ready, the sound loaded (the host's own count of it), the sound's file read, the audition sent.
+                const since = () => Date.now() - p.at;
                 const r = await openHost(p.lys);
                 if (!r) { continue; }
+                const hostReady = since();
                 const inst = await instrumentNamed(r.host, p.plugin);
                 if (!inst) { void vscode.window.showWarningMessage(`Suonatore: no VST3 instrument named "${p.plugin}" on this machine.`); continue; }
                 if (pending.has(key)) { continue; }   // (pressed again meanwhile: that one)
                 await inTurn(r, async () => {
+                    const turn = since();
                     r.applied.set(p.part, p.value);
-                    await r.host.ask({ cmd: 'assign', part: p.part, plugin: inst.path, uid: inst.uid, sound: p.value, preset: p.sound.file, show: false }, 'loaded');
+                    const loaded = await r.host.ask({ cmd: 'assign', part: p.part, plugin: inst.path, uid: inst.uid, sound: p.value, preset: p.sound.file, show: false }, 'loaded');
+                    const loadedAt = since();
                     if (pending.has(key)) { return; }
                     // Heard in what suits it (owner's request 2026-12-01): a bass low, a distorted guitar's power chord, a
                     // clean one's chord… — its kind from what the sound says of itself (audition.ts), else from its name;
-                    // a little after the load (the sound just loaded sounds its first note late — AFTER_LOAD_MS).
-                    const song = await api.song(p.lys).catch(() => undefined);
+                    // a little after the load (the sound just loaded sounds its first note late — AFTER_LOAD_MS). Where: the
+                    // song the host plays (a sound changed changes no note — no round trip to Lily# on the way to the sound).
                     let attributes = null;
                     try { attributes = soundOfState(presetComponent(await fs.promises.readFile(p.sound.file))).attributes; } catch { /* its name alone */ }
+                    const read = since();
                     const kind = soundKind(p.sound.name, attributes, isDrumInstrument(inst));
-                    r.host.send({ cmd: 'audition', part: p.part, notes: later(auditionNotes(kind, auditionKey(song, p.part)), AFTER_LOAD_MS) });
+                    r.host.send({ cmd: 'audition', part: p.part, notes: later(auditionNotes(kind, auditionKey(r.song, p.part)), AFTER_LOAD_MS) });
+                    log(`step: ${p.part} — ${p.value}: host ${hostReady} ms, its turn ${turn} ms, loaded ${loadedAt} ms (the host's load ${String(loaded.ms)} ms), `
+                        + `file read ${read} ms, audition sent ${since()} ms (heard ${AFTER_LOAD_MS} ms after)`);
                 }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
             }
         } finally {
@@ -295,7 +306,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const value = soundValue(plugin, list[i].name);
             // (the host's own song sync leaves it to this: it is told the sound now, before the text says it)
             if (running?.key === pathKey(lys.fsPath)) { running.applied.set(part, value); }
-            pending.set(`${pathKey(lys.fsPath)}\n${part}`, { lys, part, plugin, value, sound: list[i] });
+            pending.set(`${pathKey(lys.fsPath)}\n${part}`, { lys, part, plugin, value, sound: list[i], at: Date.now() });
             void follow();
             return { value, message: `sound "${value}": ${i + 1} of ${list.length}` };
         },
@@ -366,6 +377,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             if (!r || uri.scheme !== 'file' || pathKey(uri.fsPath) !== r.key) { return; }
             void api.song(uri).then(song => {
                 if (song.Error) { return; }
+                r.song = song;
                 r.host.send({ cmd: 'song', ...songMessage(song) });
                 return applySounds(r, song);
             }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
