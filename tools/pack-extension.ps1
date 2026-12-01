@@ -61,7 +61,7 @@ $Out = (Resolve-Path $Out).Path
 Copy-Item (Join-Path $ext 'package.json'), (Join-Path $ext 'icon.png') $stage
 Copy-Item (Join-Path $ext 'dist') (Join-Path $stage 'dist') -Recurse
 Get-ChildItem (Join-Path $stage 'dist') -Filter *.map | Remove-Item
-Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'THIRD-PARTY-NOTICES.md') $stage
+Copy-Item (Join-Path $root 'README.md'), (Join-Path $root 'CHANGELOG.md'), (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD-PARTY-NOTICES.md') $stage
 New-Item -ItemType Directory -Force (Join-Path $stage 'plugin') | Out-Null
 Copy-Item $bundle (Join-Path $stage 'plugin/Suonatore.vst3') -Recurse
 # The host (docs/host-design.md): the instruments played without a DAW.
@@ -74,8 +74,7 @@ Copy-Item (Join-Path $plugin 'external/vst3sdk/LICENSE.txt') (Join-Path $stage '
 $version = (Get-Content (Join-Path $stage 'package.json') -Raw | ConvertFrom-Json).version
 Push-Location $stage
 try {
-    # (private for now: no repository, no license file — vsce would ask about both)
-    Run npx @('--yes', '@vscode/vsce', 'package', '--target', 'win32-x64', '--no-dependencies', '--allow-missing-repository', '--skip-license', '--out', $Out)
+    Run npx @('--yes', '@vscode/vsce', 'package', '--target', 'win32-x64', '--no-dependencies', '--out', $Out)
     if ($LASTEXITCODE -ne 0) { throw 'vsce package failed' }
 } finally { Pop-Location }
 "Suonatore $version"
