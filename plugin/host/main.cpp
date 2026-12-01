@@ -683,7 +683,7 @@ private:
 		std::string s = "{\"event\":\"instruments\",\"list\":[";
 		for (size_t i = 0; i < list.size (); ++i)
 			s += std::string (i ? "," : "") + "{\"path\":" + quote (list[i].path) + ",\"uid\":" + quote (list[i].uid) + ",\"name\":" + quote (list[i].name) +
-			     ",\"vendor\":" + quote (list[i].vendor) + "}";
+			     ",\"vendor\":" + quote (list[i].vendor) + ",\"categories\":" + quote (list[i].categories) + "}";
 		s += "],\"problems\":[";
 		for (size_t i = 0; i < problems.size (); ++i)
 			s += std::string (i ? "," : "") + quote (problems[i]);

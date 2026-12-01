@@ -80,7 +80,7 @@ std::vector<InstrumentInfo> scanInstruments (std::vector<std::string>& problems)
 		}
 		for (auto& c : m->getFactory ().classInfos ())
 			if (isInstrument (c))
-				found.push_back ({path, c.ID ().toString (), c.name (), c.vendor ()});
+				found.push_back ({path, c.ID ().toString (), c.name (), c.vendor (), c.subCategoriesString ()});
 	}
 	return found;
 }

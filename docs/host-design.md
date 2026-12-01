@@ -112,6 +112,11 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
   「Save Sound…」は**状態から音色名を読めない音源のときだけ**（オーナーと決めた 2026-12-01）: 読めるか（`stateNamesSounds`＝状態に
   `programs` がある・Init でも分かる）は音源を初めて読んだときに状態を訊いて覚える（globalState `soundNamesReadable`）。読める音源で
   音色をいじって別の名前で残すのはパレットの「Save the Part's Sound As…」。
+- **ドラムの音源はドラムのパートに**（オーナーの報告 2026-12-01「Groove Agent SE の音を選ぶと鳴らない。clef が percussion のパートに限り
+  出すべき」）: 測ると Brush Kit CD はキーの 35〜57 で −6〜−15 dB、60 で −36 dB、67 で −65 dB、72 で無音（Lab `keys.ts`）＝旋律は聞こえない。
+  音源の VST3 の分類（`categories`: Groove Agent SE は `Instrument|Drum`・HALion Sonic は `Instrument|Synth|Sampler`）で、ドラムのパート
+  （`isDrumPart`: チャンネル 10、または音符がみな 10＝Lily# の `clef percussion` のパートはどちらも 10）にはドラムの音源を先に、他のパート
+  には出さない（`instrumentsFor`）。手で書いたときは一度だけ知らせる。E2E（Lab `go-drums.ps1`）: キットで −7.6 dB、旋律で無音。
 - E2E（Lab `go-sound.ps1`）: テキストの `sound "Omnivocal"` で起動時に鳴る・Save Sound を 2 回（見出しが後の名前に）・Lily# の Up で前の音色へ
   （テキストとホストの両方）・端で止まる・Down で戻る・音源を外すと `sound` が消える。最初の E2E（`go.ps1`）も選んだ音源が見出しに書かれ、
   開き直すとそこから戻る。⚠️ この PC の Documents は OneDrive（`C:\Users\…\OneDrive\Documents\VST3 Presets`）。Cubase が作った空の

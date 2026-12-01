@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { Lines, rigFolder, shadowCopy, songMessage } from '../src/host.ts';
+import { Lines, instrumentsFor, isDrumInstrument, isDrumPart, rigFolder, shadowCopy, songMessage } from '../src/host.ts';
 import type { LinkSong } from '../src/lily.ts';
 
 test('the rig is <name>.suonatore beside the .lys', () => {
@@ -40,6 +40,24 @@ test('the host runs from a copy: the package\'s file stays free; an older copy g
     assert.deepEqual(fs.readdirSync(folder), [path.basename(second)]);
     assert.equal(shadowCopy(path.join(dir, 'none.exe'), folder), path.join(dir, 'none.exe'));
     fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a drum instrument is offered a drum part alone, and first', () => {
+    const halion = { path: 'h', uid: '1', name: 'HALion Sonic', vendor: 'S', categories: 'Instrument|Synth|Sampler' };
+    const ga = { path: 'g', uid: '2', name: 'Groove Agent SE', vendor: 'S', categories: 'Instrument|Drum' };
+    const omni = { path: 'o', uid: '3', name: 'Omnivocal', vendor: 'Y', categories: 'Instrument|Synth' };
+    assert.equal(isDrumInstrument(ga), true);
+    assert.equal(isDrumInstrument(halion), false);
+    assert.equal(isDrumInstrument({ ...omni, categories: undefined }), false);
+    assert.deepEqual(instrumentsFor([halion, ga, omni], false).map(i => i.name), ['HALion Sonic', 'Omnivocal']);
+    assert.deepEqual(instrumentsFor([halion, ga, omni], true).map(i => i.name), ['Groove Agent SE', 'HALion Sonic', 'Omnivocal']);
+    // A drum part: on the kit's channel, or its notes all a drum's.
+    const n = (Ch: number) => ({ Q: 0, Len: 1, Key: 36, Vel: 90, Ch, Bend: 0 });
+    assert.equal(isDrumPart({ Channel: 9, Notes: [] }), true);
+    assert.equal(isDrumPart({ Channel: 2, Notes: [n(9), n(9)] }), true);
+    assert.equal(isDrumPart({ Channel: 2, Notes: [n(9), n(2)] }), false);
+    assert.equal(isDrumPart({ Channel: 0, Notes: [] }), false);
+    assert.equal(isDrumPart(undefined), false);
 });
 
 test('lines come whole, however the bytes are cut', () => {

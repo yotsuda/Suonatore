@@ -5,10 +5,32 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { LinkSong } from './lily.ts';
+import type { LinkPart, LinkSong } from './lily.ts';
 
 export interface HostEvent { event: string; [key: string]: unknown }
-export interface Instrument { path: string; uid: string; name: string; vendor: string }
+export interface Instrument { path: string; uid: string; name: string; vendor: string; categories?: string }
+
+/** A drum instrument, as it says itself (VST3's sub-category "Drum"): it sounds a kit's keys alone — Groove Agent SE's
+ *  Brush Kit CD from 35 to 57, from -36 dB at 60 to nothing at 72 (measured 2026-12-01: a melody on it was not heard). */
+export function isDrumInstrument(i: Instrument): boolean {
+    return /(^|\|)Drum(\||$)/i.test(i.categories ?? '');
+}
+
+/** The instruments to offer a part (owner's report 2026-12-01): a drum part (Lily# puts the kit on MIDI channel 10, 9
+ *  from 0), the drum instruments first, then the rest (a sampler has kits too); any other part, no drum instrument. */
+export function instrumentsFor(list: readonly Instrument[], drumPart: boolean): Instrument[] {
+    return drumPart ? [...list.filter(isDrumInstrument), ...list.filter(i => !isDrumInstrument(i))] : list.filter(i => !isDrumInstrument(i));
+}
+
+/** The channel Lily# gives a drum part (General MIDI's 10, counted from 0). */
+export const DRUM_CHANNEL = 9;
+
+/** A drum part: on the kit's channel, or every note of it a drum's (Lily#'s drum notes — `bd sn hh` — go to channel 10
+ *  note by note, whatever the part's own channel). */
+export function isDrumPart(part: Pick<LinkPart, 'Channel' | 'Notes'> | undefined): boolean {
+    if (!part) { return false; }
+    return part.Channel === DRUM_CHANNEL || (part.Notes.length > 0 && part.Notes.every(n => n.Ch === DRUM_CHANNEL));
+}
 
 /** Where a .lys keeps its instruments (§2): `<name>.suonatore` beside it. */
 export function rigFolder(lys: string): string {

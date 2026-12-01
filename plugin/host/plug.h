@@ -24,6 +24,7 @@ namespace suonatore::host {
 struct InstrumentInfo
 {
 	std::string path, uid, name, vendor;
+	std::string categories;   // its VST3 sub-categories, as it says them ("Instrument|Drum", "Instrument|Sampler", …)
 };
 
 /** The modules loaded so far, by path (each read once: a scan and a load share it). */

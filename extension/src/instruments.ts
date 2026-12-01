@@ -7,7 +7,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { Host, hostProgram, rigFolder, shadowCopy, songMessage, type HostEvent, type Instrument } from './host.ts';
+import { Host, hostProgram, instrumentsFor, isDrumInstrument, isDrumPart, rigFolder, shadowCopy, songMessage, type HostEvent, type Instrument } from './host.ts';
 import type { LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
@@ -41,6 +41,7 @@ export function auditionKey(song: LinkSong | undefined, part: string): number {
 export function setUpInstruments(context: vscode.ExtensionContext, api: InstrumentsApi, log: (s: string) => void, pathKey: (p: string) => string): void {
     let running: Running | undefined;
     let instruments: Instrument[] | undefined;
+    const warnedDrums = new Set<string>();   // (file and part: a drum instrument on a part that is not one, said once)
     const lensChanged = new vscode.EventEmitter<void>();
     context.subscriptions.push(lensChanged);
     // Whether each instrument's state names its sound (stateName.ts), by its name in lower case — remembered across
@@ -109,6 +110,10 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             if (!inst) {
                 void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — no VST3 instrument named "${plugin}" on this machine; it plays Lily#'s sound font.`);
                 continue;
+            }
+            if (isDrumInstrument(inst) && !isDrumPart(p) && !warnedDrums.has(`${r.key}\n${p.Name}`)) {
+                warnedDrums.add(`${r.key}\n${p.Name}`);
+                void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${inst.name} is a drum instrument: it sounds a kit's keys alone (about 35 to 81), and a melody on it is hardly heard. It is meant for a drum part.`);
             }
             const loaded = await r.host.ask({ cmd: 'assign', part: p.Name, plugin: inst.path, uid: inst.uid, sound: want, presetName: preset, show: false }, 'loaded');
             log(`host: ${p.Name} — ${want} (${String(loaded.ms)} ms${loaded.restored ? ', as it was left' : ''})`);
@@ -313,9 +318,15 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const doc = await vscode.workspace.openTextDocument(uri);
             const now = partHeaders(doc.getText()).find(h => h.part === part)?.sound?.value ?? null;
             const nowPlugin = now ? parseSound(now).plugin.toLowerCase() : null;
+            // (a drum part: the drum instruments first; another: none of them — they sound a kit's keys alone)
+            const drumPart = isDrumPart((await api.song(uri)).Parts.find(x => x.Name === part));
             const choices = [
                 { label: 'Lily#\'s sound font', description: nowPlugin === null ? 'now · no instrument' : 'no instrument — takes the sound line away', i: undefined as Instrument | undefined },
-                ...list.map(i => ({ label: i.name, description: i.name.toLowerCase() === nowPlugin ? `now: ${now}` : i.vendor, i })),
+                ...instrumentsFor(list, drumPart).map(i => ({
+                    label: i.name,
+                    description: i.name.toLowerCase() === nowPlugin ? `now: ${now}` : `${i.vendor}${isDrumInstrument(i) ? ' · drums' : ''}`,
+                    i,
+                })),
             ];
             const choice = named !== undefined ? choices.find(c => c.i?.name === named || (named === '' && !c.i))
                 : await vscode.window.showQuickPick(choices, { title: `Suonatore: ${part} plays through…` });
