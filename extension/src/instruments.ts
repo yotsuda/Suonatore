@@ -551,7 +551,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             // began on Groove Agent SE — its first kit loaded again changed none; and a plugin's window is one window, so the
             // keyboard in it says no click either): the first sound loaded in its window, then Start.
             const start = await vscode.window.showInformationMessage(
-                `Suonatore: in ${plugin || p}'s window, click the first sound of its list and load it (double-click it, or Enter), then press Start. Down and Enter then go to the list for you.`,
+                `Suonatore: in ${plugin || p}'s window, click the first sound of its list and load it (double-click it, or Enter), then press Start. Down and Enter are then typed into its window for you: leave the keyboard to it (if another window comes in front, the scan waits for a click on the instrument's).`,
                 'Start');
             if (start !== 'Start') { return; }
             await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: `Suonatore: every sound of ${plugin || p}` }, async (progress, cancel) => {
@@ -567,6 +567,13 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 while (!cancel.isCancellationRequested) {
                     progress.report({ message: `${kept} kept, ${known} kept before — ${last || '…'} (the next: Down, Enter)` });
                     const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 10_000 }, 'scanStepped', 20_000);
+                    // The keys are typed (owner's report 2026-12-02: Groove Agent SE took no posted Enter), so they go to the window
+                    // in front: with another there, none is sent — the scan waits for the owner's click on the instrument's window.
+                    if (step.notInFront) {
+                        progress.report({ message: `${kept} kept — click ${plugin || p}'s window (its title bar) to go on, and leave the keyboard to it.` });
+                        await new Promise(resolve => setTimeout(resolve, 500));
+                        continue;
+                    }
                     if (!step.changed) {
                         ended = kept + known <= 1
                             ? `${plugin || p} did not move to the next sound with the keyboard (Down, then Enter, sent to where you clicked) in 10 s`

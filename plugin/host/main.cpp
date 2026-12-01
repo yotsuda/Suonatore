@@ -203,6 +203,12 @@ LRESULT CALLBACK editorProc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 			if (e && LOWORD (wp) == WA_INACTIVE)
 				if (HWND f = GetFocus (); f && IsChild (hwnd, f))
 					e->focus = f;
+			// (back in front — a click on its title: the keyboard to the plugin's part it was in, not to the frame)
+			if (e && LOWORD (wp) != WA_INACTIVE && e->focus && IsWindow (e->focus))
+			{
+				SetFocus (e->focus);
+				return 0;
+			}
 			return DefWindowProcW (hwnd, msg, wp, lp);
 		case WM_TIMER:
 			if (e && wp == 1 && e->tick)
@@ -731,9 +737,15 @@ private:
 			{
 				if (GetTickCount64 () < ed->enterAt)
 					return;
-				if (ed->focus && IsWindow (ed->focus))
-					postKey (ed->focus, VK_RETURN);
 				ed->enterSent = true;
+				if (!inFront (ed))
+				{
+					// (left for another window between the keys: no Enter where it would land elsewhere)
+					KillTimer (ed->hwnd, 2);
+					say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":false,\"notInFront\":true}");
+					return;
+				}
+				sendKey (VK_RETURN);
 				return;
 			}
 			Plug* p = instrumentOf (ed->part);
@@ -790,9 +802,12 @@ private:
 		editors[part] = std::move (e);
 	}
 
-	/** The next sound of the list in the part's window (owner's request 2026-12-01): Down, then Enter, posted to where the
-	 *  owner clicked the list; answered by `scanStepped` — changed (the state, the next sound loaded) or not within `ms` (the
-	 *  list's end, or a sound that would not load). */
+	/** The next sound of the list in the part's window (owner's request 2026-12-01): Down, then Enter, typed as the keyboard
+	 *  types them, to where the owner clicked the list; answered by `scanStepped` — changed (the state, the next sound loaded)
+	 *  or not within `ms` (the list's end, or a sound that would not load), or `notInFront` (the window is not the one in front:
+	 *  no key sent, as it would land in another).
+	 *  (Typed, not posted: Groove Agent SE took the posted Down and not the posted Enter, and loaded no kit — typed by the owner's
+	 *  hand, both worked; owner's report 2026-12-02. HALion took both either way.) */
 	void scanStep (const std::string& part, double ms)
 	{
 		auto it = editors.find (part);
@@ -810,10 +825,19 @@ private:
 			error (part + ": click the list of sounds in its window first");
 			return;
 		}
+		if (!inFront (ed))
+			bringForward (ed->hwnd);
+		if (!inFront (ed))
+		{
+			say ("{\"event\":\"scanStepped\",\"part\":" + quote (part) + ",\"changed\":false,\"notInFront\":true}");
+			return;
+		}
+		if (GetFocus () != ed->focus)
+			SetFocus (ed->focus);   // (the list the owner clicked: the window back in front gives the keyboard to itself)
 		std::string a, b;
 		ed->scanFrom = p->getState (a, b) ? std::hash<std::string> {} (a) : 0;
 		ed->scanSeen = 0;
-		postKey (ed->focus, VK_DOWN);
+		sendKey (VK_DOWN);
 		ed->enterAt = GetTickCount64 () + Editor::EnterAfterMs;
 		ed->enterSent = false;
 		ed->scanUntil = ed->enterAt + static_cast<ULONGLONG> (std::max (500.0, ms));
@@ -847,13 +871,24 @@ private:
 		say ("{\"event\":\"scanReady\",\"part\":" + quote (part) + ",\"ready\":true,\"state\":" + quote (utf8 (file)) + "}");
 	}
 
-	/** A key pressed and let go, posted to a window of the host's own (a plugin's, in its editor). */
-	static void postKey (HWND w, UINT vk)
+	/** The part's window is the one in front (it, or a window it owns): where typed keys go. */
+	static bool inFront (const Editor* ed)
 	{
-		const LPARAM scan = static_cast<LPARAM> (MapVirtualKeyW (vk, MAPVK_VK_TO_VSC)) << 16;
-		const LPARAM extended = vk == VK_DOWN ? (1 << 24) : 0;
-		PostMessageW (w, WM_KEYDOWN, vk, 1 | scan | extended);
-		PostMessageW (w, WM_KEYUP, vk, 1 | scan | extended | (1 << 30) | (static_cast<LPARAM> (1) << 31));
+		HWND f = GetForegroundWindow ();
+		return f && (f == ed->hwnd || GetAncestor (f, GA_ROOTOWNER) == ed->hwnd);
+	}
+
+	/** A key pressed and let go, typed as the keyboard types it (to the window in front: inFront is asked first). */
+	static void sendKey (WORD vk)
+	{
+		INPUT in[2] {};
+		in[0].type = INPUT_KEYBOARD;
+		in[0].ki.wVk = vk;
+		in[0].ki.wScan = static_cast<WORD> (MapVirtualKeyW (vk, MAPVK_VK_TO_VSC));
+		in[0].ki.dwFlags = vk == VK_DOWN ? KEYEVENTF_EXTENDEDKEY : 0;
+		in[1] = in[0];
+		in[1].ki.dwFlags |= KEYEVENTF_KEYUP;
+		SendInput (2, in, sizeof (INPUT));
 	}
 
 	static void bringForward (HWND hwnd)
