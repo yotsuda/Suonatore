@@ -41,7 +41,8 @@ interface Running {
  *  extension; docs/free-instruments-2026-12-01.md has what was checked). */
 export const FREE_INSTRUMENTS_PAGE = 'https://yotsuda.github.io/LilySharp/instruments.html#free';
 const FREE_INSTRUMENTS_LABEL = 'Get a Free Instrument';
-/** Keep Every Sound: the same sound's name this many times in a row is the list's end (Enter loading the last again). */
+/** Keep Every Sound: the same sound this many times in a row — its name again, or no new state — is the list's end (Enter
+ *  loading the last again). */
 const REPEATS_AT_END = 4;
 
 /** A host's load told in its parts: the instrument loaded, the sound looked for by its name, its file read, the instrument given it. */
@@ -575,7 +576,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 last = previous ?? last;
                 while (!cancel.isCancellationRequested) {
                     progress.report({ message: `${kept} kept, ${known} kept before — ${last || '…'} (the next: Down, Enter)` });
-                    const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 10_000 }, 'scanStepped', 20_000);
+                    // (5 s for the next sound's state: a kit's took about 0.1 to 1.2 s; the list's end waits REPEATS_AT_END of them)
+                    const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 5000 }, 'scanStepped', 15_000);
                     // (where the keys went, for the log: the first step's and any that loaded nothing — owner's report 2026-12-02)
                     if (step.keysTo && (kept + known <= 1 || !step.changed)) { log(`host: every sound — keys to ${JSON.stringify(step.keysTo)}`); }
                     // The keys are typed (owner's report 2026-12-02: Groove Agent SE took no posted Enter), so they go to the window
@@ -585,10 +587,13 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                         await new Promise(resolve => setTimeout(resolve, 500));
                         continue;
                     }
+                    // No new state: one more of the same, as a name again is (owner's report 2026-12-02: two Groove Agent SE rows of one
+                    // kit, No Worlds, loaded the very same state, and the scan ended there).
                     if (!step.changed) {
+                        if (++repeats < REPEATS_AT_END) { continue; }
                         ended = kept + known <= 1
-                            ? `${plugin || p} did not move to the next sound with the keyboard (Down, then Enter, sent to where you clicked) in 10 s`
-                            : 'the list\'s end (no next sound in 10 s)';
+                            ? `${plugin || p} did not move to the next sound with the keyboard (Down, then Enter, sent to where you clicked)`
+                            : `the list's end (no next sound, ${REPEATS_AT_END} times)`;
                         break;
                     }
                     // The list's end: Down moves nowhere, and Enter loads the same sound again — its state is new all the same
