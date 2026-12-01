@@ -270,6 +270,11 @@ public:
 			presets (m["part"].str ());
 		else if (cmd == "savePreset")
 			savePreset (m["part"].str (), m["name"].str (), m["heard"].isBool () && m["heard"].boolean);
+		else if (cmd == "audition" && engine.transport.isPlaying ())
+		{
+			// (while the score plays, a sound changed is heard in the score — the audition's notes would sound over it: owner's
+			// request 2026-12-01)
+		}
 		else if (cmd == "audition")
 		{
 			// notes: [[key, at ms, length ms], …] (what suits the instrument: VS Code's choice); else one key for ms.
