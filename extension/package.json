@@ -105,32 +105,46 @@
     },
     "configuration": [
       {
-        "title": "Suonatore",
+        "id": "suonatore.reaper",
+        "title": "REAPER",
+        "order": 1,
         "properties": {
           "suonatore.reaper.program": {
             "type": "string",
             "default": "",
+            "order": 1,
             "markdownDescription": "REAPER's program (`reaper.exe`). Empty: where Windows says REAPER was installed, else where REAPER installs itself."
-          },
-          "suonatore.cubase.program": {
-            "type": "string",
-            "default": "",
-            "markdownDescription": "Cubase's program (for example `D:\\Steinberg\\Cubase 16\\Cubase 16.exe`). Empty: where Windows says Cubase was installed, else where Steinberg installs it."
-          },
-          "suonatore.cubase.midiPort": {
-            "type": "string",
-            "default": "Suonatore",
-            "markdownDescription": "The virtual MIDI port the preview's Play, Stop and A-B go to Cubase through (part of its name): a port of its own, made in loopMIDI (type `Suonatore` as the new port's name and press +). Suonatore puts a MIDI Remote script, Suonatore Bridge, where Cubase looks for one; Cubase takes it at its next start."
           },
           "suonatore.reaper.autoTempo": {
             "type": "boolean",
             "default": true,
+            "order": 2,
             "markdownDescription": "When the score's tempo, meters or sections change, write its tempo map and section markers into the REAPER that plays it, by itself — once the edit rests, and not while REAPER plays. Only the tempo map and the markers: no track is made or touched. One undo step each time. Off: the status bar's *DAW tempo* warning says when to set REAPER up again."
           },
           "suonatore.reaper.instrument": {
             "type": "string",
             "default": "",
+            "order": 3,
             "markdownDescription": "An instrument to put after Suonatore on each new track, as REAPER's FX list names it (for example `VST3i: Spitfire Audio LABS (Spitfire Audio)`). Empty: none — Suonatore plays the part itself through Lily#'s sound font. With an instrument after it (put by this, or by you in REAPER), Suonatore's own Sound is turned off and the instrument plays the part."
+          }
+        }
+      },
+      {
+        "id": "suonatore.cubase",
+        "title": "Cubase",
+        "order": 2,
+        "properties": {
+          "suonatore.cubase.program": {
+            "type": "string",
+            "default": "",
+            "order": 1,
+            "markdownDescription": "Cubase's program (for example `D:\\Steinberg\\Cubase 16\\Cubase 16.exe`). Empty: where Windows says Cubase was installed, else where Steinberg installs it."
+          },
+          "suonatore.cubase.midiPort": {
+            "type": "string",
+            "default": "Suonatore",
+            "order": 2,
+            "markdownDescription": "The virtual MIDI port the preview's Play, Stop and A-B go to Cubase through (part of its name): a port of its own, made in loopMIDI (type `Suonatore` as the new port's name and press +). Suonatore puts a MIDI Remote script, Suonatore Bridge, where Cubase looks for one; Cubase takes it at its next start."
           }
         }
       }
