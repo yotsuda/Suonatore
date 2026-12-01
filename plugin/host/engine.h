@@ -47,6 +47,11 @@ struct Track
 	bool auditionHeard = false;
 	int auditionTries = 0;
 	std::array<bool, 128> auditionOn {};   // its notes sounding
+	// A muted track (a part not in the score — `score { staff vn }` with `part kit` beside it) is heard while its audition
+	// plays and this long after, its last notes ringing out (owner's report 2026-12-01: Groove Agent SE on such a kit part
+	// was never heard as its sound was chosen); not while the score plays.
+	static constexpr double AuditionRingS = 1.5;
+	double auditionRing = 0;   // samples left to hear it through a mute
 	// A trace (`trace`, for the tests): the loudest sample of each block it sounds, for so many blocks; and the blocks at
 	// which the audition's notes began.
 	std::vector<float> trace;

@@ -27,6 +27,9 @@
 - **プレビューの ▶**: 拡張がホストを `setDawPlayer` に登録する（名前 `Suonatore`）。play／loop／pause／stop は stdin の命令。
 - **音源のないパート**は Suonatore のサウンドフォントで鳴る（`sound` オン）。音源を選んだパートは `sound` オフにして音源の音を混ぜる。
 - **ミュート**: score に無いパート・`mix` で `off` のパート（`LinkPart.Muted`）は鳴らさない（DAW なら DAW のミュート）。
+  ただし音色を選んだときの `audition` はミュートを越えて聞こえる（鳴っている間とその後 1.5 秒・score の再生中は除く。
+  `Track::auditionRing`）。2026-12-01、`score { staff vn }` の横の `part kit` で Groove Agent SE の試聴が無音だった（音源は鳴っていた、
+  トラックがミュートで混ぜていなかった。Lab `ga-audition/ga.ts`）。
 - 音源へのチャンネルはすべて 1（0）に揃える（音源 1 つに 1 パート。HALion Sonic のスロット 1 は 1 チャンネル）。ペダル（CC64）は音源の
   `IMidiMapping` で引いたパラメーターへ（VST3 は CC を事象で受けない）。
 - 音源の画面で触ったつまみ（`performEdit`）は、次のブロックで処理側へ渡す（`ParameterChangeTransfer`）。

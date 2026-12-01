@@ -124,6 +124,7 @@ void Engine::renderBlock (float* out, int n)
 				// Played out, and the instrument said nothing: it was still reading the sound's samples (HALion, just loaded,
 				// after a while untouched — owner's report 2026-12-01: the first sound chosen never heard). Again after a
 				// moment, until it is heard or the tries run out.
+				track->auditionRing = Track::AuditionRingS * rate;
 				if (!left && !track->auditionHeard && track->auditionTries < Track::AuditionTries)
 				{
 					++track->auditionTries;
@@ -149,7 +150,9 @@ void Engine::renderBlock (float* out, int n)
 						track->auditionHeard = std::abs (il[i]) > Track::AuditionSilence || std::abs (ir[i]) > Track::AuditionSilence;
 				}
 		}
-		if (track->muted)
+		const bool ringing = track->auditionRing > 0 && !t.playing;
+		track->auditionRing = std::max (0.0, track->auditionRing - n);
+		if (track->muted && !ringing)
 			continue;
 		const float* l = sound->left ();
 		const float* r = sound->right ();
