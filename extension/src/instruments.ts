@@ -488,10 +488,21 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const r = await openHost(uri);
             if (!r) { return; }
             if (!part) {
-                const song = await api.song(uri);
-                part = await vscode.window.showQuickPick(song.Parts.filter(p => p.Sound).map(p => ({ label: p.Name, description: p.Sound ?? '' })),
-                    { title: 'Suonatore: keep every sound of which part\'s instrument?' }).then(c => c?.label);
-                if (!part) { return; }
+                // By its instrument (owner's decision 2026-12-01: the sounds are the instrument's, whichever part lends it): the
+                // book's instruments, each by the first part that plays it; one alone, no question.
+                const byInstrument = new Map<string, string>();
+                for (const x of (await api.song(uri)).Parts) {
+                    const plugin = x.Sound ? parseSound(x.Sound).plugin : '';
+                    if (plugin && !byInstrument.has(plugin)) { byInstrument.set(plugin, x.Name); }
+                }
+                if (byInstrument.size === 0) {
+                    void vscode.window.showWarningMessage('Suonatore: no part of this book has an instrument — write sound "HALion Sonic" in a part\'s header first.');
+                    return;
+                }
+                const plugin = byInstrument.size === 1 ? [...byInstrument.keys()][0]
+                    : await vscode.window.showQuickPick([...byInstrument.keys()], { title: 'Suonatore: keep every sound of which instrument?' });
+                if (!plugin) { return; }
+                part = byInstrument.get(plugin)!;
             }
             const p = part;
             const plugin = parseSound(r.applied.get(p) ?? '').plugin;

@@ -54,7 +54,7 @@
       },
       {
         "command": "suonatore.keepAllSounds",
-        "title": "Suonatore: Keep Every Sound of the Part's Instrument… (Prototype)"
+        "title": "Suonatore: Keep Every Sound of an Instrument… (Prototype)"
       }
     ],
     "menus": {
