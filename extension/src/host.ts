@@ -31,6 +31,25 @@ export function hostProgram(extensionPath: string): string | undefined {
         .find(p => fs.existsSync(p));
 }
 
+/** The program run from a copy of its own (in `folder`, named by its size and time): a host running from the package's
+ *  file held it, and a new package could not be installed while a window played (2026-12-01). Older copies go when they
+ *  can (one still running stays). */
+export function shadowCopy(program: string, folder: string): string {
+    try {
+        const st = fs.statSync(program);
+        const name = `suonatore-host-${st.size}-${Math.round(st.mtimeMs)}.exe`;
+        const copy = path.join(folder, name);
+        fs.mkdirSync(folder, { recursive: true });
+        if (!fs.existsSync(copy)) { fs.copyFileSync(program, copy); }
+        for (const old of fs.readdirSync(folder)) {
+            if (old !== name && /^suonatore-host-.*\.exe$/.test(old)) { try { fs.rmSync(path.join(folder, old)); } catch { /* running */ } }
+        }
+        return copy;
+    } catch {
+        return program;
+    }
+}
+
 /** Cuts what comes into lines (a line may come in pieces, or several at once). */
 export class Lines {
     private pending = '';

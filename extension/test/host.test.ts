@@ -1,8 +1,10 @@
 // The host's side in the extension (src/host.ts): the rig's folder, the song as the host takes it, the lines.
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { Lines, rigFolder, songMessage } from '../src/host.ts';
+import { Lines, rigFolder, shadowCopy, songMessage } from '../src/host.ts';
 import type { LinkSong } from '../src/lily.ts';
 
 test('the rig is <name>.suonatore beside the .lys', () => {
@@ -21,6 +23,23 @@ test('the song as the host takes it: the map, the end, the parts and their mutes
         tempo: [[0, 120], [8, 90]], meters: [[0, 3, 4]], end: 16,
         parts: [{ name: 'melody', muted: false }, { name: 'extra', muted: true }],
     });
+});
+
+test('the host runs from a copy: the package\'s file stays free; an older copy goes', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suonatore-shadow-'));
+    const program = path.join(dir, 'suonatore-host.exe');
+    fs.writeFileSync(program, 'one');
+    const folder = path.join(dir, 'host');
+    const first = shadowCopy(program, folder);
+    assert.notEqual(first, program);
+    assert.equal(fs.readFileSync(first, 'utf8'), 'one');
+    assert.equal(shadowCopy(program, folder), first);   // (the same build: the same copy)
+    fs.writeFileSync(program, 'two!');
+    const second = shadowCopy(program, folder);
+    assert.notEqual(second, first);
+    assert.deepEqual(fs.readdirSync(folder), [path.basename(second)]);
+    assert.equal(shadowCopy(path.join(dir, 'none.exe'), folder), path.join(dir, 'none.exe'));
+    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('lines come whole, however the bytes are cut', () => {

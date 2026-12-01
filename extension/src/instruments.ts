@@ -7,7 +7,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { Host, hostProgram, rigFolder, songMessage, type HostEvent, type Instrument } from './host.ts';
+import { Host, hostProgram, rigFolder, shadowCopy, songMessage, type HostEvent, type Instrument } from './host.ts';
 import type { LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
@@ -105,7 +105,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         if (!fs.existsSync(bundle)) { void vscode.window.showErrorMessage(`Suonatore: the plugin is not installed (${bundle}).`); return undefined; }
         const song = await api.song(uri);
         if (song.Error) { void vscode.window.showErrorMessage(`Suonatore: the score has errors — ${song.Error}`); return undefined; }
-        const h = new Host(program, bundle, log);
+        const h = new Host(shadowCopy(program, path.join(context.globalStorageUri.fsPath, 'host')), bundle, log);
         h.onEvent = (e: HostEvent) => {
             if (e.event === 'editorClosed' && running?.host === h) { void reflectWindow(running, String(e.part), String(e.state)).catch(err => log(`host: ${String(err)}`)); }
             if (e.event === 'log') { log(`host: ${String(e.text)}`); }
