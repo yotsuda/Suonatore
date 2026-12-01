@@ -11,7 +11,9 @@ a font's samples as 16-bit rather than float (half the memory); the changes are 
 
 ## The VST3 SDK
 
-The plugin is built with the Steinberg VST3 SDK, MIT License (`plugin/VST3-SDK-LICENSE.txt` in the package).
+The plugin and the host are built with the Steinberg VST3 SDK, MIT License (`plugin/VST3-SDK-LICENSE.txt` in the package;
+the SDK is fetched into `plugin/external/` by the build, not kept in this repository). VST is a registered trademark of
+Steinberg Media Technologies GmbH.
 
 ## The icon
 

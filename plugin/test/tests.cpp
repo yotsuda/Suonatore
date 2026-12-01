@@ -434,8 +434,11 @@ static void testSessions ()
 // The font is the repository's next door (skipped when it is not there).
 static void testSound ()
 {
+	// (the Lily# repository beside this one: this file is plugin/test/, three folders down from their common folder)
 	const char* path = std::getenv ("SUONATORE_TEST_FONT");
-	std::string font = path ? path : "C:/MyProj/LilySharp/editors/vscode-soundfont/soundfont/MuseScore_General.sf3";
+	std::string font = path ? path
+	                        : (std::filesystem::path (__FILE__).parent_path () / "../../../LilySharp/editors/vscode-soundfont/soundfont/MuseScore_General.sf3")
+	                              .lexically_normal ().string ();
 	if (!std::filesystem::exists (font))
 	{
 		std::printf ("(no sound font at %s: the sound is not tested)\n", font.c_str ());

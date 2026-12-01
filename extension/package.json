@@ -5,6 +5,7 @@
   "version": "0.0.1",
   "publisher": "yotsuda",
   "author": "Yoshifumi Tsuda",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",
   "icon": "icon.png",
