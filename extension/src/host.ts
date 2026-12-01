@@ -50,7 +50,7 @@ export interface HostTrack { name: string; muted: boolean; volume: number; pan: 
 export function songMessage(song: LinkSong): {
     tempo: [number, number][]; meters: [number, number, number][]; end: number; parts: HostTrack[]; master: { volume: number; pan: number };
 } {
-    const mix = song.Mix ?? [];
+    const mix = song.Mix;
     const line = (kind: string, track: string | null) => mix.find(l => l.Kind === kind && (track === null || l.Track === track));
     const strip = (l: ReturnType<typeof line>) => ({ volume: l?.Volume ?? 0, pan: l?.Pan ?? 0 });
     const parts: HostTrack[] = [];

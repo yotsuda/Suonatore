@@ -3,13 +3,13 @@ import * as assert from 'node:assert/strict';
 import type { LinkSong } from '../src/lily.ts';
 import { DEFAULT_INSTRUMENT, lua, reaperSetupScript, stateJson } from '../src/reaper.ts';
 
-const part = (Name: string, Muted = false, Sung = false) => ({ Name, Channel: 0, Program: 0, Sung, InScore: !Muted, Muted, Notes: [], Pedals: [] });
+const part = (Name: string, Muted = false, Sung = false) => ({ Name, Channel: 0, Program: 0, Sung, InScore: !Muted, Muted, Notes: [], Pedals: [], Sound: null, Expression: null, Dynamics: [] });
 const SONG: LinkSong = {
     Parts: [part('melody', false, true), part('bass'), part('extra', true)],
     Tempo: [{ Q: 0, Bpm: 120 }, { Q: 3, Bpm: 80 }, { Q: 4, Bpm: 120 }],
     Meters: [{ Q: 0, Num: 4, Den: 4 }, { Q: 8, Num: 3, Den: 4 }],
     Markers: [{ Q: 0, Name: 'A' }, { Q: 8, Name: 'B "two"' }],
-    End: 11, TempoKey: 'k', Error: null,
+    End: 11, TempoKey: 'k', Mix: [], Error: null,
 };
 
 describe('the REAPER set-up script (Lily# docs/daw-link-design.md §8)', () => {

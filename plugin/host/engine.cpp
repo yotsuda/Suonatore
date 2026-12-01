@@ -74,8 +74,9 @@ void Engine::renderBlock (float* out, int n)
 				}
 				else if (e.type == Event::kLegacyMIDICCOutEvent)
 				{
-					inst->controller (e.midiCCOut.controlNumber, e.midiCCOut.value, e.sampleOffset);
-					traced (e.sampleOffset, 2, channelOf (e.midiCCOut.channel), e.midiCCOut.controlNumber, e.midiCCOut.value);
+					const int16 ch = channelOf (e.midiCCOut.channel);
+					inst->controller (ch, e.midiCCOut.controlNumber, e.midiCCOut.value, e.sampleOffset);
+					traced (e.sampleOffset, 2, ch, e.midiCCOut.controlNumber, e.midiCCOut.value);
 				}
 			}
 			// The audition's notes, at their samples (a new plan lets the old one's notes go first), handed over in order.

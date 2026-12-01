@@ -5,7 +5,7 @@ import { TICKS_PER_QUARTER, tempoMidi } from '../src/tempoMidi.ts';
 
 const SONG: LinkSong = {
     Parts: [], Tempo: [{ Q: 0, Bpm: 100 }, { Q: 16, Bpm: 80 }], Meters: [{ Q: 0, Num: 3, Den: 4 }],
-    Markers: [{ Q: 0, Name: 'A' }, { Q: 16, Name: 'B' }], End: 32, TempoKey: 'k', Error: null,
+    Markers: [{ Q: 0, Name: 'A' }, { Q: 16, Name: 'B' }], End: 32, TempoKey: 'k', Mix: [], Error: null,
 };
 
 /** The events of a format-0 file: [tick, meta type, data]. */

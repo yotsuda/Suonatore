@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { expressionOf, SWITCH_LEAD } from '../src/expression.ts';
 import type { LinkNote, LinkPart } from '../src/lily.ts';
 
-const note = (Q: number, Slot: number | null, Key = 60, Ch = 0): LinkNote => ({ Q, Len: 1, Key, Vel: 80, Ch, Bend: 0, Slot });
+const note = (Q: number, Slot: number | null, Key = 60, Ch = 0): LinkNote => ({ Q, Len: 1, Key, Vel: 80, Ch, Bend: 0, Sung: false, Slot });
 const part = (notes: LinkNote[], over: Partial<LinkPart> = {}): LinkPart => ({
-    Name: 'vn', Channel: 0, Program: 40, Sung: false, InScore: true, Muted: false, Notes: notes, Pedals: [],
+    Name: 'vn', Channel: 0, Program: 40, Sung: false, InScore: true, Muted: false, Notes: notes, Pedals: [], Sound: 'HALion Sonic/Solo Violin',
     Expression: {
+        Problem: null,
         Target: 'HALion Sonic/Solo Violin', Dynamics: 'cc 11', Slots: [
             { Name: 'natural', Actions: [[0x90, 24, 100]], Channel: null },
             { Name: 'legato', Actions: [[0x90, 25, 100]], Channel: null },
@@ -39,7 +40,7 @@ test('a chord plays one sound, and a change never goes before the note before it
 test('the dynamics go on the map\'s controller; velocity alone sends none, and no map nothing', () => {
     const notes = [note(0, 0)];
     assert.deepEqual(expressionOf(part(notes), notes).ccs, [[0, 11, 49], [4 - SWITCH_LEAD, 11, 96]]);
-    assert.deepEqual(expressionOf(part(notes, { Expression: { Target: 'X', Dynamics: 'velocity', Slots: [] } }), notes).ccs, []);
+    assert.deepEqual(expressionOf(part(notes, { Expression: { Target: 'X', Dynamics: 'velocity', Slots: [], Problem: null } }), notes).ccs, []);
     assert.deepEqual(expressionOf(part(notes, { Expression: null }), notes), { switches: [], ccs: [] });
     // A note no sound fits calls none up.
     const odd = [note(0, null)];

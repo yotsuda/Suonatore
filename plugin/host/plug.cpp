@@ -155,15 +155,17 @@ std::unique_ptr<Plug> Plug::load (const std::string& path, const std::string& ui
 		}
 	}
 
-	// The MIDI controllers it maps to parameters (the pedal, and whatever L5 sends later).
-	p->ccParam.assign (kCountCtrlNumber, kNoParamId);
+	// The MIDI controllers it maps to parameters, channel by channel (the pedal, an expression map's controllers and program
+	// changes — on the channel a sound moves its notes to, too).
+	p->ccParam.assign (16 * kCountCtrlNumber, kNoParamId);
 	if (auto mapping = U::cast<IMidiMapping> (p->edit))
-		for (int16 cc = 0; cc < kCountCtrlNumber; ++cc)
-		{
-			ParamID id = kNoParamId;
-			if (mapping->getMidiControllerAssignment (0, 0, cc, id) == kResultTrue)
-				p->ccParam[static_cast<size_t> (cc)] = id;
-		}
+		for (int16 ch = 0; ch < 16; ++ch)
+			for (int16 cc = 0; cc < kCountCtrlNumber; ++cc)
+			{
+				ParamID id = kNoParamId;
+				if (mapping->getMidiControllerAssignment (0, ch, cc, id) == kResultTrue)
+					p->ccParam[static_cast<size_t> (ch * kCountCtrlNumber + cc)] = id;
+			}
 
 	ProcessSetup setup {kRealtime, kSample32, maxBlock, rate};
 	if (p->processor->setupProcessing (setup) != kResultOk)
@@ -279,11 +281,13 @@ float* Plug::right () const
 	return data.numOutputs > 0 && data.outputs[0].numChannels > 1 ? data.outputs[0].channelBuffers32[1] : left ();
 }
 
-void Plug::controller (int number, int value, int offset)
+void Plug::controller (int channel, int number, int value, int offset)
 {
-	if (number < 0 || number >= static_cast<int> (ccParam.size ()) || ccParam[static_cast<size_t> (number)] == kNoParamId)
+	if (channel < 0 || channel > 15 || number < 0 || number >= kCountCtrlNumber)
 		return;
-	const ParamID id = ccParam[static_cast<size_t> (number)];
+	const ParamID id = ccParam[static_cast<size_t> (channel * kCountCtrlNumber + number)];
+	if (id == kNoParamId)
+		return;
 	// A program change (an expression map's: kCtrlProgramChange) goes to its parameter by its steps — program 5 of 32 is 5/32 —
 	// a controller by 0–127.
 	double normalized = value / 127.0;

@@ -60,8 +60,8 @@ describe('the DAWs (one button for them all)', () => {
     });
 
     it('shows the Cubase steps for the score: a track per part, the voices, the mutes, the tempo map', () => {
-        const part = (Name: string, Muted = false, Sung = false) => ({ Name, Channel: 0, Program: 0, Sung, InScore: !Muted, Muted, Notes: [], Pedals: [] });
-        const song = { Parts: [part('melody', false, true), part('bass'), part('extra', true)], Tempo: [], Meters: [], Markers: [], End: 0, TempoKey: '', Error: null };
+        const part = (Name: string, Muted = false, Sung = false) => ({ Name, Channel: 0, Program: 0, Sung, InScore: !Muted, Muted, Notes: [], Pedals: [], Sound: null, Expression: null, Dynamics: [] });
+        const song = { Parts: [part('melody', false, true), part('bass'), part('extra', true)], Tempo: [], Meters: [], Markers: [], End: 0, TempoKey: '', Mix: [], Error: null };
         const md = cubaseGuide('book', song, 'C:\\x\\book.tempo.mid');
         assert.match(md, /\| melody \| yes \(its voice sings it\) \|\n\| melody \(voice\) \| no \|\n\| bass \| no \|\n\| extra \| yes \(the score does not sound it\) \|/);
         assert.match(md, /Project > Add Track > Instrument/);
@@ -81,8 +81,8 @@ describe('the DAWs (one button for them all)', () => {
     });
 
     it('asks only for the tempo map again when the score\'s tracks already play in Cubase', async () => {
-        const part = (Name: string, Muted = false) => ({ Name, Channel: 0, Program: 0, Sung: false, InScore: !Muted, Muted, Notes: [], Pedals: [] });
-        const song = { Parts: [part('melody'), part('bass'), part('extra', true)], Tempo: [{ Q: 0, Bpm: 90 }], Meters: [], Markers: [], End: 4, TempoKey: '', Error: null };
+        const part = (Name: string, Muted = false) => ({ Name, Channel: 0, Program: 0, Sung: false, InScore: !Muted, Muted, Notes: [], Pedals: [], Sound: null, Expression: null, Dynamics: [] });
+        const song = { Parts: [part('melody'), part('bass'), part('extra', true)], Tempo: [{ Q: 0, Bpm: 90 }], Meters: [], Markers: [], End: 4, TempoKey: '', Mix: [], Error: null };
         const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'suonatore-cubase-'));
         const shown: string[] = [];
         const request = (connected: string[], tempoAgain = true) => ({ tempoAgain, lys: 'x.lys', score: null, song, title: 'book', setting: () => '', storage, guide: async (md: string) => { shown.push(md); }, connected });

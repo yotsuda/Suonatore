@@ -71,8 +71,9 @@ public:
 	/** The first output's left and right (null: none). */
 	float* left () const;
 	float* right () const;
-	/** A MIDI controller sent to the parameter it is mapped to (VST3 takes no controllers as events). */
-	void controller (int number, int value, int offset);
+	/** A MIDI controller on a channel (0–15) sent to the parameter the instrument maps it to there (VST3 takes no controllers as
+	 *  events). */
+	void controller (int channel, int number, int value, int offset);
 
 	/** Its class as a preset file names it (the 32 hex digits of a .vstpreset's header). */
 	std::string presetClass () const;
@@ -109,7 +110,7 @@ private:
 	Steinberg::Vst::EventList inEvents, outEvents;
 	Steinberg::Vst::ParameterChanges inParams {64};
 	Steinberg::Vst::ParameterChangeTransfer fromWindow {4096};
-	std::vector<Steinberg::Vst::ParamID> ccParam;   // by controller number (kNoParamId: none)
+	std::vector<Steinberg::Vst::ParamID> ccParam;   // by channel × controller number (kNoParamId: none)
 	std::string modulePath, className, vendorName;
 	VST3::UID classId;
 	bool active = false;

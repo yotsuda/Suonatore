@@ -7,7 +7,7 @@ import type { LinkSong } from '../src/lily.ts';
 import { DEFAULT_PORT, barsBeats, bridgeScript, bridgeFile, installBridge, playMessages, setTime } from '../src/cubaseBridge.ts';
 import { hexLine } from '../src/midiOut.ts';
 
-const song = (meters: LinkSong['Meters']): LinkSong => ({ Parts: [], Tempo: [{ Q: 0, Bpm: 112 }], Meters: meters, Markers: [], End: 32, TempoKey: '', Error: null });
+const song = (meters: LinkSong['Meters']): LinkSong => ({ Parts: [], Tempo: [{ Q: 0, Bpm: 112 }], Meters: meters, Markers: [], End: 32, TempoKey: '', Mix: [], Error: null });
 
 describe('the preview\'s Play in Cubase, through our MIDI Remote script', () => {
     it('writes a quarter as Cubase\'s Bars+Beats display does', () => {

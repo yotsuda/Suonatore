@@ -5,7 +5,7 @@ import { cubaseTempoTrack } from '../src/cubaseTempo.ts';
 
 const SONG: LinkSong = {
     Parts: [], Tempo: [{ Q: 0, Bpm: 115.00003 }, { Q: 16, Bpm: 109.00015 }, { Q: 28, Bpm: 72.666763 }, { Q: 32, Bpm: 109.00015 }],
-    Meters: [{ Q: 0, Num: 4, Den: 4 }, { Q: 32, Num: 3, Den: 4 }], Markers: [], End: 44, TempoKey: 'k', Error: null,
+    Meters: [{ Q: 0, Num: 4, Den: 4 }, { Q: 32, Num: 3, Den: 4 }], Markers: [], End: 44, TempoKey: 'k', Mix: [], Error: null,
 };
 
 describe('the tempo map as Cubase\'s tempo track file (.smt, Cubase Pro)', () => {

@@ -25,8 +25,8 @@ export function expressionOf(p: LinkPart, notes: LinkNote[]): { switches: Switch
         if (n.Q === here) { continue; }
         before = here;
         here = n.Q;
-        const slot = n.Slot ?? undefined;
-        if (slot === undefined || slot === last || !map.Slots[slot]) { continue; }
+        const slot = n.Slot;
+        if (slot === null || slot === last || !map.Slots[slot]) { continue; }
         last = slot;
         const sound = map.Slots[slot];
         // On the channel the notes play on (the sound's, where it moves them).
@@ -38,7 +38,7 @@ export function expressionOf(p: LinkPart, notes: LinkNote[]): { switches: Switch
     }
     const cc = /^cc (\d+)$/.exec(map.Dynamics);
     const ccs: [number, number, number][] = cc
-        ? (p.Dynamics ?? []).map(d => [Math.max(0, d.Q - SWITCH_LEAD), Number(cc[1]), Math.max(0, Math.min(127, Math.round(d.Level)))])
+        ? p.Dynamics.map(d => [Math.max(0, d.Q - SWITCH_LEAD), Number(cc[1]), Math.max(0, Math.min(127, Math.round(d.Level)))])
         : [];
     return { switches, ccs };
 }

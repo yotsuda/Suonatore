@@ -10,8 +10,8 @@ import { Session, sessionsFolder } from '../src/server.ts';
 import { findSessions } from '../tools/fake-plugin.ts';
 
 const SONG: LinkSong = {
-    Parts: [{ Name: 'lead', Channel: 2, Program: 0, Sung: false, InScore: true, Muted: false, Notes: [{ Q: 0, Len: 0.5, Key: 67, Vel: 80, Ch: 2, Bend: 0 }], Pedals: [{ Q: 0, Down: true }] }],
-    Tempo: [{ Q: 0, Bpm: 100 }], Meters: [{ Q: 0, Num: 3, Den: 4 }], Markers: [], End: 3, TempoKey: 'k', Error: null,
+    Parts: [{ Name: 'lead', Channel: 2, Program: 0, Sung: false, InScore: true, Muted: false, Notes: [{ Q: 0, Len: 0.5, Key: 67, Vel: 80, Ch: 2, Bend: 0, Sung: false, Slot: null }], Pedals: [{ Q: 0, Down: true }], Sound: null, Expression: null, Dynamics: [] }],
+    Tempo: [{ Q: 0, Bpm: 100 }], Meters: [{ Q: 0, Num: 3, Den: 4 }], Markers: [], End: 3, TempoKey: 'k', Mix: [], Error: null,
 };
 
 /** A client that collects what it is told. */

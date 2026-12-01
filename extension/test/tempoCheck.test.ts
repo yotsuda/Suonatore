@@ -7,9 +7,9 @@ const SONG: LinkSong = {
     Parts: [],
     Tempo: [{ Q: 0, Bpm: 120 }, { Q: 3, Bpm: 80 }, { Q: 4, Bpm: 120 }, { Q: 8, Bpm: 90.00009 }],
     Meters: [{ Q: 0, Num: 4, Den: 4 }, { Q: 8, Num: 3, Den: 4 }, { Q: 14, Num: 6, Den: 8 }],
-    Markers: [], End: 20, TempoKey: 'k', Error: null,
+    Markers: [], End: 20, TempoKey: 'k', Mix: [], Error: null,
 };
-const at = (q: number, bpm: number, num = 4, den = 4) => ({ playing: true, q, bpm, num, den });
+const at = (q: number, bpm: number, num = 4, den = 4) => ({ playing: true, q, bpm, num, den, at: 0, lead: 0 });
 
 describe('the tempo check (Lily# docs/daw-link-design.md §7)', () => {
     it('says nothing while the DAW plays as the score has it', () => {

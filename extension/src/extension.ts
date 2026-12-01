@@ -10,7 +10,7 @@ import { capture } from './capture.ts';
 import { MidiOut } from './midiOut.ts';
 import { CUBASE, DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
-import { isVoice, pathKey } from './hub.ts';
+import { isVoice, pathKey, type Transport } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
 import { showGuide } from './guidePanel.ts';
 import { setUpInstruments } from './instruments.ts';
@@ -23,19 +23,18 @@ interface LilySharpLink {
     linkVersion: number;
     song(lys: vscode.Uri, options?: { score?: string }): Promise<LinkSong>;
     onDidChangeSong: vscode.Event<vscode.Uri>;
-    /** The preview lights the notes where the DAW plays (Lily# docs/daw-link-design.md §6); a Lily#
-     *  before it has none. */
-    follow?(lys: vscode.Uri, at: { playing: boolean; q: number; bpm: number } | null): void;
-    /** The sound font the preview plays: the plugins play the parts through it (a Lily# before it has none). */
-    soundFont?(): string | undefined;
+    /** The preview lights the notes where the DAW plays (Lily# docs/daw-link-design.md §6). */
+    follow(lys: vscode.Uri, at: Transport | null): void;
+    /** The sound font the preview plays: the plugins play the parts through it. */
+    soundFont(): string | undefined;
     /** The preview's Play plays the DAW (owner's request 2026-11-29): a player set for a .lys while a DAW plays it. */
-    setDawPlayer?(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void;
+    setDawPlayer(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void;
         capture?(wav: string, progress: (text: string, fraction: number) => void, cancel: AbortSignal): Promise<void> } | undefined): void;
     /** The stems (Lily# docs/stems-api-design.md): the voices as audio for the voices' tracks. */
-    renderStems?(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
-    onDidChangeStems?: vscode.Event<vscode.Uri>;
-    /** What steps a part's `sound "PLUGIN/SOUND"` (owner's request 2026-12-01; a Lily# before it has none). */
-    setSoundStepper?(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
+    renderStems(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
+    onDidChangeStems: vscode.Event<vscode.Uri>;
+    /** What steps a part's `sound "PLUGIN/SOUND"` (owner's request 2026-12-01). */
+    setSoundStepper(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
 }
 
 let session: Session | undefined;
@@ -94,7 +93,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Sound Font extension's font when it is installed, else none — said once.
     let toldNoFont = false;
     session.hub.soundFont = () => {
-        const preview = api.soundFont?.();
+        const preview = api.soundFont();
         if (preview && /\.sf[23]$/i.test(preview)) { return preview; }
         const own = vscode.extensions.getExtension('yotsuda.lilysharp-soundfont');
         const packaged = own ? fs.readdirSync(path.join(own.extensionPath, 'soundfont'), { withFileTypes: true })
@@ -114,14 +113,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // The voices' tracks: Lily#'s stems, the voices alone (Cantoria sings them — seconds), on the score's
     // seconds; sung anew after an edit (onDidChangeStems), each voice track is told its new WAV.
     session.hub.voices = async (file, score) => {
-        if (!api.renderStems) { throw new Error('this Lily# gives no voices (its stems)'); }
         const stems = await api.renderStems(vscode.Uri.file(file), { score: score ?? undefined, withoutRecording: true, voicesOnly: true });
         for (const n of stems.notes) { log(`voices: ${n}`); }
         return stems.stems.filter(s => s.kind === 'voice').map(s => ({ name: s.name, file: s.file, at: s.at }));
     };
-    if (api.onDidChangeStems) {
-        context.subscriptions.push(api.onDidChangeStems(uri => { if (uri.scheme === 'file') { void session?.hub.voicesChanged(uri.fsPath); } }));
-    }
+    context.subscriptions.push(api.onDidChangeStems(uri => { if (uri.scheme === 'file') { void session?.hub.voicesChanged(uri.fsPath); } }));
 
     const documents = () => vscode.workspace.textDocuments
         .filter(d => d.languageId === 'lilysharp' && d.uri.scheme === 'file').map(d => d.uri.fsPath);
@@ -162,7 +158,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const pausedAt = new Map<string, number>();
     const songOf = async (uri: vscode.Uri) => api.song(uri);
     const setPlayers = () => {
-        if (!api.setDawPlayer) { return; }
         const now = new Map<string, { uri: vscode.Uri; daw: Daw; program: string }>();
         for (const t of session?.hub.tracks() ?? []) {
             const daw = t.plugin ? dawOfHost(t.plugin.host)?.daw : undefined;
@@ -199,7 +194,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                     pause: () => {
                         const t = (session?.hub.tracks() ?? []).find(x => pathKey(x.track.path) === key && x.transport)?.transport;
                         if (playing()) {
-                            if (t) { pausedAt.set(key, Math.max(0, t.q - (t.lead ?? 0) / 1000 * (t.bpm / 60))); }
+                            if (t) { pausedAt.set(key, Math.max(0, t.q - t.lead / 1000 * (t.bpm / 60))); }
                             log(`Cubase: paused at q ${pausedAt.get(key)?.toFixed(2) ?? '(not known)'}`);
                             midi.send(...press(BRIDGE.stop));
                             return;
@@ -257,7 +252,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                 },
             });
         }
-    };    context.subscriptions.push({ dispose: () => { for (const p of players.values()) { api.setDawPlayer?.(p.uri, undefined); } players.clear(); } });
+    };
+    context.subscriptions.push({ dispose: () => { for (const p of players.values()) { api.setDawPlayer(p.uri, undefined); } players.clear(); } });
     session.hub.onTracksChanged = () => { show(); setPlayers(); };
     show();
 
@@ -301,8 +297,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         if (!leads) { return; }
         // A-B played once in Cubase: stopped as the place heard (the place told, less the DAW's lead) reaches B.
         const until = stopAt.get(key);
-        if (until !== undefined && t.playing && t.q - (t.lead ?? 0) / 1000 * (t.bpm / 60) >= until - 0.02) { stopAt.delete(key); midi.send(...press(BRIDGE.stop)); }
-        if (api.follow && (!t.playing || now - lastFollow >= 100)) {
+        if (until !== undefined && t.playing && t.q - t.lead / 1000 * (t.bpm / 60) >= until - 0.02) { stopAt.delete(key); midi.send(...press(BRIDGE.stop)); }
+        if (!t.playing || now - lastFollow >= 100) {
             lastFollow = now;
             api.follow(vscode.Uri.file(track.path), t.playing ? t : null);
         }

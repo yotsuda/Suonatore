@@ -18,8 +18,8 @@ import { presetRoots, savedSounds, type SavedSound } from './soundsOnDisk.ts';
 export interface InstrumentsApi {
     song(lys: vscode.Uri): Promise<LinkSong>;
     onDidChangeSong: vscode.Event<vscode.Uri>;
-    setDawPlayer?(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void } | undefined): void;
-    setSoundStepper?(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
+    setDawPlayer(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void } | undefined): void;
+    setSoundStepper(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
 }
 
 interface Running {
@@ -67,7 +67,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     };
     const closeHost = () => {
         if (!running) { return; }
-        api.setDawPlayer?.(running.uri, undefined);
+        api.setDawPlayer(running.uri, undefined);
         running.host.dispose();
         running = undefined;
         lensChanged.fire();
@@ -102,7 +102,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     /** The parts' `sound`s as the text now has them, given to the host where they changed. */
     const applySounds = (r: Running, song: LinkSong) => inTurn(r, async () => {
         for (const p of song.Parts) {
-            const want = p.Sound ?? null;
+            const want = p.Sound;
             if ((r.applied.get(p.Name) ?? null) === want) { continue; }
             r.applied.set(p.Name, want);
             if (!want) {
@@ -145,7 +145,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         };
         h.onExit = code => {
             log(`host: ended (${code})`);
-            if (running?.host === h) { api.setDawPlayer?.(uri, undefined); running = undefined; lensChanged.fire(); }
+            if (running?.host === h) { api.setDawPlayer(uri, undefined); running = undefined; lensChanged.fire(); }
         };
         try {
             const ready = await h.ready;
@@ -158,7 +158,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         }
         const r: Running = { host: h, uri, key, applied: new Map(), chain: Promise.resolve(), heard: new Map() };
         running = r;
-        api.setDawPlayer?.(uri, {
+        api.setDawPlayer(uri, {
             name: 'Suonatore',
             play: (q, to, repeat) => h.send({ cmd: 'play', q, to: to ?? null, repeat: repeat === true }),
             loop: (q, to, repeat) => h.send({ cmd: 'loop', q, to, repeat }),
@@ -279,7 +279,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             following = false;
         }
     };
-    api.setSoundStepper?.({
+    api.setSoundStepper({
         step: async (lys, part, current, direction, semitone) => {
             const { plugin, preset } = parseSound(current);
             if (!plugin) { return { value: null, message: 'sound: write the instrument first, e.g. sound "HALion Sonic"' }; }
@@ -297,7 +297,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             return { value, message: `sound "${value}": ${i + 1} of ${list.length}` };
         },
     });
-    context.subscriptions.push({ dispose: () => api.setSoundStepper?.(undefined) });
+    context.subscriptions.push({ dispose: () => api.setSoundStepper(undefined) });
 
     // The lenses above a part: with a `sound`, its instrument's window and Save Sound (the host started if it is not);
     // without one, a VST instrument for it.

@@ -14,10 +14,10 @@ test('the rig is <name>.suonatore beside the .lys', () => {
 test('the song as the host takes it: the map, the end, the parts and their mutes', () => {
     const song: LinkSong = {
         Parts: [
-            { Name: 'melody', Channel: 0, Program: 0, Sung: false, InScore: true, Muted: false, Notes: [], Pedals: [] },
-            { Name: 'extra', Channel: 1, Program: 0, Sung: false, InScore: false, Muted: true, Notes: [], Pedals: [] },
+            { Name: 'melody', Channel: 0, Program: 0, Sung: false, InScore: true, Muted: false, Notes: [], Pedals: [], Sound: null, Expression: null, Dynamics: [] },
+            { Name: 'extra', Channel: 1, Program: 0, Sung: false, InScore: false, Muted: true, Notes: [], Pedals: [], Sound: null, Expression: null, Dynamics: [] },
         ],
-        Tempo: [{ Q: 0, Bpm: 120 }, { Q: 8, Bpm: 90 }], Meters: [{ Q: 0, Num: 3, Den: 4 }], Markers: [], End: 16, TempoKey: 'k', Error: null,
+        Tempo: [{ Q: 0, Bpm: 120 }, { Q: 8, Bpm: 90 }], Meters: [{ Q: 0, Num: 3, Den: 4 }], Markers: [], End: 16, TempoKey: 'k', Mix: [], Error: null,
     };
     assert.deepEqual(songMessage(song), {
         tempo: [[0, 120], [8, 90]], meters: [[0, 3, 4]], end: 16,
@@ -27,12 +27,12 @@ test('the song as the host takes it: the map, the end, the parts and their mutes
 });
 
 test('the mix goes with the tracks, and a part a voice sings has its voice\'s track (owner\'s request 2026-12-01)', () => {
-    const n = (Sung: boolean) => ({ Q: 0, Len: 1, Key: 60, Vel: 90, Ch: 0, Bend: 0, Sung });
+    const n = (Sung: boolean) => ({ Q: 0, Len: 1, Key: 60, Vel: 90, Ch: 0, Bend: 0, Sung, Slot: null });
     const song: LinkSong = {
         Parts: [
-            { Name: 'melody', Channel: 0, Program: 0, Sung: true, InScore: true, Muted: false, Notes: [n(true), n(false)], Pedals: [] },
-            { Name: 'bass', Channel: 1, Program: 32, Sung: false, InScore: true, Muted: false, Notes: [n(false)], Pedals: [] },
-            { Name: 'alto', Channel: 2, Program: 0, Sung: true, InScore: true, Muted: false, Notes: [n(true)], Pedals: [] },
+            { Name: 'melody', Channel: 0, Program: 0, Sung: true, InScore: true, Muted: false, Notes: [n(true), n(false)], Pedals: [], Sound: null, Expression: null, Dynamics: [] },
+            { Name: 'bass', Channel: 1, Program: 32, Sung: false, InScore: true, Muted: false, Notes: [n(false)], Pedals: [], Sound: null, Expression: null, Dynamics: [] },
+            { Name: 'alto', Channel: 2, Program: 0, Sung: true, InScore: true, Muted: false, Notes: [n(true)], Pedals: [], Sound: null, Expression: null, Dynamics: [] },
         ],
         Tempo: [], Meters: [], Markers: [], End: 4, TempoKey: 'k', Error: null,
         Mix: [
@@ -79,7 +79,7 @@ test('a drum instrument is offered a drum part alone, and first', () => {
     assert.deepEqual(instrumentsFor([halion, ga, omni], false).map(i => i.name), ['HALion Sonic', 'Omnivocal']);
     assert.deepEqual(instrumentsFor([halion, ga, omni], true).map(i => i.name), ['Groove Agent SE', 'HALion Sonic', 'Omnivocal']);
     // A drum part: on the kit's channel, or its notes all a drum's.
-    const n = (Ch: number) => ({ Q: 0, Len: 1, Key: 36, Vel: 90, Ch, Bend: 0 });
+    const n = (Ch: number) => ({ Q: 0, Len: 1, Key: 36, Vel: 90, Ch, Bend: 0, Sung: false, Slot: null });
     assert.equal(isDrumPart({ Channel: 9, Notes: [] }), true);
     assert.equal(isDrumPart({ Channel: 2, Notes: [n(9), n(9)] }), true);
     assert.equal(isDrumPart({ Channel: 2, Notes: [n(9), n(2)] }), false);

@@ -16,11 +16,11 @@ function unzip(b: Uint8Array): Map<string, Buffer> {
     return out;
 }
 
-const part = (Name: string, Muted = false, Sung = false) => ({ Name, Channel: 0, Program: 0, Sung, InScore: !Muted, Muted, Notes: [], Pedals: [] });
+const part = (Name: string, Muted = false, Sung = false) => ({ Name, Channel: 0, Program: 0, Sung, InScore: !Muted, Muted, Notes: [], Pedals: [], Sound: null, Expression: null, Dynamics: [] });
 const SONG: LinkSong = {
     Parts: [part('melody', false, true), part('bass'), part('extra', true)],
     Tempo: [{ Q: 0, Bpm: 110 }, { Q: 16, Bpm: 80.00008 }], Meters: [{ Q: 0, Num: 4, Den: 4 }, { Q: 24, Num: 3, Den: 4 }],
-    Markers: [{ Q: 0, Name: 'A' }, { Q: 16, Name: 'B & C' }], End: 32, TempoKey: 'k', Error: null,
+    Markers: [{ Q: 0, Name: 'A' }, { Q: 16, Name: 'B & C' }], End: 32, TempoKey: 'k', Mix: [], Error: null,
 };
 
 describe('the score as a DAWproject (Cubase Pro and Artist)', () => {

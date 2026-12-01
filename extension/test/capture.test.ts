@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import type { LinkSong } from '../src/lily.ts';
 import { barOf, capture, captureEnd, captureFailure } from '../src/capture.ts';
 
-const song: LinkSong = { Parts: [], Tempo: [{ Q: 0, Bpm: 120 }], Meters: [{ Q: 0, Num: 4, Den: 4 }], Markers: [], End: 32, TempoKey: '', Error: null };
+const song: LinkSong = { Parts: [], Tempo: [{ Q: 0, Bpm: 120 }], Meters: [{ Q: 0, Num: 4, Den: 4 }], Markers: [], End: 32, TempoKey: '', Mix: [], Error: null };
 
 /** A stand-in for Suonatore Capture: answers the request file as the plugin would, each status held a few polls (10 ms). */
 function fakePlugin(folder: string, steps: object[]): () => void {

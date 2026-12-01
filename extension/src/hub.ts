@@ -18,9 +18,9 @@ export interface Connection {
 export interface Track { path: string; score: string | null; part: string }
 /** The plugin as it says hello: its name and version, and the DAW it is in (its name and program). */
 export interface Plugin { name: string; version: string; host: { name: string; program: string } }
-/** at: when q held, the system clock's ms since 1970 (a plugin from before it says none). lead: how far ahead of what is heard
- *  the DAW computes, ms. cycleStart/cycleEnd: the stretch the DAW loops, when it loops. */
-export interface Transport { playing: boolean; q: number; bpm: number; num: number; den: number; at?: number; lead?: number; cycleStart?: number; cycleEnd?: number }
+/** at: when q held, the system clock's ms since 1970. lead: how far ahead of what is heard the DAW computes, ms.
+ *  cycleStart/cycleEnd: the stretch the DAW loops, when it loops. */
+export interface Transport { playing: boolean; q: number; bpm: number; num: number; den: number; at: number; lead: number; cycleStart?: number; cycleEnd?: number }
 
 interface Peer {
     conn: Connection;
@@ -290,9 +290,9 @@ function partBody(p: LinkPart, withoutSung = false) {
 
 function transportOf(m: Message): Transport | undefined {
     const n = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
-    if (typeof m.playing !== 'boolean' || !n(m.q) || !n(m.bpm) || !n(m.num) || !n(m.den)) { return undefined; }
-    return { playing: m.playing, q: m.q as number, bpm: m.bpm as number, num: m.num as number, den: m.den as number, ...(n(m.at) ? { at: m.at as number } : {}),
-        ...(n(m.lead) && (m.lead as number) >= 0 ? { lead: m.lead as number } : {}),
+    if (typeof m.playing !== 'boolean' || !n(m.q) || !n(m.bpm) || !n(m.num) || !n(m.den) || !n(m.at) || !n(m.lead)) { return undefined; }
+    return { playing: m.playing, q: m.q as number, bpm: m.bpm as number, num: m.num as number, den: m.den as number, at: m.at as number,
+        lead: Math.max(0, m.lead as number),
         ...(n(m.cycleStart) && n(m.cycleEnd) && (m.cycleEnd as number) > (m.cycleStart as number) ? { cycleStart: m.cycleStart as number, cycleEnd: m.cycleEnd as number } : {}) };
 }
 

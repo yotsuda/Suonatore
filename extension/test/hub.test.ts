@@ -9,12 +9,12 @@ const TOKEN = '0123456789abcdef0123456789abcdef';
 function song(lead: number[], bpm = 120, extra: Partial<LinkSong> = {}): LinkSong {
     const part = (Name: string, keys: number[], Muted = false) => ({
         Name, Channel: 0, Program: 73, Sung: false, InScore: !Muted, Muted,
-        Notes: keys.map((Key, i) => ({ Q: i, Len: 1, Key, Vel: 90, Ch: 0, Bend: 0 })), Pedals: [],
+        Notes: keys.map((Key, i) => ({ Q: i, Len: 1, Key, Vel: 90, Ch: 0, Bend: 0, Sung: false, Slot: null })), Pedals: [], Sound: null, Expression: null, Dynamics: [],
     });
     return {
         Parts: [part('lead', lead), part('spare', [60], true)],
         Tempo: [{ Q: 0, Bpm: bpm }], Meters: [{ Q: 0, Num: 4, Den: 4 }], Markers: [{ Q: 0, Name: 'A' }, { Q: 8, Name: 'End' }],
-        End: 8, TempoKey: `key${bpm}`, Error: null, ...extra,
+        End: 8, TempoKey: `key${bpm}`, Mix: [], Error: null, ...extra,
     };
 }
 
@@ -148,24 +148,20 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         hub.onTransport = (_t, t) => heard.push(t.q);
         hub.attach(c);
         await hub.receive(c, hello());
-        await hub.receive(c, { type: 'transport', playing: true, q: 4.5, bpm: 120, num: 4, den: 4 });
+        // The place, when the DAW was there (the preview places the place then) and how far ahead of what is heard it computes.
+        await hub.receive(c, { type: 'transport', playing: true, q: 4.5, bpm: 120, num: 4, den: 4, at: 1795941994513.5, lead: 195.5 });
         await hub.receive(c, { type: 'transport', playing: 'yes', q: 5 });
+        // (one without its time or its lead is no transport)
+        await hub.receive(c, { type: 'transport', playing: true, q: 5, bpm: 120, num: 4, den: 4 });
         assert.deepEqual(heard, [4.5]);
-        assert.equal(hub.tracks()[0].transport?.q, 4.5);
+        assert.deepEqual([hub.tracks()[0].transport?.q, hub.tracks()[0].transport?.at, hub.tracks()[0].transport?.lead], [4.5, 1795941994513.5, 195.5]);
         // When it was told: a track the DAW stops processing (muted) tells no stop, and its "playing" goes stale.
         assert.ok(Math.abs(Date.now() - (hub.tracks()[0].transportAt ?? 0)) < 1000);
-        // …and when the DAW was there, as the plugin says (the preview places the place then).
-        await hub.receive(c, { type: 'transport', playing: true, q: 6, bpm: 120, num: 4, den: 4, at: 1795941994513.5 });
-        assert.equal(hub.tracks()[0].transport?.at, 1795941994513.5);
-        assert.equal('at' in (hub.tracks()[0].transport ?? {}), true);
         // …and the stretch the DAW loops, when it loops.
-        await hub.receive(c, { type: 'transport', playing: true, q: 9, bpm: 120, num: 4, den: 4, at: 1, cycleStart: 8, cycleEnd: 16 });
+        await hub.receive(c, { type: 'transport', playing: true, q: 9, bpm: 120, num: 4, den: 4, at: 1, lead: 0, cycleStart: 8, cycleEnd: 16 });
         assert.deepEqual([hub.tracks()[0].transport?.cycleStart, hub.tracks()[0].transport?.cycleEnd], [8, 16]);
-        await hub.receive(c, { type: 'transport', playing: true, q: 9, bpm: 120, num: 4, den: 4, at: 1, cycleStart: 8, cycleEnd: 8 });
+        await hub.receive(c, { type: 'transport', playing: true, q: 9, bpm: 120, num: 4, den: 4, at: 1, lead: 0, cycleStart: 8, cycleEnd: 8 });
         assert.equal(hub.tracks()[0].transport?.cycleEnd, undefined);
-        // …and how far ahead of what is heard the DAW computes.
-        await hub.receive(c, { type: 'transport', playing: true, q: 9, bpm: 120, num: 4, den: 4, at: 1, lead: 195.5 });
-        assert.equal(hub.tracks()[0].transport?.lead, 195.5);
         hub.detach(c);
         assert.equal(hub.tracks().length, 0);
     });
