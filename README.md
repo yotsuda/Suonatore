@@ -25,7 +25,9 @@ score through the VST3 instruments you own — on its own, or in your DAW — an
 
 - Windows 10 or 11, x64.
 - The [Lily#](https://marketplace.visualstudio.com/items?itemName=yotsuda.lilysharp) extension (installed with this one).
-- VST3 instruments — HALion Sonic (free from Steinberg) is a good start. Without one, the parts play Lily#'s sound font.
+- VST3 instruments and their sounds. Steinberg's HALion Sonic player is free, but brings no sounds of its own: its factory
+  library comes with Cubase and Dorico, and a few instruments for it are free to download. Without an instrument, the parts
+  play Lily#'s sound font.
 - For Cubase played from the preview: [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) with a port named
   `Suonatore`.
 
