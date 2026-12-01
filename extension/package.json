@@ -51,6 +51,10 @@
       {
         "command": "suonatore.saveSound",
         "title": "Suonatore: Save the Part's Sound As… (Prototype)"
+      },
+      {
+        "command": "suonatore.keepAllSounds",
+        "title": "Suonatore: Keep Every Sound of the Part's Instrument… (Prototype)"
       }
     ],
     "menus": {
@@ -68,6 +72,10 @@
         },
         {
           "command": "suonatore.saveSound",
+          "when": "editorLangId == lilysharp"
+        },
+        {
+          "command": "suonatore.keepAllSounds",
           "when": "editorLangId == lilysharp"
         }
       ]

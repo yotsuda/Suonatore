@@ -128,6 +128,14 @@ struct Editor : public IPlugFrame
 	static constexpr UINT TickMs = 2000;
 	std::function<void (Editor*)> tick;
 	size_t lastState = 0;   // the state's hash at the last tick (0: not yet seen)
+	// Going down its list of sounds (`scanStep`, owner's request 2026-12-01: every sound kept without a click each): the part
+	// of its window that last had the keyboard (where the owner clicked the list), the state before the keys, and how long
+	// to wait for the next sound — looked at every ScanTickMs.
+	static constexpr UINT ScanTickMs = 150;
+	HWND focus = nullptr;
+	size_t scanFrom = 0;
+	ULONGLONG scanUntil = 0;
+	std::function<void (Editor*)> scanTick;
 
 	tresult PLUGIN_API resizeView (IPlugView* v, ViewRect* r) override
 	{
@@ -184,11 +192,14 @@ LRESULT CALLBACK editorProc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 				SetWindowPos (hwnd, nullptr, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);
 			return 0;
 		case WM_TIMER:
-			if (e && e->tick)
+			if (e && wp == 1 && e->tick)
 				e->tick (e);
+			if (e && wp == 2 && e->scanTick)
+				e->scanTick (e);
 			return 0;
 		case WM_CLOSE:
 			KillTimer (hwnd, 1);
+			KillTimer (hwnd, 2);
 			SetWindowLongPtrW (hwnd, GWLP_USERDATA, 0);
 			if (e)
 			{
@@ -368,6 +379,8 @@ public:
 			std::snprintf (head, sizeof head, "{\"event\":\"trace\",\"blockMs\":%.4f,\"heldOff\":%d,", 1000.0 * Engine::Block / engine.sampleRate (), engine.heldOff ());
 			say (std::string (head) + "\"peaks\":[" + peaks + "],\"ons\":[" + ons + "],\"wall\":[" + wall + "],\"events\":[" + events + "]}");
 		}
+		else if (cmd == "scanStep")
+			scanStep (m["part"].str (), m["ms"].num (10000));
 		else if (cmd == "closeEditor")
 		{
 			// (as its close box: a test's)
@@ -681,6 +694,9 @@ private:
 		// The sounds heard in it: the state looked at every TickMs; changed, it is written beside the rig's and VS Code told
 		// (it reads the sound's name, and keeps a sound not kept yet: savePreset heard).
 		e->tick = [this] (Editor* ed) {
+			// (the part of the window the keyboard is in, kept for scanStep: the window may be in the back by then)
+			if (HWND f = GetFocus (); f && IsChild (ed->hwnd, f))
+				ed->focus = f;
 			Plug* p = instrumentOf (ed->part);
 			std::string a, b;
 			if (!p || !p->getState (a, b))
@@ -693,6 +709,26 @@ private:
 			const fs::path file = rigFolder / fs::u8path (fileName (ed->part) + ".heard");
 			if (writeFile (file, a))
 				say ("{\"event\":\"stateChanged\",\"part\":" + quote (ed->part) + ",\"state\":" + quote (utf8 (file)) + "}");
+		};
+		// After scanStep's keys: the state looked at until it changes (the next sound loaded) or the time is up (the list's end).
+		e->scanTick = [this] (Editor* ed) {
+			Plug* p = instrumentOf (ed->part);
+			std::string a, b;
+			const bool read = p && p->getState (a, b);
+			const size_t h = read ? std::hash<std::string> {} (a) : 0;
+			if (read && h != ed->scanFrom)
+			{
+				KillTimer (ed->hwnd, 2);
+				ed->lastState = h;   // (the tick's own look finds nothing new: this one is told here)
+				const fs::path file = rigFolder / fs::u8path (fileName (ed->part) + ".heard");
+				writeFile (file, a);
+				say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":true,\"state\":" + quote (utf8 (file)) + "}");
+			}
+			else if (GetTickCount64 () > ed->scanUntil)
+			{
+				KillTimer (ed->hwnd, 2);
+				say ("{\"event\":\"scanStepped\",\"part\":" + quote (ed->part) + ",\"changed\":false}");
+			}
 		};
 		const DWORD style = view->canResize () == kResultTrue ? WS_OVERLAPPEDWINDOW : (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX);
 		const std::wstring title = wide (part + " — " + name + " (Suonatore)");
@@ -721,6 +757,40 @@ private:
 		bringForward (e->hwnd);
 		SetTimer (e->hwnd, 1, Editor::TickMs, nullptr);
 		editors[part] = std::move (e);
+	}
+
+	/** The next sound of the list in the part's window (owner's request 2026-12-01): Down, then Enter, posted to where the
+	 *  owner clicked the list; answered by `scanStepped` — changed (the state, the next sound loaded) or not within `ms` (the
+	 *  list's end, or a sound that would not load). */
+	void scanStep (const std::string& part, double ms)
+	{
+		auto it = editors.find (part);
+		Plug* p = instrumentOf (part);
+		if (it == editors.end () || !it->second->hwnd || !p)
+		{
+			error (part + ": its window is not open");
+			return;
+		}
+		Editor* ed = it->second.get ();
+		if (HWND f = GetFocus (); f && IsChild (ed->hwnd, f))
+			ed->focus = f;
+		if (!ed->focus || !IsWindow (ed->focus))
+		{
+			error (part + ": click the list of sounds in its window first");
+			return;
+		}
+		std::string a, b;
+		ed->scanFrom = p->getState (a, b) ? std::hash<std::string> {} (a) : 0;
+		auto key = [&] (UINT vk) {
+			const LPARAM scan = static_cast<LPARAM> (MapVirtualKeyW (vk, MAPVK_VK_TO_VSC)) << 16;
+			const LPARAM extended = vk == VK_DOWN ? (1 << 24) : 0;
+			PostMessageW (ed->focus, WM_KEYDOWN, vk, 1 | scan | extended);
+			PostMessageW (ed->focus, WM_KEYUP, vk, 1 | scan | extended | (1 << 30) | (static_cast<LPARAM> (1) << 31));
+		};
+		key (VK_DOWN);
+		key (VK_RETURN);
+		ed->scanUntil = GetTickCount64 () + static_cast<ULONGLONG> (std::max (500.0, ms));
+		SetTimer (ed->hwnd, 2, Editor::ScanTickMs, nullptr);
 	}
 
 	static void bringForward (HWND hwnd)

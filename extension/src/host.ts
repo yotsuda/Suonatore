@@ -163,7 +163,8 @@ export class Host {
         return answer;
     }
 
-    private wait(event: string, ms = 60000): Promise<HostEvent> {
+    /** The next event of this kind, whatever sends it (an error comes instead: thrown). */
+    wait(event: string, ms = 60000): Promise<HostEvent> {
         return new Promise((resolve, reject) => {
             const w = { event, resolve, reject };
             this.waiting.push(w);

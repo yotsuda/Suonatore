@@ -248,14 +248,15 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     // A sound heard in an open window (owner's decision 2026-12-01): kept in the plugin's Heard folder when no sound of
     // its name is kept yet — the step keys reach every sound tried, without a name typed; the text untouched until the
     // window closes (reflectWindow).
-    const keepHeard = async (r: Running, part: string, stateFile: string) => {
+    /** The sound's name, and whether it was kept now (not: kept before, or nameless). */
+    const keepHeard = async (r: Running, part: string, stateFile: string): Promise<{ name: string | null; kept: boolean }> => {
         let name: string | null = null;
         try {
             const state = await fs.promises.readFile(stateFile);
             learn(parseSound(r.applied.get(part) ?? '').plugin, state);
             name = soundNameOfState(state);
         } catch { /* gone */ }
-        if (!name || r.heard.get(part) === name) { return; }
+        if (!name || r.heard.get(part) === name) { return { name, kept: false }; }
         r.heard.set(part, name);
         const saved = await inTurn(r, () => r.host.ask({ cmd: 'savePreset', part, name, heard: true }, 'presetSaved'));
         if (!saved.skipped) {
@@ -263,6 +264,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             log(`host: heard ${name} — kept in ${String(saved.file)}`);
             vscode.window.setStatusBarMessage(`$(save) Suonatore: ${name} kept (Heard)`, 3000);
         }
+        return { name, kept: !saved.skipped };
     };
 
     // The step keys on a `sound` (Lily# asks): the instrument's saved sounds in turn. The text moves at once — the next
@@ -475,6 +477,46 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             }
             const p = part;
             await inTurn(r, async () => { r.host.send({ cmd: 'edit', part: p }); });
+        }),
+        // Every sound of an instrument kept, going down the list in its window (owner's request 2026-12-01: a sound tried
+        // once in the window is at hand in the text after; to have them all without a click each). The owner opens the
+        // list's first sound (a click on it, Enter); the host then sends Down and Enter, waits for the next sound, and each
+        // is kept as a heard one — until a sound is not followed by another (the list's end) or the owner stops it.
+        vscode.commands.registerCommand('suonatore.keepAllSounds', async (lys?: vscode.Uri, part?: string) => {
+            const uri = lys ?? activeLys();
+            if (!uri) { void vscode.window.showWarningMessage('Suonatore: open a .lys first.'); return; }
+            const r = await openHost(uri);
+            if (!r) { return; }
+            if (!part) {
+                const song = await api.song(uri);
+                part = await vscode.window.showQuickPick(song.Parts.filter(p => p.Sound).map(p => ({ label: p.Name, description: p.Sound ?? '' })),
+                    { title: 'Suonatore: keep every sound of which part\'s instrument?' }).then(c => c?.label);
+                if (!part) { return; }
+            }
+            const p = part;
+            const plugin = parseSound(r.applied.get(p) ?? '').plugin;
+            await inTurn(r, async () => { r.host.send({ cmd: 'edit', part: p }); });
+            let kept = 0, known = 0, last = '';
+            await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: `Suonatore: every sound of ${plugin || p}` }, async (progress, cancel) => {
+                progress.report({ message: 'in its window, click the first sound of the list and press Enter — then leave the window to it.' });
+                // The owner's first sound: the window's own look at its state (every 2 s) tells it.
+                const first = await Promise.race([
+                    r.host.wait('stateChanged', 10 * 60_000).then(e => String(e.state)),
+                    new Promise<null>(resolve => cancel.onCancellationRequested(() => resolve(null))),
+                ]).catch(() => null);
+                if (!first) { return; }
+                while (!cancel.isCancellationRequested) {
+                    const step = await r.host.ask({ cmd: 'scanStep', part: p, ms: 10_000 }, 'scanStepped', 20_000);
+                    if (!step.changed) { break; }
+                    const { name, kept: now } = await keepHeard(r, p, String(step.state));
+                    if (now) { kept++; } else { known++; }
+                    last = name ?? last;
+                    progress.report({ message: `${kept} kept, ${known} kept before — ${last}` });
+                }
+            }).then(undefined, e => { void vscode.window.showWarningMessage(`Suonatore: ${e instanceof Error ? e.message : String(e)}`); });
+            if (plugin) { forgetSounds(plugin); }
+            log(`host: every sound of ${plugin || p} — ${kept} kept, ${known} kept before, the last ${last}`);
+            void vscode.window.showInformationMessage(`Suonatore: ${kept} sound(s) of ${plugin || p} kept${known ? ` (${known} kept before)` : ''} — at hand with the step keys and in sound "…".`);
         }),
         // The part's instrument as it now is, as a sound of its own: a .vstpreset in Documents\VST3 Presets (Cubase and
         // REAPER list it too), and the header says it.
