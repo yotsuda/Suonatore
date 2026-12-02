@@ -109,9 +109,10 @@ void Engine::renderBlock (float* out, int n)
 				track->probeWait = 0;
 				track->probeSpent = 0;
 				track->letGoNext = false;
-				track->auditionHeard = false;
 				track->auditionTries = 0;
 				track->quietPeak = track->lastPeak;
+				// (the sound before still heard: not judged — its ringing is no measure of the new one, see AuditionQuiet)
+				track->auditionHeard = track->quietPeak > Track::AuditionQuiet;
 			}
 			if (track->letGoNext)
 			{

@@ -51,6 +51,10 @@ struct Track
 	// …and the plan's first notes heard all the same: its output, before the next notes are struck, above twice what sounded
 	// before the soft notes (one drum answering is not the kit ready — Lab 2026-12-02: Grooving Future Kit 01 answered, and
 	// its first beat was silent); else listened for again and played again, this many times at most.
+	// Not judged while the sound before still rings above −60 dB (owner's report 2026-12-02: sounds stepped through quickly
+	// were heard ta-ta-ta-ta-taa — a new sound as loud as the old one's ringing was taken as silent, and played again; Lab
+	// drive-lead.ps1 -Gap 700, HALion Sonic: 7 of 24 played twice).
+	static constexpr float AuditionQuiet = 1e-3f;
 	static constexpr int AuditionTries = 4;
 	static constexpr double AuditionJudgeS = 0.25;
 	bool auditionHeard = false;
