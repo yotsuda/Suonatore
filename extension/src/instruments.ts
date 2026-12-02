@@ -217,9 +217,11 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         // The sound's file found here, from the step keys' list (folder names alone — fast): by its name the host looks
         // through every preset folder, opening each file, and took 7 s on the owner's OneDrive (2026-12-01's log).
         const file = preset ? (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase())?.file : undefined;
+        log(`host: ${p.Name} — loading ${want}`);
         const loaded = await r.host.ask({ cmd: 'assign', part: p.Name, plugin: inst.path, uid: inst.uid, sound: want,
             ...(file ? { preset: file } : { presetName: preset }), show: false }, 'loaded');
-        log(`host: ${p.Name} — ${want} (${String(loaded.ms)} ms${loaded.restored ? ', as it was left' : ''}: ${loadParts(loaded)})`);
+        // (the part on Suonatore's sound font till then; while the score plays, handed to the sound once it answers — Lily#'s request 10)
+        log(`host: ${p.Name} — ${want} (${String(loaded.ms)} ms${loaded.restored ? ', as it was left' : ''}: ${loadParts(loaded)})${loaded.handing ? ' — the score playing: heard from the sound font till it answers' : ''}`);
         if (loaded.problem) { void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${String(loaded.problem)}.`); }
         await probe(r, p.Name, inst.name);
         return !loaded.problem && !!loaded.name;

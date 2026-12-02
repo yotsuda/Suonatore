@@ -1,9 +1,12 @@
 #include "sound.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <map>
+#include <thread>
+#include <vector>   // (and the two before it: tsf.h decodes a .sf3's samples on several threads)
 
 // stb_vorbis first: TinySoundFont reads a .sf3's compressed samples with it.
 #define STB_VORBIS_HEADER_ONLY

@@ -927,6 +927,44 @@ static int tsf_decode_sf3_samples(void** pRawBuffer, short** pSamples, unsigned 
 		*pSmplCount = smplLength / (unsigned int)sizeof(short);
 		return 1;
 	}
+	// SUONATORE: the compressed samples decoded side by side, each to a buffer of its own, then laid end to end in order
+	// below (MuseScore_General.sf3 took 4 s on one core — the parts silent that long as the host woke: Lily#'s request 10,
+	// 2026-12-02). stb_vorbis keeps nothing shared but its CRC table, which every decoder fills with the same values.
+	std::vector<short*> decoded((size_t)hydra->shdrNum, TSF_NULL);
+	std::vector<tsf_u32> decodedNum((size_t)hydra->shdrNum, 0);
+	std::vector<char> failed((size_t)hydra->shdrNum, 0);
+	{
+		std::atomic<int> nextSample {0};
+		auto work = [&] {
+			for (int k; (k = nextSample++) <= shdrLast;)
+			{
+				const struct tsf_hydra_shdr *s = &hydra->shdrs[k];
+				if (!(s->sampleType & 0x30) || s->start + 4 > s->end || s->end > smplLength || !TSF_FourCCEquals((smplBuffer + s->start), "OggS"))
+					continue;
+				tsf_u32 num = 0, max = 0;
+				if (!tsf_decode_ogg(smplBuffer + s->start, smplBuffer + s->end, &decoded[(size_t)k], &num, &max, 65536))
+					failed[(size_t)k] = 1;
+				decodedNum[(size_t)k] = num;
+			}
+		};
+		const unsigned cores = std::thread::hardware_concurrency ();
+		std::vector<std::thread> workers;
+		for (unsigned w = 1; w < (cores > 2 ? cores - 1 : 1); ++w)
+			workers.emplace_back (work);
+		work ();
+		for (auto& w : workers)
+			w.join ();
+	}
+	auto freeDecoded = [&] { for (short* d : decoded) TSF_FREE(d); };
+	// SUONATORE: the whole taken at once — the decoded lengths now known, the raw ones at most the chunk — and trimmed below:
+	// grown 2 MB at a time, the buffer was copied whole at each step, 3 of the 4 s.
+	{
+		size_t total = smplLength / sizeof(short) + 1;
+		for (tsf_u32 n : decodedNum) total += n;
+		resMax = (tsf_u32)total;
+		res = (short*)TSF_MALLOC(total * sizeof(short));
+		if (!res) { freeDecoded(); return 0; }
+	}
 	for (i = 0; i <= shdrLast; i++)
 	{
 		struct tsf_hydra_shdr *shdr = &hydra->shdrs[i];
@@ -938,12 +976,26 @@ static int tsf_decode_sf3_samples(void** pRawBuffer, short** pSamples, unsigned 
 				shdr->start = shdr->end = shdr->startLoop = shdr->endLoop = 0;
 				continue;
 			}
+			if (failed[(size_t)i]) { freeDecoded(); TSF_FREE(res); return 0; }
 
 			// Fix up sample indices in shdr (end index is set after decoding)
 			shdr->start = resNum;
 			shdr->startLoop += resNum;
 			shdr->endLoop += resNum;
-			if (!tsf_decode_ogg(pSmpl, pSmplEnd, &res, &resNum, &resMax, resInitial)) { TSF_FREE(res); return 0; }
+			{
+				const tsf_u32 n = decodedNum[(size_t)i], oldResNum = resNum;
+				resNum += n;
+				if (resNum > resMax)
+				{
+					do { resMax += (resMax ? (resMax < 1048576 ? resMax : 1048576) : resInitial); } while (resNum > resMax);
+					oldres = res;
+					res = (short*)TSF_REALLOC(res, resMax * sizeof(short));
+					if (!res) { TSF_FREE(oldres); freeDecoded(); return 0; }
+				}
+				if (n) TSF_MEMCPY(res + oldResNum, decoded[(size_t)i], (size_t)n * sizeof(short));
+				TSF_FREE(decoded[(size_t)i]);
+				decoded[(size_t)i] = TSF_NULL;
+			}
 			shdr->end = resNum;
 			is_sf3 = 1;
 		}
@@ -970,7 +1022,7 @@ static int tsf_decode_sf3_samples(void** pRawBuffer, short** pSamples, unsigned 
 				do { resMax += (resMax ? (resMax < 1048576 ? resMax : 1048576) : resInitial); } while (resNum > resMax);
 				oldres = res;
 				res = (short*)TSF_REALLOC(res, resMax * sizeof(short));
-				if (!res) { TSF_FREE(oldres); return 0; }
+				if (!res) { TSF_FREE(oldres); freeDecoded(); return 0; }
 			}
 
 			// The samples as they are (16-bit)

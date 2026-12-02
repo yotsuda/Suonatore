@@ -636,6 +636,7 @@ private:
 			}
 		}
 		bool restored = false;
+		bool handing = false;   // (said in `loaded`: given while the score plays, handed over as it answers — Track::handing)
 		std::string problem;   // (said in `loaded`: the instrument is there, its sound is not)
 		if (Plug* target = current ? current : next.get ())
 		{
@@ -681,6 +682,7 @@ private:
 			bool found = false;
 			// (the score playing: handed over as it answers, Suonatore's sound font heard meanwhile — Track::handing)
 			const bool playing = engine.transport.isPlaying ();
+			handing = playing;
 			engine.with ([&] (auto& tracks) {
 				for (auto& t : tracks)
 					if (t->part == part)
@@ -717,7 +719,8 @@ private:
 		char line[160];
 		std::snprintf (line, sizeof line, "%.0f,\"instrumentMs\":%.0f,\"searchMs\":%.0f,\"readMs\":%.0f,\"presetMs\":%.0f", ms, instrumentMs, searchMs, readMs, presetMs);
 		say ("{\"event\":\"loaded\",\"part\":" + quote (part) + ",\"name\":" + quote (name) + ",\"sound\":" + quote (sound) + ",\"ms\":" + line +
-		     ",\"kept\":" + (current ? "true" : "false") + ",\"restored\":" + (restored ? "true" : "false") + ",\"problem\":" + quote (problem) + "}");
+		     ",\"kept\":" + (current ? "true" : "false") + ",\"restored\":" + (restored ? "true" : "false") + ",\"handing\":" + (handing && !name.empty () ? "true" : "false") +
+		     ",\"problem\":" + quote (problem) + "}");
 		if (show && !path.empty ())
 			edit (part);
 	}
