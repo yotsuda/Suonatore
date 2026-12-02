@@ -269,6 +269,11 @@ otInFront を返し、拡張は「窓（タイトルバー）をクリックす�
 オーナー「lys テキストの音符をクリックするとその音が鳴るけど、sound 行を指定しているときは VST で鳴らせるかな」→ 鳴らす。
 **ホストが起きているときだけ**（オーナーの選択「A」: 試聴でホストは起こさない。起こすのは ▶ と音色の選択）。
 
+- **▶ で起こす**（Lily# の依頼 3、2026-12-02。`docs/repro/REQUESTS.md`）: Lily# の `setPlayerStarter` に `{ name: 'Suonatore', wants, start }`。
+  `wants(lys)`＝その `.lys` のパートに `sound` がある（テキストだけ・すぐ答える）。`start(lys)`＝ホストを起こし、**音色を読み込み終えてから**
+  `setDawPlayer`（そこでプレビューが鳴らし始める。先に渡すと、Groove Agent SE のキットの 7 秒の読み込み中に最初の音が来た）。
+  起こしている最中に同じ `.lys` でもう一度頼まれたら、その起動を待つ。起こせなければ利用者向けの文で reject。
+
 - Lily# 側: `lilysharp/auditionAt` の答えに音のパートとその `sound`。拡張の exports の `setAuditioner`（Lily# `link.ts` `Auditioner`）に
   試聴の 3 つの入口（カーソルが音符に乗る・打ち込む・送りキー）が先に訊き、`false` ならその場でサウンドフォント。
 - ここ（`instruments.ts`）: `has(lys)`＝ホストがその `.lys` で起きている。`audition(lys, part, sound, notes)`＝そのパートに**テキストのその

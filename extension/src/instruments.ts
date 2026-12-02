@@ -28,6 +28,8 @@ export interface InstrumentsApi {
     /** What sounds Lily#'s auditions — a note the caret lands on, typed or stepped — in the part's `sound` (Lily#'s link.ts
      *  Auditioner, 2026-12-02); absent in a Lily# before it. */
     setAuditioner?(auditioner: Auditioner | undefined): void;
+    /** What the preview's Play wakes when no player plays the file (Lily#'s request 3, 2026-12-02; absent in a Lily# before it). */
+    setPlayerStarter?(starter: { name: string; wants(lys: vscode.Uri): boolean; start(lys: vscode.Uri): Promise<void> } | undefined): void;
 }
 
 /** Lily#'s Auditioner: answered at once — an audition never waits for the host (Lily#'s owner's decision 2026-12-02). */
@@ -192,15 +194,34 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
      *  key's) — not loaded here: the sound before it was restored for nothing, and HALion, reading its samples behind the
      *  scenes, held the next sound back 7 s after a while untouched (owner's report and log, 2026-12-01). */
     const openHost = async (uri: vscode.Uri, coming: ReadonlyMap<string, string> = new Map()): Promise<Running | undefined> => {
+        try {
+            return await startHost(uri, coming);
+        } catch (e) {
+            void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+            return undefined;
+        }
+    };
+    /** openHost's work: what went wrong thrown, in words for the user (the preview's Play says them — setPlayerStarter). A
+     *  host still starting for the file is waited for: it is the preview's player once its sounds are loaded. */
+    let starting: { key: string; done: Promise<Running> } | undefined;
+    const startHost = (uri: vscode.Uri, coming: ReadonlyMap<string, string> = new Map()): Promise<Running> => {
         const key = pathKey(uri.fsPath);
-        if (running?.key === key && running.host.alive) { return running; }
+        if (starting?.key === key) { return starting.done; }
+        if (running?.key === key && running.host.alive) { return Promise.resolve(running); }
+        const done = launchHost(uri, key, coming);
+        const mine = { key, done };
+        starting = mine;
+        void done.finally(() => { if (starting === mine) { starting = undefined; } }).catch(() => undefined);
+        return done;
+    };
+    const launchHost = async (uri: vscode.Uri, key: string, coming: ReadonlyMap<string, string>): Promise<Running> => {
         closeHost();
         const program = hostProgram(context.extensionPath);
         const bundle = path.join(vst3Folder(), 'Suonatore.vst3');
-        if (!program) { void vscode.window.showErrorMessage('Suonatore: no suonatore-host.exe in this build.'); return undefined; }
-        if (!fs.existsSync(bundle)) { void vscode.window.showErrorMessage(`Suonatore: the plugin is not installed (${bundle}).`); return undefined; }
+        if (!program) { throw new Error('Suonatore: no suonatore-host.exe in this build.'); }
+        if (!fs.existsSync(bundle)) { throw new Error(`Suonatore: the plugin is not installed (${bundle}).`); }
         const song = await api.song(uri);
-        if (song.Error) { void vscode.window.showErrorMessage(`Suonatore: the score has errors — ${song.Error}`); return undefined; }
+        if (song.Error) { throw new Error(`Suonatore: the score has errors — ${song.Error}`); }
         const heard = await heardIn(uri);
         const h = new Host(shadowCopy(program, path.join(context.globalStorageUri.fsPath, 'host')), bundle, log);
         h.onEvent = (e: HostEvent) => {
@@ -219,11 +240,16 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             await h.ask({ cmd: 'open', lys: uri.fsPath, score: null, rig: rigFolder(uri.fsPath), ...songMessage(song, heard) }, 'opened');
         } catch (e) {
             h.dispose();
-            void vscode.window.showErrorMessage(`Suonatore Host could not start — ${e instanceof Error ? e.message : String(e)}`);
-            return undefined;
+            throw new Error(`Suonatore Host could not start — ${e instanceof Error ? e.message : String(e)}`);
         }
         const r: Running = { host: h, uri, key, applied: new Map(coming), chain: Promise.resolve(), heard: new Map(), song };
         running = r;
+        lensChanged.fire();
+        // (the song may be the text before the step key's change: a part a step gives its sound is left to it)
+        await applySounds(r, song, new Set(coming.keys())).catch(e => log(`host: the sounds — ${e instanceof Error ? e.message : String(e)}`));
+        // The preview's player once the sounds are loaded (Lily#'s request 3, 2026-12-02): a Play that woke the host plays as
+        // the player is set — set before, its first notes came while a kit still loaded (Groove Agent SE: 7 s).
+        if (running !== r || !h.alive) { throw new Error('Suonatore Host ended as it started.'); }
         api.setDawPlayer(uri, {
             name: 'Suonatore',
             // (no mixer of its own: it plays as the preview's mixer is set — the preview says so above its faders)
@@ -233,9 +259,6 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             pause: () => h.send({ cmd: 'pause' }),
             stop: () => h.send({ cmd: 'stop' }),
         });
-        lensChanged.fire();
-        // (the song may be the text before the step key's change: a part a step gives its sound is left to it)
-        await applySounds(r, song, new Set(coming.keys())).catch(e => log(`host: the sounds — ${e instanceof Error ? e.message : String(e)}`));
         return r;
     };
 
@@ -435,6 +458,23 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         },
     });
     context.subscriptions.push({ dispose: () => api.setAuditioner?.(undefined) });
+
+    // The preview's Play wakes the host (Lily#'s request 3, 2026-12-02 — owner's report: a VST3 sound turned on in the mixer
+    // was not heard, the host not up and the preview on its sound font; host-design.md §4.8, the host is woken by Play and by
+    // a sound chosen, not by an audition). Wanted where a part of the .lys says `sound` (the text alone, at once); started,
+    // it is the preview's player once its sounds are loaded (startHost).
+    api.setPlayerStarter?.({
+        name: 'Suonatore',
+        wants: lys => {
+            if (lys.scheme !== 'file') { return false; }
+            const open = vscode.workspace.textDocuments.find(d => d.uri.toString() === lys.toString());
+            let text: string;
+            try { text = open ? open.getText() : fs.readFileSync(lys.fsPath, 'utf8'); } catch { return false; }
+            return partHeaders(text).some(h => h.sound !== null);
+        },
+        start: async lys => { await startHost(lys); },
+    });
+    context.subscriptions.push({ dispose: () => api.setPlayerStarter?.(undefined) });
 
     // The sounds at hand inside a part header's `sound "…"` (owner's request 2026-12-01: Lily#'s `sound` item writes the
     // quotes and opens the popup there): each instrument the host found the last time (else each with a folder of sounds),
