@@ -27,7 +27,11 @@
 - **プレビューの ▶**: 拡張がホストを `setDawPlayer` に登録する（名前 `Suonatore`）。play／loop／pause／stop は stdin の命令。
 - **音源のないパート**は Suonatore のサウンドフォントで鳴る（`sound` オン）。音源を選んだパートは `sound` オフにして音源の音を混ぜる。
 - **ミュート**: score に無いパート・`mix` で `off` のパート（`LinkPart.Muted`）は鳴らさない（DAW なら DAW のミュート）。
-  ただし音色を選んだときの `audition` はミュートを越えて聞こえる（鳴っている間とその後 1.5 秒・score の再生中は除く。
+  **その score のプレビューが開いていれば、プレビューのミキサーどおり**（Lily# の依頼 1、2026-12-02。`docs/repro/REQUESTS.md`）:
+  Lily# の `heard()` の線（オンオフ・dB・パン・score の線）を `song.Mix` の代わりにトラックへ渡し（`songMessage(song, heard)`、
+  score の線がオフなら全トラックをミュート）、`InstrumentsWithVoices` のパートは声が届いても楽器から `Sung` の音符を外さない
+  （`hub.ts`、自前のプレーヤーのトラックだけ）。`onDidChangeHeard` で鳴っている間にも送り直す。プレーヤーは `followsPreviewMixer: true`。
+  DAW のトラックは `heard` を使わない（DAW のミキサーが主）。ただし音色を選んだときの `audition` はミュートを越えて聞こえる（鳴っている間とその後 1.5 秒・score の再生中は除く。
   `Track::auditionRing`）。2026-12-01、`score { staff vn }` の横の `part kit` で Groove Agent SE の試聴が無音だった（音源は鳴っていた、
   トラックがミュートで混ぜていなかった。Lab `ga-audition/ga.ts`）。
 - 音源へのチャンネルはすべて 1（0）に揃える（音源 1 つに 1 パート。HALion Sonic のスロット 1 は 1 チャンネル）。ペダル（CC64）は音源の

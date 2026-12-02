@@ -52,6 +52,38 @@ test('the mix goes with the tracks, and a part a voice sings has its voice\'s tr
     assert.deepEqual(songMessage(song).master, { volume: -3, pan: 0.25 });
 });
 
+test('what the preview\'s mixer hears, in place of the score\'s mix (Lily#\'s request 1, 2026-12-02)', () => {
+    const n = (Sung: boolean) => ({ Q: 0, Len: 1, Key: 60, Vel: 90, Ch: 0, Bend: 0, Sung, Slot: null });
+    const song: LinkSong = {
+        Parts: [
+            { Name: 'melody', Channel: 0, Program: 0, Sung: true, InScore: true, Muted: true, Notes: [n(true)], Pedals: [], Sound: null, Expression: null, Dynamics: [] },
+            { Name: 'bass', Channel: 1, Program: 32, Sung: false, InScore: true, Muted: false, Notes: [n(false)], Pedals: [], Sound: null, Expression: null, Dynamics: [] },
+            { Name: 'extra', Channel: 2, Program: 0, Sung: false, InScore: false, Muted: true, Notes: [n(false)], Pedals: [], Sound: null, Expression: null, Dynamics: [] },
+        ],
+        Tempo: [], Meters: [], Markers: [], End: 4, TempoKey: 'k', Error: null,
+        Mix: [{ Kind: 'part', Name: 'bass', Track: 'bass', Volume: -6 }, { Kind: 'score', Name: '', Volume: -3 }],
+    };
+    const line = (Kind: 'part' | 'voice' | 'score', Name: string | undefined, On: boolean, Volume: number | null, Pan = 0) =>
+        ({ Kind, ...(Name !== undefined ? { Name } : {}), On, Gain: Volume === null ? 0 : 10 ** (Volume / 20), Volume, Pan });
+    const heard = {
+        Lines: [line('part', 'melody', true, 0), line('voice', 'melody', false, 1), line('part', 'bass', true, null), line('part', 'extra', true, -2, 0.5), line('score', undefined, true, -1, -0.25)],
+        InstrumentsWithVoices: ['melody'],
+    };
+    // (the instrument turned on beside its voice, the voice off; a fader down to nothing; a part the score leaves out turned on)
+    assert.deepEqual(songMessage(song, heard).parts, [
+        { name: 'melody', muted: false, volume: 0, pan: 0, channel: 0 },
+        { name: 'melody (voice)', muted: true, volume: 1, pan: 0, channel: 0 },
+        { name: 'bass', muted: true, volume: 0, pan: 0, channel: 1 },
+        { name: 'extra', muted: false, volume: -2, pan: 0.5, channel: 2 },
+    ]);
+    assert.deepEqual(songMessage(song, heard).master, { volume: -1, pan: -0.25 });
+    // The score's line off: every track silent.
+    const off = { ...heard, Lines: heard.Lines.map(l => l.Kind === 'score' ? { ...l, On: false } : l) };
+    assert.ok(songMessage(song, off).parts.every(p => p.muted));
+    // No preview open: the score's mix, as before.
+    assert.deepEqual(songMessage(song, undefined).parts.map(p => p.muted), [true, false, false, true]);
+});
+
 test('the host runs from a copy: the package\'s file stays free; an older copy goes', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suonatore-shadow-'));
     const program = path.join(dir, 'suonatore-host.exe');

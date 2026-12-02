@@ -5,7 +5,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { LinkPart, LinkSong } from './lily.ts';
+import type { LinkHeard, LinkHeardLine, LinkPart, LinkSong } from './lily.ts';
 
 export interface HostEvent { event: string; [key: string]: unknown }
 export interface Instrument { path: string; uid: string; name: string; vendor: string; categories?: string }
@@ -55,18 +55,31 @@ export interface HostTrack { name: string; muted: boolean; volume: number; pan: 
  *  sounds its voice): the tempo map, the meters, the end; the tracks — each part's instrument, as the mix has its line
  *  (`melody`, `chords harmony`: its switch is already the part's Muted), and, for a part some of whose notes a voice
  *  sings, its voice's track `NAME (voice)` (the `voice melody` line: on unless the mix turns it off); and the score's
- *  line over them all (`score`). */
-export function songMessage(song: LinkSong): {
+ *  line over them all (`score`). `heard`: what the preview's mixer hears (Lily#'s request 1, 2026-12-02 — the host has no
+ *  mixer of its own: a line switched there, a fader not saved, a mix tried, heard here as there), in place of the score's mix;
+ *  the score's line off, every track silent (an audition still heard, engine.h). */
+export function songMessage(song: LinkSong, heard?: LinkHeard | null): {
     tempo: [number, number][]; meters: [number, number, number][]; end: number; parts: HostTrack[]; master: { volume: number; pan: number };
 } {
     const mix = song.Mix;
     const line = (kind: string, track: string | null) => mix.find(l => l.Kind === kind && (track === null || l.Track === track));
     const strip = (l: ReturnType<typeof line>) => ({ volume: l?.Volume ?? 0, pan: l?.Pan ?? 0 });
+    const heardLine = (kind: LinkHeardLine['Kind'], name?: string) => heard?.Lines.find(l => l.Kind === kind && l.Name === name);
+    const score = heardLine('score');
+    const allOff = !!score && (!score.On || score.Volume === null);
+    const heardTrack = (l: LinkHeardLine | undefined, fallbackMuted: boolean) =>
+        l ? { muted: allOff || !l.On || l.Volume === null, volume: l.Volume ?? 0, pan: l.Pan } : { muted: allOff || fallbackMuted, volume: 0, pan: 0 };
     const parts: HostTrack[] = [];
     for (const p of song.Parts) {
         const chords = p.Name.endsWith(' (chords)');
+        const sung = p.Notes.some(n => n.Sung);
+        if (heard) {
+            parts.push({ name: p.Name, ...heardTrack(heardLine('part', p.Name), p.Muted), channel: p.Channel });
+            if (sung) { parts.push({ name: `${p.Name}${VOICE_TRACK}`, ...heardTrack(heardLine('voice', p.Name), false), channel: p.Channel }); }
+            continue;
+        }
         parts.push({ name: p.Name, muted: p.Muted, ...strip(chords ? line('chords', p.Name) : line('part', p.Name)), channel: p.Channel });
-        if (p.Notes.some(n => n.Sung)) {
+        if (sung) {
             const voice = line('voice', p.Name);
             parts.push({ name: `${p.Name}${VOICE_TRACK}`, muted: voice?.On === false, ...strip(voice), channel: p.Channel });
         }
@@ -76,7 +89,7 @@ export function songMessage(song: LinkSong): {
         meters: song.Meters.map(m => [m.Q, m.Num, m.Den]),
         end: song.End,
         parts,
-        master: strip(line('score', null)),
+        master: heard ? { volume: score?.Volume ?? 0, pan: score?.Pan ?? 0 } : strip(line('score', null)),
     };
 }
 

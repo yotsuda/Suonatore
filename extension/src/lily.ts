@@ -37,6 +37,13 @@ export interface LinkSong {
     Error: string | null;
 }
 
+/** A line as the preview's mixer hears it (Lily#'s linkHeard.ts): a part's instrument (a chord track's `NAME (chords)` too),
+ *  a voice (Name: the part it sings), the score whole; whether it sounds, its gain and that in dB (null: silent), its place. */
+export interface LinkHeardLine { Kind: 'part' | 'voice' | 'score'; Name?: string; On: boolean; Gain: number; Volume: number | null; Pan: number }
+/** What the preview of a score hears (Lily#'s heard(), docs/daw-link-design.md §4.1): its mixer laid over the score's mix, by
+ *  the rule the preview and the exports read it by; and the sung parts whose instrument the mixer turned on beside the voice. */
+export interface LinkHeard { Lines: LinkHeardLine[]; InstrumentsWithVoices: string[] }
+
 /** Where the songs come from: Lily#'s song(), by the file's path and the score's name (null: the first). */
 export interface SongSource {
     song(path: string, score: string | null): Promise<LinkSong>;

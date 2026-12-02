@@ -4,7 +4,7 @@
 // No sockets and no VS Code here: a connection is what can send and close.
 
 import { timingSafeEqual } from 'node:crypto';
-import type { LinkPart, LinkSong, SongSource } from './lily.ts';
+import type { LinkHeard, LinkPart, LinkSong, SongSource } from './lily.ts';
 import { expressionOf } from './expression.ts';
 import { PROTOCOL, type Message } from './protocol.ts';
 
@@ -75,6 +75,9 @@ export class Hub {
     /** The voices a voice track has been given, by the song's key and the part it sings: their instrument tracks in
      *  Suonatore's own player are told the part without the notes the voice sings (until then it stands in, whole). */
     private readonly voicesHeard = new Set<string>();
+    /** What the preview's mixer hears over a song (Lily#'s heard(); undefined: no preview of it open) — for Suonatore's own
+     *  player alone, which has no mixer of its own (Lily#'s request 1, 2026-12-02); a DAW's mixer is the DAW's. */
+    heard: (path: string, score: string | null) => Promise<LinkHeard | undefined> = async () => undefined;
 
     private readonly songs: SongSource;
     private readonly token: string;
@@ -135,6 +138,14 @@ export class Hub {
     async songChanged(path: string): Promise<void> {
         const key = pathKey(path);
         const keys = new Set([...this.peers].filter(p => p.track && pathKey(p.track.path) === key).map(p => songKey(p.track!)));
+        await Promise.all([...keys].map(k => this.refresh(k)));
+    }
+
+    /** The preview's mixer changed what it hears of a song (Lily#'s onDidChangeHeard): Suonatore's own player's tracks
+     *  are told the parts anew (a sung part's instrument turned on beside its voice plays the sung notes too). */
+    async heardChanged(path: string): Promise<void> {
+        const key = pathKey(path);
+        const keys = new Set([...this.peers].filter(p => p.track && p.plugin?.host.name === OWN_HOST && pathKey(p.track.path) === key).map(p => songKey(p.track!)));
         await Promise.all([...keys].map(k => this.refresh(k)));
     }
 
@@ -222,15 +233,19 @@ export class Hub {
                 } catch (e) {
                     song = { Error: e instanceof Error ? e.message : String(e) } as LinkSong;
                 }
+                let heard: LinkHeard | undefined;
+                if (!song.Error && peers.some(p => p.plugin?.host.name === OWN_HOST)) {
+                    try { heard = await this.heard(path, score); } catch (e) { this.log(`what the preview hears: ${e instanceof Error ? e.message : String(e)}`); }
+                }
                 // The tracks as they are now: one may have gone, or said hello for another file, meanwhile.
-                for (const peer of [...this.peers].filter(p => p.track && songKey(p.track) === key)) { this.tell(peer, song); }
+                for (const peer of [...this.peers].filter(p => p.track && songKey(p.track) === key)) { this.tell(peer, song, heard); }
             } while (state.again);
         } finally {
             this.fetching.delete(key);
         }
     }
 
-    private tell(peer: Peer, song: LinkSong): void {
+    private tell(peer: Peer, song: LinkSong, heard?: LinkHeard): void {
         if (song.Error) { this.status(peer, 'error', song.Error); return; }
         const tempo = tempoMessage(song), tempoText = JSON.stringify(tempo);
         if (tempoText !== peer.lastTempo) { peer.conn.send(tempo); peer.lastTempo = tempoText; }
@@ -240,8 +255,10 @@ export class Hub {
             this.status(peer, 'noPart', `${peer.track!.part}: no such part in this song (${song.Parts.map(p => p.Name).join(', ') || 'none'})`);
             return;
         }
-        // Suonatore's own player, the part's voice there: the notes it sings left to it.
-        const voiceSings = peer.plugin?.host.name === OWN_HOST && this.voicesHeard.has(`${songKey(peer.track!)}\n${part.Name}`);
+        // Suonatore's own player, the part's voice there: the notes it sings left to it — unless the preview's mixer turned
+        // the instrument on beside the voice (Lily#'s request 1: both heard).
+        const voiceSings = peer.plugin?.host.name === OWN_HOST && this.voicesHeard.has(`${songKey(peer.track!)}\n${part.Name}`)
+            && !(heard?.InstrumentsWithVoices.includes(part.Name) ?? false);
         const body = partBody(part, voiceSings), text = JSON.stringify(body);
         if (text !== peer.lastPart) {
             peer.conn.send({ type: 'part', version: ++peer.version, ...body });

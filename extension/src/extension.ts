@@ -11,7 +11,7 @@ import { MidiOut } from './midiOut.ts';
 import { CUBASE, DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey, type Transport } from './hub.ts';
-import { LINK_VERSION, type LinkSong } from './lily.ts';
+import { LINK_VERSION, type LinkHeard, type LinkSong } from './lily.ts';
 import { showGuide } from './guidePanel.ts';
 import { setUpInstruments, type Auditioner } from './instruments.ts';
 import { installPlugin } from './plugin.ts';
@@ -23,12 +23,16 @@ interface LilySharpLink {
     linkVersion: number;
     song(lys: vscode.Uri, options?: { score?: string }): Promise<LinkSong>;
     onDidChangeSong: vscode.Event<vscode.Uri>;
+    /** What the preview's mixer hears (Lily# docs/daw-link-design.md §4.1; undefined: no preview of it open) and when that
+     *  changes — for Suonatore's own player, which has no mixer of its own (2026-12-02; absent in a Lily# before it). */
+    heard?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkHeard | undefined>;
+    onDidChangeHeard?: vscode.Event<vscode.Uri>;
     /** The preview lights the notes where the DAW plays (Lily# docs/daw-link-design.md §6). */
     follow(lys: vscode.Uri, at: Transport | null): void;
     /** The sound font the preview plays: the plugins play the parts through it. */
     soundFont(): string | undefined;
     /** The preview's Play plays the DAW (owner's request 2026-11-29): a player set for a .lys while a DAW plays it. */
-    setDawPlayer(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void;
+    setDawPlayer(lys: vscode.Uri, player: { name: string; followsPreviewMixer?: boolean; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void;
         capture?(wav: string, progress: (text: string, fraction: number) => void, cancel: AbortSignal): Promise<void> } | undefined): void;
     /** The stems (Lily# docs/stems-api-design.md): the voices as audio for the voices' tracks. */
     renderStems(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
@@ -129,6 +133,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.workspace.onDidCloseTextDocument(() => session?.setDocuments(documents())),
         api.onDidChangeSong(uri => { if (uri.scheme === 'file') { void session?.hub.songChanged(uri.fsPath); } }),
     );
+    // What the preview's mixer hears, for Suonatore's own player's tracks (Lily#'s request 1, 2026-12-02).
+    session.hub.heard = async (file, score) => api.heard?.(vscode.Uri.file(file), score ? { score } : undefined);
+    if (api.onDidChangeHeard) {
+        context.subscriptions.push(api.onDidChangeHeard(uri => { if (uri.scheme === 'file') { void session?.hub.heardChanged(uri.fsPath); } }));
+    }
 
     const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
     bar.command = 'suonatore.showTracks';
