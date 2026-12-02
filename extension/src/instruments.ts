@@ -357,9 +357,19 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         step: async (lys, part, current, direction, semitone) => {
             const { plugin, preset } = parseSound(current);
             if (!plugin) { return { value: null, message: 'sound: write the instrument first, e.g. sound "HALion Sonic"' }; }
-            const list = await soundsOf(plugin);
+            // A drum part steps through drum kits, any other part through all but kits (owner's report 2026-12-02: Up gave a
+            // treble part a kit) — as the completion offers them; a drum instrument's sounds all.
+            const all = await soundsOf(plugin);
+            const doc = vscode.workspace.textDocuments.find(d => d.uri.toString() === lys.toString()) ?? await vscode.workspace.openTextDocument(lys);
+            const text = doc.getText();
+            const header = partHeaders(text).find(h => h.part === part);
+            const drumPart = header ? isDrumHeader(text.slice(header.start, header.close)) : false;
+            const drumInstrument = (instruments ?? remembered())?.some(i => i.name.toLowerCase() === plugin.toLowerCase() && isDrumInstrument(i)) ?? false;
+            const kits = drumInstrument ? null : await drumSounds.drumFiles(all);
+            const list = kits ? all.filter(s => kits.has(s.file) === drumPart) : all;
             if (list.length === 0) {
-                return { value: null, message: `sound: ${plugin} has no saved sounds yet — choose one in its window (Show ${plugin}, above the part)` };
+                return { value: null, message: all.length === 0 ? `sound: ${plugin} has no saved sounds yet — choose one in its window (Show ${plugin}, above the part)`
+                    : `sound: ${plugin} has no saved ${drumPart ? 'drum kit' : 'sound but drum kits'} — choose one in its window (Show ${plugin}, above the part)` };
             }
             const i = stepIndex(list.map(s => s.name), preset, direction, semitone);
             if (i === null) { return { value: null, message: `sound "${current}": already the ${direction > 0 ? 'first' : 'last'} of ${list.length}` }; }
