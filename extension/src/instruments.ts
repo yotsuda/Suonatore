@@ -29,7 +29,8 @@ export interface InstrumentsApi {
      *  Auditioner, 2026-12-02); absent in a Lily# before it. */
     setAuditioner?(auditioner: Auditioner | undefined): void;
     /** What the preview's Play wakes when no player plays the file (Lily#'s request 3, 2026-12-02; absent in a Lily# before it). */
-    setPlayerStarter?(starter: { name: string; wants(lys: vscode.Uri): boolean; start(lys: vscode.Uri): Promise<void> } | undefined): void;
+    setPlayerStarter?(starter: { name: string; wants(lys: vscode.Uri): boolean;
+        start(lys: vscode.Uri, progress?: (p: { done: number; total: number }) => void): Promise<void> } | undefined): void;
 }
 
 /** Lily#'s Auditioner: answered at once — an audition never waits for the host (Lily#'s owner's decision 2026-12-02). */
@@ -158,7 +159,14 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     };
 
     /** The parts' `sound`s as the text now has them, given to the host where they changed. */
-    const applySounds = (r: Running, song: LinkSong, skip: ReadonlySet<string> = new Set()) => inTurn(r, async () => {
+    /** `progress`: how many of the sounds to load are loaded (Lily#'s request 4, 2026-12-02: the bar over the preview's Play
+     *  as the host wakes) — told once the count is known, then as each is done (loaded or not); a part back to Lily#'s sound
+     *  font is none of them. */
+    const applySounds = (r: Running, song: LinkSong, skip: ReadonlySet<string> = new Set(), progress?: (p: { done: number; total: number }) => void) => inTurn(r, async () => {
+        const total = song.Parts.filter(p => !skip.has(p.Name) && p.Sound && (r.applied.get(p.Name) ?? null) !== p.Sound).length;
+        let done = 0;
+        const tell = () => { try { progress?.({ done, total }); } catch { /* the preview's to mind */ } };
+        tell();
         for (const p of song.Parts) {
             if (skip.has(p.Name)) { continue; }
             const want = p.Sound;
@@ -168,27 +176,32 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 await r.host.ask({ cmd: 'assign', part: p.Name, plugin: null, sound: '' }, 'loaded');
                 continue;
             }
-            const { plugin, preset } = parseSound(want);
-            const inst = await instrumentNamed(r.host, plugin);
-            if (!inst) {
-                void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — no VST3 instrument named "${plugin}" on this machine; it plays Lily#'s sound font.`);
-                continue;
-            }
-            // (said of notes that are not a kit's: a part with none yet — `part kit { clef percussion }` — is no melody)
-            if (isDrumInstrument(inst) && p.Notes.length > 0 && !isDrumPart(p) && !warnedDrums.has(`${r.key}\n${p.Name}`)) {
-                warnedDrums.add(`${r.key}\n${p.Name}`);
-                void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${inst.name} is a drum instrument: it sounds a kit's keys alone (about 35 to 81), and a melody on it is hardly heard. It is meant for a drum part.`);
-            }
-            // The sound's file found here, from the step keys' list (folder names alone — fast): by its name the host looks
-            // through every preset folder, opening each file, and took 7 s on the owner's OneDrive (2026-12-01's log).
-            const file = preset ? (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase())?.file : undefined;
-            const loaded = await r.host.ask({ cmd: 'assign', part: p.Name, plugin: inst.path, uid: inst.uid, sound: want,
-                ...(file ? { preset: file } : { presetName: preset }), show: false }, 'loaded');
-            log(`host: ${p.Name} — ${want} (${String(loaded.ms)} ms${loaded.restored ? ', as it was left' : ''}: ${loadParts(loaded)})`);
-            if (loaded.problem) { void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${String(loaded.problem)}.`); }
-            await probe(r, p.Name, inst.name);
+            try { await loadSound(r, p, want); } finally { done++; tell(); }
         }
     });
+
+    /** One part's sound given to the host: the instrument found, the sound's file, loaded. */
+    const loadSound = async (r: Running, p: LinkSong['Parts'][number], want: string) => {
+        const { plugin, preset } = parseSound(want);
+        const inst = await instrumentNamed(r.host, plugin);
+        if (!inst) {
+            void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — no VST3 instrument named "${plugin}" on this machine; it plays Lily#'s sound font.`);
+            return;
+        }
+        // (said of notes that are not a kit's: a part with none yet — `part kit { clef percussion }` — is no melody)
+        if (isDrumInstrument(inst) && p.Notes.length > 0 && !isDrumPart(p) && !warnedDrums.has(`${r.key}\n${p.Name}`)) {
+            warnedDrums.add(`${r.key}\n${p.Name}`);
+            void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${inst.name} is a drum instrument: it sounds a kit's keys alone (about 35 to 81), and a melody on it is hardly heard. It is meant for a drum part.`);
+        }
+        // The sound's file found here, from the step keys' list (folder names alone — fast): by its name the host looks
+        // through every preset folder, opening each file, and took 7 s on the owner's OneDrive (2026-12-01's log).
+        const file = preset ? (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase())?.file : undefined;
+        const loaded = await r.host.ask({ cmd: 'assign', part: p.Name, plugin: inst.path, uid: inst.uid, sound: want,
+            ...(file ? { preset: file } : { presetName: preset }), show: false }, 'loaded');
+        log(`host: ${p.Name} — ${want} (${String(loaded.ms)} ms${loaded.restored ? ', as it was left' : ''}: ${loadParts(loaded)})`);
+        if (loaded.problem) { void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${String(loaded.problem)}.`); }
+        await probe(r, p.Name, inst.name);
+    };
 
     /** The host for the .lys, started if it is not. `coming`: parts whose sound is about to be given by the caller (a step
      *  key's) — not loaded here: the sound before it was restored for nothing, and HALion, reading its samples behind the
@@ -204,17 +217,18 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     /** openHost's work: what went wrong thrown, in words for the user (the preview's Play says them — setPlayerStarter). A
      *  host still starting for the file is waited for: it is the preview's player once its sounds are loaded. */
     let starting: { key: string; done: Promise<Running> } | undefined;
-    const startHost = (uri: vscode.Uri, coming: ReadonlyMap<string, string> = new Map()): Promise<Running> => {
+    type Progress = (p: { done: number; total: number }) => void;
+    const startHost = (uri: vscode.Uri, coming: ReadonlyMap<string, string> = new Map(), progress?: Progress): Promise<Running> => {
         const key = pathKey(uri.fsPath);
         if (starting?.key === key) { return starting.done; }
         if (running?.key === key && running.host.alive) { return Promise.resolve(running); }
-        const done = launchHost(uri, key, coming);
+        const done = launchHost(uri, key, coming, progress);
         const mine = { key, done };
         starting = mine;
         void done.finally(() => { if (starting === mine) { starting = undefined; } }).catch(() => undefined);
         return done;
     };
-    const launchHost = async (uri: vscode.Uri, key: string, coming: ReadonlyMap<string, string>): Promise<Running> => {
+    const launchHost = async (uri: vscode.Uri, key: string, coming: ReadonlyMap<string, string>, progress?: Progress): Promise<Running> => {
         closeHost();
         const program = hostProgram(context.extensionPath);
         const bundle = path.join(vst3Folder(), 'Suonatore.vst3');
@@ -246,7 +260,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         running = r;
         lensChanged.fire();
         // (the song may be the text before the step key's change: a part a step gives its sound is left to it)
-        await applySounds(r, song, new Set(coming.keys())).catch(e => log(`host: the sounds — ${e instanceof Error ? e.message : String(e)}`));
+        await applySounds(r, song, new Set(coming.keys()), progress).catch(e => log(`host: the sounds — ${e instanceof Error ? e.message : String(e)}`));
         // The preview's player once the sounds are loaded (Lily#'s request 3, 2026-12-02): a Play that woke the host plays as
         // the player is set — set before, its first notes came while a kit still loaded (Groove Agent SE: 7 s).
         if (running !== r || !h.alive) { throw new Error('Suonatore Host ended as it started.'); }
@@ -472,7 +486,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             try { text = open ? open.getText() : fs.readFileSync(lys.fsPath, 'utf8'); } catch { return false; }
             return partHeaders(text).some(h => h.sound !== null);
         },
-        start: async lys => { await startHost(lys); },
+        // (how many of its sounds are loaded, for the bar over Play — Lily#'s request 4)
+        start: async (lys, progress) => { await startHost(lys, new Map(), progress); },
     });
     context.subscriptions.push({ dispose: () => api.setPlayerStarter?.(undefined) });
 

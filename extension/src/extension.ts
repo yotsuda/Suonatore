@@ -42,7 +42,8 @@ interface LilySharpLink {
     /** What sounds the auditions in the part's `sound` (2026-12-02; absent in a Lily# before it). */
     setAuditioner?(auditioner: Auditioner | undefined): void;
     /** What the preview's Play wakes (2026-12-02; absent in a Lily# before it). */
-    setPlayerStarter?(starter: { name: string; wants(lys: vscode.Uri): boolean; start(lys: vscode.Uri): Promise<void> } | undefined): void;
+    setPlayerStarter?(starter: { name: string; wants(lys: vscode.Uri): boolean;
+        start(lys: vscode.Uri, progress?: (p: { done: number; total: number }) => void): Promise<void> } | undefined): void;
 }
 
 let session: Session | undefined;

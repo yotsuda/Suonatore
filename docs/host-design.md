@@ -273,6 +273,8 @@ otInFront を返し、拡張は「窓（タイトルバー）をクリックす�
   `wants(lys)`＝その `.lys` のパートに `sound` がある（テキストだけ・すぐ答える）。`start(lys)`＝ホストを起こし、**音色を読み込み終えてから**
   `setDawPlayer`（そこでプレビューが鳴らし始める。先に渡すと、Groove Agent SE のキットの 7 秒の読み込み中に最初の音が来た）。
   起こしている最中に同じ `.lys` でもう一度頼まれたら、その起動を待つ。起こせなければ利用者向けの文で reject。
+  `start(lys, progress)` の `progress({ done, total })`（Lily# の依頼 4）: 読み込む音色の数が分かった時点で `done: 0`、1 つ済むたびに
+  （読めなかったものも）1 つ進める。サウンドフォントに戻すパートは数えない（`applySounds`）。
 
 - Lily# 側: `lilysharp/auditionAt` の答えに音のパートとその `sound`。拡張の exports の `setAuditioner`（Lily# `link.ts` `Auditioner`）に
   試聴の 3 つの入口（カーソルが音符に乗る・打ち込む・送りキー）が先に訊き、`false` ならその場でサウンドフォント。
