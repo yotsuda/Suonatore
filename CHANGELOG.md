@@ -5,6 +5,8 @@
 - **A note clicked or typed in the text sounds in its part's VST3 instrument** while Suonatore Host plays that score: the
   part's `sound "PLUGIN/SOUND"` sounds the audition, as Ctrl+Shift+Up / Down sounds it. The host is not started for an
   audition; without it, Lily#'s sound font sounds it at once. Needs a Lily# that offers it (its `setAuditioner`).
+- **The caret on a part's `sound "…"` sounds that sound**, in what suits it (a bass low, a guitar's chord), as stepping to it
+  does — at once, the sound being loaded already.
 
 ## 0.1.0 — the first preview
 

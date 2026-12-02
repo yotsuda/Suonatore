@@ -31,6 +31,8 @@ export interface InstrumentsApi {
 export interface Auditioner {
     has(lys: vscode.Uri): boolean;
     audition(lys: vscode.Uri, part: string, sound: string, notes: readonly { key: number; atMs: number; lengthMs: number }[]): boolean;
+    /** The caret on the part's `sound "…"`: the sound heard in what suits it (Lily#'s 2026-12-02). */
+    hearSound?(lys: vscode.Uri, part: string, sound: string): boolean;
 }
 
 interface Running {
@@ -402,6 +404,22 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             if (!r || r.applied.get(part) !== sound || notes.length === 0) { return false; }
             const drums = isDrumPart(r.song.Parts.find(p => p.Name === part));
             r.host.send({ cmd: 'audition', part, notes: notes.map(n => [n.key, n.atMs, n.lengthMs]), probe: probeVelocity(drums ? 'drums' : 'single') });
+            return true;
+        },
+        // The caret on the part's `sound "…"` (Lily#'s owner's request 2026-12-02): the sound heard in what suits it, as a step
+        // to it is heard — loaded already, so at once (no AFTER_LOAD_MS).
+        hearSound: (lys, part, sound) => {
+            const r = hostFor(lys);
+            if (!r || r.applied.get(part) !== sound) { return false; }
+            void (async () => {
+                const { plugin, preset } = parseSound(sound);
+                const inst = (instruments ?? remembered())?.find(i => i.name.toLowerCase() === plugin.toLowerCase());
+                const saved = preset ? (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase()) : undefined;
+                let attributes = null;
+                if (saved) { try { attributes = soundOfState(presetComponent(await fs.promises.readFile(saved.file))).attributes; } catch { /* its name alone */ } }
+                const kind = soundKind(preset || plugin, attributes, inst ? isDrumInstrument(inst) : false);
+                r.host.send({ cmd: 'audition', part, notes: auditionNotes(kind, auditionKey(r.song, part)), probe: probeVelocity(kind) });
+            })().catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
             return true;
         },
     });

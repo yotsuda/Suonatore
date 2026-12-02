@@ -115,3 +115,14 @@ test("an audition is the host's only while it is up for the .lys, with the part'
     assert.doesNotMatch(src.slice(src.indexOf('api.setAuditioner?.({'), src.indexOf("api.setAuditioner?.(undefined)")), /openHost\(/);
 });
 
+
+// Lily#'s owner's request 2026-12-02: the caret on a part's `sound "…"` sounds that sound, in what suits it, while the host
+// has it given — loaded already, so at once, and the host never started for it.
+test("the caret on a sound hears it in what suits it, only while the host has it given", () => {
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'instruments.ts'), 'utf8');
+    const hear = src.slice(src.indexOf('hearSound: (lys, part, sound) => {'), src.indexOf("api.setAuditioner?.(undefined)"));
+    assert.match(hear, /if \(!r \|\| r\.applied\.get\(part\) !== sound\) \{ return false; \}/);
+    assert.match(hear, /notes: auditionNotes\(kind, auditionKey\(r\.song, part\)\), probe: probeVelocity\(kind\)/);
+    assert.doesNotMatch(hear, /openHost\(|AFTER_LOAD_MS/);
+});
+
