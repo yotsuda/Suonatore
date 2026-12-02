@@ -363,7 +363,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const doc = vscode.workspace.textDocuments.find(d => d.uri.toString() === lys.toString()) ?? await vscode.workspace.openTextDocument(lys);
             const text = doc.getText();
             const header = partHeaders(text).find(h => h.part === part);
-            const drumPart = header ? isDrumHeader(text.slice(header.start, header.close)) : false;
+            const drumPart = header ? isDrumHeader(header.code) : false;
             const drumInstrument = (instruments ?? remembered())?.some(i => i.name.toLowerCase() === plugin.toLowerCase() && isDrumInstrument(i)) ?? false;
             const kits = drumInstrument ? null : await drumSounds.drumFiles(all);
             const list = kits ? all.filter(s => kits.has(s.file) === drumPart) : all;
@@ -399,7 +399,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 : (await presetPlugins(await roots)).map(name => ({ name, drum: false }))).filter(i => isOffered(i.name));
             const saved = new Map<string, SavedSound[]>();
             await Promise.all(known.map(async i => { saved.set(i.name.toLowerCase(), await soundsOf(i.name)); }));
-            const drumPart = header ? isDrumHeader(text.slice(header.start, header.close)) : null;
+            const drumPart = header ? isDrumHeader(header.code) : null;
             const drumFiles = new Set<string>();
             if (drumPart !== null) {
                 for (const i of known.filter(k => !k.drum)) {
@@ -510,7 +510,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             // says so too, as the completion reads it: a part with no notes yet is on no channel of its own — owner's report
             // 2026-12-01, `part kit { clef percussion }` offered no drum instrument)
             const drumPart = isDrumPart((await api.song(uri)).Parts.find(x => x.Name === part))
-                || (header !== undefined && isDrumHeader(text.slice(header.start, header.close)));
+                || (header !== undefined && isDrumHeader(header.code));
             const choices = [
                 { label: 'Lily#\'s sound font', description: nowPlugin === null ? 'now · no instrument' : 'no instrument — takes the sound line away', i: undefined as Instrument | undefined },
                 ...instrumentsFor(list, drumPart).map(i => ({

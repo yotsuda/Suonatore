@@ -23,6 +23,19 @@ test('the headers and their sounds, past strings and comments', () => {
     assert.equal(text[h[1].close], '}');
 });
 
+test('a sound in a comment is none (owner\'s report 2026-12-02: the lens lost), nor a commented clef; written below it', () => {
+    const text = 'part kit {\n  clef percussion\n//  sound "HALion Sonic"\n}\npart b { /* sound "X" } */ clef bass // clef percussion\n}\n';
+    const h = partHeaders(text);
+    assert.deepEqual(h.map(x => x.part), ['kit', 'b']);
+    assert.equal(h[0].sound, null);
+    assert.equal(h[1].sound, null);
+    assert.equal(text[h[1].close], '}');
+    assert.match(h[0].code, /clef percussion/);
+    assert.doesNotMatch(h[1].code, /percussion/);
+    assert.equal(apply(text, soundEdit(text, 'kit', 'Groove Agent SE')).split('\n').slice(0, 5).join('\n'),
+        'part kit {\n  clef percussion\n//  sound "HALion Sonic"\n  sound "Groove Agent SE"\n}');
+});
+
 test('written: the string replaced, else the property added where the header puts its properties', () => {
     assert.equal(apply('part a { clef treble  sound "X/1" }\n', soundEdit('part a { clef treble  sound "X/1" }\n', 'a', 'X/2')), 'part a { clef treble  sound "X/2" }\n');
     assert.equal(apply('part a { clef treble }\n', soundEdit('part a { clef treble }\n', 'a', 'HALion Sonic')), 'part a { clef treble  sound "HALion Sonic" }\n');

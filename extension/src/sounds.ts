@@ -36,22 +36,25 @@ export interface PartHeader {
     start: number; open: number; close: number;
     /** Its `sound`: the value, the quoted string's place, and where the word begins; null when it writes none. */
     sound: { value: string; start: number; end: number; word: number } | null;
+    /** The header's text from `part` to its `}`, its comments blanked: what it says. */
+    code: string;
 }
 
-/** The part headers of a .lys: `part NAME ["Display"] { … }` (strokes too), their braces matched past strings and comments. */
+/** The part headers of a .lys: `part NAME ["Display"] { … }` (strokes too), their braces matched past strings; what a comment
+ *  holds is not read (owner's report 2026-12-02: `//  sound "HALion Sonic"` was taken as the part's sound, and its lens lost). */
 export function partHeaders(text: string): PartHeader[] {
     const out: PartHeader[] = [];
+    const code = blankComments(text);
     const head = /(^|[\s;}])(part|strokes)\s+([^\s{"]+)(\s+"(?:[^"\\]|\\.)*")?\s*\{/g;
-    for (let m = head.exec(text); m; m = head.exec(text)) {
+    for (let m = head.exec(code); m; m = head.exec(code)) {
         const start = m.index + m[1].length;
-        if (inComment(text, start)) { continue; }
         const open = m.index + m[0].length - 1;
-        const close = matching(text, open);
+        const close = matching(code, open);
         if (close < 0) { continue; }
-        const body = text.slice(open + 1, close);
+        const body = code.slice(open + 1, close);
         const s = /\bsound\s+("(?:[^"\\]|\\.)*")/.exec(body);
         out.push({
-            part: m[3], start, open, close,
+            part: m[3], start, open, close, code: code.slice(start, close),
             sound: s ? { value: unquote(s[1]), start: open + 1 + s.index + s[0].length - s[1].length, end: open + 1 + s.index + s[0].length, word: open + 1 + s.index } : null,
         });
     }
@@ -92,29 +95,33 @@ function unquote(s: string): string {
     try { return JSON.parse(s) as string; } catch { return s.slice(1, -1); }
 }
 
-/** Whether `at` is inside a // comment on its line. */
-function inComment(text: string, at: number): boolean {
-    const lineStart = text.lastIndexOf('\n', at - 1) + 1;
-    let inString = false;
-    for (let i = lineStart; i < at; i++) {
-        const c = text[i];
-        if (inString) { if (c === '\\') { i++; } else if (c === '"') { inString = false; } continue; }
-        if (c === '"') { inString = true; } else if (c === '/' && text[i + 1] === '/') { return true; }
-    }
-    return false;
-}
-
-/** The `}` that closes the `{` at `open`, past strings and // comments; -1 when none does. */
-function matching(text: string, open: number): number {
-    let depth = 0;
-    for (let i = open; i < text.length; i++) {
+/** The text with its comments (`// …` to the line's end, `/* … *\/`) blanked to spaces — the offsets kept, the line breaks too;
+ *  strings as they are. */
+export function blankComments(text: string): string {
+    const out = text.split('');
+    for (let i = 0; i < text.length; i++) {
         const c = text[i];
         if (c === '"') {
-            for (i++; i < text.length && text[i] !== '"'; i++) { if (text[i] === '\\') { i++; } }
+            for (i++; i < text.length && text[i] !== '"' && text[i] !== '\n'; i++) { if (text[i] === '\\') { i++; } }
         } else if (c === '/' && text[i + 1] === '/') {
-            const nl = text.indexOf('\n', i);
-            if (nl < 0) { return -1; }
-            i = nl;
+            for (; i < text.length && text[i] !== '\n'; i++) { if (text[i] !== '\r') { out[i] = ' '; } }
+        } else if (c === '/' && text[i + 1] === '*') {
+            const end = text.indexOf('*/', i + 2);
+            const stop = end < 0 ? text.length : end + 2;
+            for (; i < stop; i++) { if (text[i] !== '\n' && text[i] !== '\r') { out[i] = ' '; } }
+            i--;
+        }
+    }
+    return out.join('');
+}
+
+/** The `}` that closes the `{` at `open` (in text with its comments blanked), past strings; -1 when none does. */
+function matching(code: string, open: number): number {
+    let depth = 0;
+    for (let i = open; i < code.length; i++) {
+        const c = code[i];
+        if (c === '"') {
+            for (i++; i < code.length && code[i] !== '"'; i++) { if (code[i] === '\\') { i++; } }
         } else if (c === '{') { depth++; } else if (c === '}' && --depth === 0) { return i; }
     }
     return -1;
