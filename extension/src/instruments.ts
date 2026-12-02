@@ -22,6 +22,15 @@ export interface InstrumentsApi {
     onDidChangeSong: vscode.Event<vscode.Uri>;
     setDawPlayer(lys: vscode.Uri, player: { name: string; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void } | undefined): void;
     setSoundStepper(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
+    /** What sounds Lily#'s auditions — a note the caret lands on, typed or stepped — in the part's `sound` (Lily#'s link.ts
+     *  Auditioner, 2026-12-02); absent in a Lily# before it. */
+    setAuditioner?(auditioner: Auditioner | undefined): void;
+}
+
+/** Lily#'s Auditioner: answered at once — an audition never waits for the host (Lily#'s owner's decision 2026-12-02). */
+export interface Auditioner {
+    has(lys: vscode.Uri): boolean;
+    audition(lys: vscode.Uri, part: string, sound: string, notes: readonly { key: number; atMs: number; lengthMs: number }[]): boolean;
 }
 
 interface Running {
@@ -379,6 +388,24 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         },
     });
     context.subscriptions.push({ dispose: () => api.setSoundStepper(undefined) });
+
+    // Lily#'s auditions in the part's instrument (Lily#'s owner's decision 2026-12-02): a note the caret lands on, typed or
+    // stepped, sounds in its part's VST3 sound — only while the host is up for that .lys and the part has that very sound
+    // given (the text's `sound`, as Lily# read it): the host is not started for an audition, and Lily#'s sound font plays
+    // the rest at once. The host strikes the notes unheard first and plays them once the instrument answers (engine.cpp),
+    // a drum part's softly (probeVelocity).
+    const hostFor = (lys: vscode.Uri) => running?.key === pathKey(lys.fsPath) && running.host.alive ? running : undefined;
+    api.setAuditioner?.({
+        has: lys => hostFor(lys) !== undefined,
+        audition: (lys, part, sound, notes) => {
+            const r = hostFor(lys);
+            if (!r || r.applied.get(part) !== sound || notes.length === 0) { return false; }
+            const drums = isDrumPart(r.song.Parts.find(p => p.Name === part));
+            r.host.send({ cmd: 'audition', part, notes: notes.map(n => [n.key, n.atMs, n.lengthMs]), probe: probeVelocity(drums ? 'drums' : 'single') });
+            return true;
+        },
+    });
+    context.subscriptions.push({ dispose: () => api.setAuditioner?.(undefined) });
 
     // The sounds at hand inside a part header's `sound "…"` (owner's request 2026-12-01: Lily#'s `sound` item writes the
     // quotes and opens the popup there): each instrument the host found the last time (else each with a folder of sounds),

@@ -13,7 +13,7 @@ import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey, type Transport } from './hub.ts';
 import { LINK_VERSION, type LinkSong } from './lily.ts';
 import { showGuide } from './guidePanel.ts';
-import { setUpInstruments } from './instruments.ts';
+import { setUpInstruments, type Auditioner } from './instruments.ts';
 import { installPlugin } from './plugin.ts';
 import { Session } from './server.ts';
 import { TempoWarning, barAt, tempoDifference } from './tempoCheck.ts';
@@ -35,6 +35,8 @@ interface LilySharpLink {
     onDidChangeStems: vscode.Event<vscode.Uri>;
     /** What steps a part's `sound "PLUGIN/SOUND"` (owner's request 2026-12-01). */
     setSoundStepper(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
+    /** What sounds the auditions in the part's `sound` (2026-12-02; absent in a Lily# before it). */
+    setAuditioner?(auditioner: Auditioner | undefined): void;
 }
 
 let session: Session | undefined;

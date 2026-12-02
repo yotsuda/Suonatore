@@ -260,6 +260,19 @@ otInFront を返し、拡張は「窓（タイトルバー）をクリックす�
 - VST3 の標準のプログラムの一覧に HALion が対応すれば自動操作は要らないが、返さないのは Steinberg の意図だろうから期待薄
   （オーナーの見方 2026-12-01）。
 
+## 4.8 Lily# の試聴をパートの音源で（2026-12-02）
+
+オーナー「lys テキストの音符をクリックするとその音が鳴るけど、sound 行を指定しているときは VST で鳴らせるかな」→ 鳴らす。
+**ホストが起きているときだけ**（オーナーの選択「A」: 試聴でホストは起こさない。起こすのは ▶ と音色の選択）。
+
+- Lily# 側: `lilysharp/auditionAt` の答えに音のパートとその `sound`。拡張の exports の `setAuditioner`（Lily# `link.ts` `Auditioner`）に
+  試聴の 3 つの入口（カーソルが音符に乗る・打ち込む・送りキー）が先に訊き、`false` ならその場でサウンドフォント。
+- ここ（`instruments.ts`）: `has(lys)`＝ホストがその `.lys` で起きている。`audition(lys, part, sound, notes)`＝そのパートに**テキストのその
+  `sound` を渡し済み**（`applied`）なら、ホストの `audition` に Lily# の音（和音・ポロロン・1 本ずつは Lily# の `auditionNotes`）を送って
+  `true`。ドラムのパートは聞こえない打音を弱く（`probeVelocity`）。ホストは打音で音源の答えを待ってから鳴らす＝読み込み済みならすぐ。
+- 網: `host.test.ts`（ホストを起こさないこと）・Lily# の `auditionCore.test.ts`・`StepRequestTests.TheAudition_NamesThePartAndItsVst3Sound`。
+- まだ: オーナーの耳（遅れ・HALion の最初の音）。プレビューを開いていないときは今までどおり鳴らない（Lily# の試聴はプレビューが要る）。
+
 ## 5. まだ決めないこと
 
 - `.lys` での書き方・音源の窓を VS Code から開く UI（試作はコマンド）・MP4／WAV の書き出し（オフラインで描く）・内蔵のリバーブと `mix` の

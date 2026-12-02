@@ -104,3 +104,14 @@ test('lines come whole, however the bytes are cut', () => {
     assert.deepEqual(l.push(':2}\n\n{"c":3}\n'), ['{"b":2}', '{"c":3}']);
     assert.deepEqual(l.push(''), []);
 });
+
+// Lily#'s auditions in the part's instrument (Lily#'s owner's decision 2026-12-02): only while the host is up for the .lys and
+// the part has the very sound the text writes — the host is never started for an audition, and Lily#'s sound font plays the rest.
+test("an audition is the host's only while it is up for the .lys, with the part's sound given", () => {
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'instruments.ts'), 'utf8');
+    assert.match(src, /const hostFor = \(lys: vscode\.Uri\) => running\?\.key === pathKey\(lys\.fsPath\) && running\.host\.alive \? running : undefined;/);
+    assert.match(src, /if \(!r \|\| r\.applied\.get\(part\) !== sound \|\| notes\.length === 0\) \{ return false; \}/);
+    assert.match(src, /r\.host\.send\(\{ cmd: 'audition', part, notes: notes\.map\(n => \[n\.key, n\.atMs, n\.lengthMs\]\), probe: probeVelocity\(drums \? 'drums' : 'single'\) \}\);/);
+    assert.doesNotMatch(src.slice(src.indexOf('api.setAuditioner?.({'), src.indexOf("api.setAuditioner?.(undefined)")), /openHost\(/);
+});
+
