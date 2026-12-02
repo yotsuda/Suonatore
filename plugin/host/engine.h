@@ -17,6 +17,9 @@
 
 namespace suonatore::host {
 
+/** Suonatore's own sound, on or off (plugin.h). */
+constexpr Steinberg::Vst::ParamID SuonatoreSoundParam = 0;
+
 struct Track
 {
 	std::string part;
@@ -76,6 +79,17 @@ struct Track
 	// was never heard as its sound was chosen); not while the score plays.
 	static constexpr double AuditionRingS = 1.5;
 	double auditionRing = 0;   // samples left to hear it through a mute
+	// An instrument given the part while the score plays (Lily#'s question 7, 2026-12-02 — each part to its VST3 sound as it is
+	// ready, the rest on Suonatore's sound font meanwhile): handed over, not swapped. It is fed the part's notes from then on, its
+	// output unheard, while Suonatore's sound font goes on sounding the part; once its output rises above AuditionSilence (a
+	// sound just loaded sounds nothing at first — HALion's 0.4–0.5 s, a kit's drums one by one), or after HandGiveUpS of playing,
+	// or the score stopped, the part is heard from it and the sound font turned off — from that block on, so a note it was given
+	// goes on in it, and one struck before it came is not heard to its end (the owner's choice for now: not struck again).
+	// Handed over: the notes it was fed while unheard let go in it (they ring on in the sound font, turned off and drained by
+	// Suonatore — plugin.cpp), and from then on the part heard from both: the instrument, and the sound font's last notes.
+	bool handing = false, handedOffs = false;
+	double handSpent = 0;   // samples played while handing
+	static constexpr double HandGiveUpS = 5.0;
 	// A trace (`trace`, for the tests): the loudest sample of each block it sounds, for so many blocks; and the blocks at
 	// which the audition's notes began.
 	std::vector<float> trace;

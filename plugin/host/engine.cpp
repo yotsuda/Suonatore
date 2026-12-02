@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <thread>
 
 #include "pluginterfaces/vst/ivstevents.h"
 
@@ -28,11 +29,15 @@ void Engine::renderBlock (float* out, int n)
 {
 	std::fill_n (out, 2 * n, 0.f);
 	const BlockTime t = transport.next (n, rate);
-	std::unique_lock<std::mutex> g (lock, std::try_to_lock);
+	// The main thread holds the lock only to move a pointer or two (`with`): waited for a moment rather than the block given up —
+	// every track went silent for a block at each swap, and each part handed to its sound as it is ready swaps one more time.
+	std::unique_lock<std::mutex> g (lock, std::defer_lock);
+	for (int i = 0; i < 200 && !g.try_lock (); ++i)
+		std::this_thread::yield ();
 	if (!g.owns_lock ())
 	{
 		skipped.fetch_add (1);
-		return;   // (the main thread swapping a track: one block of silence)
+		return;   // (held on: one block of silence)
 	}
 	for (auto& track : tracks)
 	{
@@ -41,6 +46,7 @@ void Engine::renderBlock (float* out, int n)
 			continue;
 		s->process (t, rate, n);
 		Plug* sound = s;
+		Plug* also = nullptr;     // (heard beside it: Suonatore's own, beside the instrument)
 		bool probing = false;   // (the unheard notes struck in this block: its output shut)
 		if (Plug* inst = track->instrument.get ())
 		{
@@ -58,6 +64,22 @@ void Engine::renderBlock (float* out, int n)
 					track->traceSteps.push_back ({track->trace.size (), what, peak, before});
 			};
 			auto channelOf =[&] (int16 ch) { return static_cast<int16> (ch == track->channel ? 0 : ch); };
+			// Just handed over: the notes it sounds unheard let go (their ends in the sound font's)
+			if (track->handedOffs)
+			{
+				track->handedOffs = false;
+				for (int k = 0; k < 128; ++k)
+					if (track->sounding[k])
+					{
+						Event e {};
+						e.type = Event::kNoteOffEvent;
+						e.noteOff.channel = 0;
+						e.noteOff.pitch = static_cast<int16> (k);
+						e.noteOff.noteId = -1;
+						to.addEvent (e);
+						track->sounding[k] = false;
+					}
+			}
 			for (int32 i = 0; i < from.getEventCount (); ++i)
 			{
 				Event e {};
@@ -248,6 +270,20 @@ void Engine::renderBlock (float* out, int n)
 				}
 			}
 			track->lastPeak = pk;
+			// Handed over as it answers (Track::handing): till then the part heard from Suonatore's sound font.
+			if (track->handing)
+			{
+				if (!t.playing || pk > Track::AuditionSilence || (track->handSpent += n) >= Track::HandGiveUpS * rate)
+				{
+					track->handing = false;
+					track->handedOffs = true;
+					s->performEdit (SuonatoreSoundParam, 0.0);   // (drained from its next block)
+				}
+				else
+					sound = s;
+			}
+			if (sound == inst)
+				also = s;   // (silent, or a handed part's last notes ringing out)
 		}
 		const bool ringing = track->auditionRing > 0 && !t.playing;
 		track->auditionRing = std::max (0.0, track->auditionRing - n);
@@ -260,11 +296,15 @@ void Engine::renderBlock (float* out, int n)
 			continue;
 		float pk = 0;
 		const float gl = track->gainL, gr = track->gainR;
+		const float* al = also ? also->left () : nullptr;
+		const float* ar = also ? also->right () : nullptr;
+		const bool both = al && ar;
 		for (int i = 0; i < n; ++i)
 		{
-			out[2 * i] += l[i] * gl;
-			out[2 * i + 1] += r[i] * gr;
-			pk = std::max (pk, std::max (std::abs (l[i] * gl), std::abs (r[i] * gr)));
+			const float sl = (l[i] + (both ? al[i] : 0.f)) * gl, sr = (r[i] + (both ? ar[i] : 0.f)) * gr;
+			out[2 * i] += sl;
+			out[2 * i + 1] += sr;
+			pk = std::max (pk, std::max (std::abs (sl), std::abs (sr)));
 		}
 		if (pk > track->peak.load (std::memory_order_relaxed))
 			track->peak.store (pk, std::memory_order_relaxed);

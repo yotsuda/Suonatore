@@ -76,7 +76,8 @@ private:
 	std::atomic<int> unwrittenBlocks {0};
 	double stoppedFor = 0;   // seconds the DAW has been stopped (the audio thread's)
 	Ahead ahead;             // how far ahead of what is heard the DAW computes (the audio thread's)   // the DAW's cycle in the last block (-1: none), for the log
-	bool soundWasOn = true;            // (the audio thread's: the sound turned off lets go of its notes)
+	bool soundWasOn = true;            // (the audio thread's)
+	bool draining = false;             // (the audio thread's: the sound turned off, its notes sounding rung to their ends)
 	std::mutex loadLock;
 	std::condition_variable loadWake;
 	std::string fontWanted, fontLoaded;

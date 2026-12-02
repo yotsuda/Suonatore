@@ -370,8 +370,12 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 			}
 	Synth* s = synth.load ();
 	const bool on = soundOn.load ();
+	// Turned off: no note struck from then on, the notes sounding rung to their ends (owner's decision 2026-12-02 — a part handed
+	// to its VST3 sound as the score plays: a held note sounds on to its end in the sound font, the next from the instrument).
 	if (s && soundWasOn && !on)
-		s->silence ();   // turned off: its notes let go
+		draining = true;
+	if (on)
+		draining = false;
 	soundWasOn = on;
 	const bool out32 = data.numOutputs > 0 && data.outputs[0].numChannels >= 2 && data.symbolicSampleSize == kSample32 && data.outputs[0].channelBuffers32;
 	// The part through the sound font, the events at their samples (it writes the buffer; the voice is added after).
@@ -380,7 +384,7 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 	// no one, and the synth held them for ever (owner's report 2026-11-29: Play pressed again and again, the bass held
 	// one strange note).
 	const bool writes = out32 && data.numSamples > 0 && data.numSamples <= maxBlock;
-	if (s && on && (writes || !out.empty ()))
+	if (s && (on || draining) && (writes || !out.empty ()))
 	{
 		if (const Snapshot* snap = slot.load ())
 			s->program (snap->program);
@@ -398,6 +402,8 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 				s->silence ();
 			else if (e.kind == MidiOut::Kind::On)
 			{
+				if (!on)
+					continue;   // (draining: no new note)
 				s->noteOn (e.ch, e.key, e.vel);
 				onsToSynth.fetch_add (1, std::memory_order_relaxed);
 			}
@@ -415,6 +421,15 @@ tresult PLUGIN_API Plugin::process (ProcessData& data)
 				s->render (left + at, right + at, data.numSamples - at);
 			data.outputs[0].silenceFlags = 0;
 		}
+		if (draining && s->voices () == 0)
+			draining = false;
+	}
+	else if (writes && !on)
+	{
+		// Off and rung out: silence written, not what the buffer held — Suonatore Host hears it beside the part's instrument.
+		std::fill_n (data.outputs[0].channelBuffers32[0], data.numSamples, 0.f);
+		std::fill_n (data.outputs[0].channelBuffers32[1], data.numSamples, 0.f);
+		data.outputs[0].silenceFlags = 3;
 	}
 	if (data.numSamples <= 0)
 		emptyBlocks.fetch_add (1, std::memory_order_relaxed);

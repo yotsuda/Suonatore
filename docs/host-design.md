@@ -280,6 +280,17 @@ otInFront を返し、拡張は「窓（タイトルバー）をクリックす�
   起こしている最中に同じ `.lys` でもう一度頼まれたら、その起動を待つ。起こせなければ利用者向けの文で reject。
   `start(lys, progress)` の `progress({ done, total })`（Lily# の依頼 4）: 読み込む音色の数が分かった時点で `done: 0`、1 つ済むたびに
   （読めなかったものも）1 つ進める。サウンドフォントに戻すパートは数えない（`applySounds`）。
+- **パートごとに準備ができ次第 VST に替わる**（Lily# の問い 7 とオーナーの選択、2026-12-02。答えは `docs/repro/lilysharp-reply-2026-12-02-per-part-switch.md`）:
+  - `start` はホストが開いたらすぐ `setDawPlayer`、音色は裏で 1 つずつ読む（`Running.loads`）。読み込み前のパートは Suonatore のサウンドフォント。
+  - `progress` にパートを足した: `{ done, total, part, state: 'loading' | 'ready' | 'failed' }`。
+  - 再生中に音源が来たら、すぐには替えず**受け渡す**（`Track::handing`）: 音源にも同じノートを送るが聞かせず、サウンドフォントが鳴り続ける。
+    音源の出力が −80 dB を超えたら（読み込み直後の HALion は 0.4〜0.5 秒鳴らない）、または再生で 5 秒たったら、止まったら、そのブロックから音源を聞かせ、
+    サウンドフォントはオフにする。
+  - **伸ばしている音はサウンドフォントのまま最後まで、次の音から VST**（オーナーの決定）: Suonatore の Sound をオフにしても、鳴っている音は
+    鳴り終わるまで鳴らし、新しい音は受けない（`plugin.cpp` `draining`）。音源が裏で受けていた同じ音は受け渡しで離す（`handedOffs`）。
+    ホストは音源のある トラックでは音源と Suonatore の両方を混ぜる（Suonatore は鳴り終われば無音。ホストは各ブロックの前に出力を 0 にする）。
+  - 再生の命令（play・loop・pause・stop）は stdin を読むスレッドで即座に処理する（読み込みの後ろで待たない）。
+  - 入れ替えのロックは、取れなければ少し待つ（前は 1 ブロック全トラックが抜けた）。
 - **プレビューが出している score で鳴らす**（Lily# の依頼 6、2026-12-02。オーナーの報告「english の score で日本語を歌う問題が再発した」）:
   ホストは Lily# の `shownScore(lys)` の score で `song`・`heard` を頼み、`open` に渡す（`''` と `undefined` は最初の score＝null）。
   トラックの Suonatore はその score で hello するので、ハブの `song`・`renderStems({ score, voicesOnly })` もその score になる。

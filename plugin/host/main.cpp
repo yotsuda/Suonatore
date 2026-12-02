@@ -308,6 +308,34 @@ public:
 		engine.swap ({});
 	}
 
+	/** A command for the transport, done here at once on the reader's thread — not behind a sound loading on the main thread
+	 *  (Lily#'s question 7, 2026-12-02: the preview plays as the host wakes, each part to its VST3 sound as it is ready; a kit
+	 *  took 7 s to load, and Play waited behind it). The transport has a lock of its own and calls no plugin. False: not one. */
+	bool handleNow (const std::string& line)
+	{
+		if (line.find ("\"cmd\":\"play\"") == std::string::npos && line.find ("\"cmd\":\"loop\"") == std::string::npos &&
+		    line.find ("\"cmd\":\"pause\"") == std::string::npos && line.find ("\"cmd\":\"stop\"") == std::string::npos)
+			return false;
+		Value m;
+		if (!json::parse (line, m))
+			return false;
+		const std::string cmd = m["cmd"].str ();
+		const double q = m["q"].num ();
+		const double to = m["to"].isNumber () ? m["to"].number : -1;
+		const bool repeat = m["repeat"].isBool () && m["repeat"].boolean;
+		if (cmd == "play")
+			engine.transport.play (q, to, repeat);
+		else if (cmd == "loop")
+			engine.transport.loop (q, to, repeat);
+		else if (cmd == "pause")
+			engine.transport.pause ();
+		else if (cmd == "stop")
+			engine.transport.stop ();
+		else
+			return false;
+		return true;
+	}
+
 	void handle (const std::string& line)
 	{
 		Value m;
@@ -651,6 +679,8 @@ private:
 			closeEditor (part);
 			std::unique_ptr<Plug> old;
 			bool found = false;
+			// (the score playing: handed over as it answers, Suonatore's sound font heard meanwhile — Track::handing)
+			const bool playing = engine.transport.isPlaying ();
 			engine.with ([&] (auto& tracks) {
 				for (auto& t : tracks)
 					if (t->part == part)
@@ -659,7 +689,10 @@ private:
 						old = std::move (t->instrument);
 						t->instrument = std::move (next);
 						t->sounding = {};
-						t->suonatore->performEdit (SoundParam, t->instrument ? 0.0 : 1.0);
+						t->handing = t->instrument && playing;
+						t->handedOffs = false;
+						t->handSpent = 0;
+						t->suonatore->performEdit (SoundParam, t->instrument && !playing ? 0.0 : 1.0);
 					}
 			});
 			if (!found)
@@ -1215,6 +1248,8 @@ int main (int argc, char** argv)
 			if (!line.empty () && line.back () == '\r')
 				line.pop_back ();
 			if (line.empty ())
+				continue;
+			if (theHost && theHost->handleNow (line))
 				continue;
 			{
 				std::lock_guard<std::mutex> g (queueLock);

@@ -266,6 +266,11 @@ void Plug::process (const BlockTime& t, double rate, int samples)
 	fromWindow.transferChangesTo (inParams);
 	data.numSamples = samples;
 	outEvents.clear ();
+	// (silence where it writes none: Suonatore with its sound off writes nothing, and it is heard beside the part's instrument)
+	for (int32 b = 0; b < data.numOutputs; ++b)
+		for (int32 c = 0; c < data.outputs[b].numChannels; ++c)
+			if (float* p = data.outputs[b].channelBuffers32 ? data.outputs[b].channelBuffers32[c] : nullptr)
+				std::fill_n (p, samples, 0.f);
 	processor->process (data);
 	inEvents.clear ();
 	inParams.clearQueue ();
