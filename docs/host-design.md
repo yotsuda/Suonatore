@@ -146,6 +146,11 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
   音源の VST3 の分類（`categories`: Groove Agent SE は `Instrument|Drum`・HALion Sonic は `Instrument|Synth|Sampler`）で、ドラムのパート
   （`isDrumPart`: チャンネル 10、または音符がみな 10＝Lily# の `clef percussion` のパートはどちらも 10）にはドラムの音源を先に、他のパート
   には出さない（`instrumentsFor`）。手で書いたときは一度だけ知らせる。E2E（Lab `go-drums.ps1`）: キットで −7.6 dB、旋律で無音。
+- **和音の行も見出しを持つ**（Lily# の依頼 12、2026-12-03・オーナーの決定「chords {} の中にも sound を書けるようにする」）: `chords NAME { … }`
+  の先頭（和音記号より前）に `sound` を書ける＝その行のトラック `NAME (chords)` のパートの見出しとして読む（`sounds.ts` `partHeaders`）。
+  行のブロックはいくつもあり得るので、1 行に見出しは 1 つ: `sound` を書いた最初のブロック、無ければ最初のブロック（Lily# も最初の値を取る）。
+  書くときはブロックの頭、`{` の後ろ（パートの見出しのように `}` の前だと和音記号の後ろになる）。読み込み・鳴らすこと・ミキサーの行・試聴は
+  パートと同じ（`LinkSong` のその行の `Sound` に値が入る・名前で引くだけ）。
 - E2E（Lab `go-sound.ps1`）: テキストの `sound "Omnivocal"` で起動時に鳴る・Save Sound を 2 回（見出しが後の名前に）・Lily# の Up で前の音色へ
   （テキストとホストの両方）・端で止まる・Down で戻る・音源を外すと `sound` が消える。最初の E2E（`go.ps1`）も選んだ音源が見出しに書かれ、
   開き直すとそこから戻る。⚠️ この PC の Documents は OneDrive（`C:\Users\…\OneDrive\Documents\VST3 Presets`）。Cubase が作った空の

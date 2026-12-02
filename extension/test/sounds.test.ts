@@ -46,6 +46,21 @@ test('written: the string replaced, else the property added where the header put
     assert.equal(apply('part a { }\n', soundEdit('part a { }\n', 'a', 'X/"Big" Pad')), 'part a { sound "X/\\"Big\\" Pad" }\n');
 });
 
+test('a chord row\'s block is its header, NAME (chords) — one per row, the one with the sound; written at its head', () => {
+    const text = 'chords prog { midiInstrument "string ensemble 1" }\nsection A {\n  chords prog { C G }\n  chords alt { sound "H/Pad"  Am }\n}\nchords alt { F }\n';
+    const h = partHeaders(text);
+    assert.deepEqual(h.map(x => x.part), ['prog (chords)', 'alt (chords)']);
+    assert.equal(h[0].sound, null);
+    assert.equal(h[0].start, 0);
+    assert.equal(h[1].sound?.value, 'H/Pad');
+    assert.equal(apply(text, soundEdit(text, 'alt (chords)', 'H/Keys')).split('\n')[3], '  chords alt { sound "H/Keys"  Am }');
+    // (before its chord symbols: at the head, not before its `}`)
+    assert.equal(apply('chords p { C G }\n', soundEdit('chords p { C G }\n', 'p (chords)', 'H')), 'chords p { sound "H"  C G }\n');
+    assert.equal(apply('chords p {\r\n  C G\r\n}\r\n', soundEdit('chords p {\r\n  C G\r\n}\r\n', 'p (chords)', 'H')), 'chords p {\r\n  sound "H"\r\n  C G\r\n}\r\n');
+    assert.equal(apply('chords p { }\n', soundEdit('chords p { }\n', 'p (chords)', 'H')), 'chords p { sound "H" }\n');
+    assert.equal(apply('chords p { sound "H"  C }\n', soundRemoval('chords p { sound "H"  C }\n', 'p (chords)')), 'chords p {  C }\n');
+});
+
 test('taken away: the word and its value, and the line it stood alone on', () => {
     assert.equal(apply('part a { clef treble  sound "X/1" }\n', soundRemoval('part a { clef treble  sound "X/1" }\n', 'a')), 'part a { clef treble }\n');
     assert.equal(apply('part a {\n  clef bass\n  sound "X"\n}\n', soundRemoval('part a {\n  clef bass\n  sound "X"\n}\n', 'a')), 'part a {\n  clef bass\n}\n');

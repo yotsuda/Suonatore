@@ -41,11 +41,14 @@ export interface PartHeader {
 }
 
 /** The part headers of a .lys: `part NAME ["Display"] { … }` (strokes too), their braces matched past strings; what a comment
- *  holds is not read (owner's report 2026-12-02: `//  sound "HALion Sonic"` was taken as the part's sound, and its lens lost). */
+ *  holds is not read (owner's report 2026-12-02: `//  sound "HALion Sonic"` was taken as the part's sound, and its lens lost).
+ *  A chord row's block, `chords NAME { … }`, is its declaration too (Lily#'s request 12, 2026-12-03: its head may write
+ *  `sound` as a part header does), named as its track is, `NAME (chords)`: one per row — of its blocks, the first that writes
+ *  a `sound` (Lily# reads them together and the first value stands), else the first. */
 export function partHeaders(text: string): PartHeader[] {
     const out: PartHeader[] = [];
     const code = blankComments(text);
-    const head = /(^|[\s;}])(part|strokes)\s+([^\s{"]+)(\s+"(?:[^"\\]|\\.)*")?\s*\{/g;
+    const head = /(^|[\s;}])(part|strokes|chords)\s+([^\s{"]+)(\s+"(?:[^"\\]|\\.)*")?\s*\{/g;
     for (let m = head.exec(code); m; m = head.exec(code)) {
         const start = m.index + m[1].length;
         const open = m.index + m[0].length - 1;
@@ -53,22 +56,40 @@ export function partHeaders(text: string): PartHeader[] {
         if (close < 0) { continue; }
         const body = code.slice(open + 1, close);
         const s = /\bsound\s+("(?:[^"\\]|\\.)*")/.exec(body);
-        out.push({
-            part: m[3], start, open, close, code: code.slice(start, close),
+        const header: PartHeader = {
+            part: m[2] === 'chords' ? `${m[3]} (chords)` : m[3], start, open, close, code: code.slice(start, close),
             sound: s ? { value: unquote(s[1]), start: open + 1 + s.index + s[0].length - s[1].length, end: open + 1 + s.index + s[0].length, word: open + 1 + s.index } : null,
-        });
+        };
+        if (m[2] === 'chords') {
+            const before = out.findIndex(h => h.part === header.part);
+            if (before >= 0) {
+                if (!out[before].sound && header.sound) { out[before] = header; }
+                continue;
+            }
+        }
+        out.push(header);
     }
     return out;
 }
 
 /** The edit that makes `part`'s header say `sound "value"`: its string replaced, else the property added before the
- *  header's `}` — on a line of its own in a header of several lines, else after the last property. Null: no such part. */
+ *  header's `}` — on a line of its own in a header of several lines, else after the last property. A chord row's block
+ *  takes it at its head instead, after the `{` (Lily#: before its chord symbols). Null: no such part. */
 export function soundEdit(text: string, part: string, value: string): { start: number; end: number; newText: string } | null {
     const h = partHeaders(text).find(x => x.part === part);
     if (!h) { return null; }
     const quoted = JSON.stringify(value);
     if (h.sound) { return { start: h.sound.start, end: h.sound.end, newText: quoted }; }
     const body = text.slice(h.open + 1, h.close);
+    if (part.endsWith(' (chords)') && body.trim() !== '') {
+        const first = body.length - body.trimStart().length;   // (where its first item begins)
+        const gap = body.slice(0, first);
+        if (gap.includes('\n')) {
+            const indent = gap.slice(gap.lastIndexOf('\n') + 1);
+            return { start: h.open + 1, end: h.open + 1, newText: `${gap.slice(0, gap.lastIndexOf('\n'))}\n${indent}sound ${quoted}` };
+        }
+        return { start: h.open + 1 + first, end: h.open + 1 + first, newText: `sound ${quoted}  ` };
+    }
     const last = body.trimEnd().length;   // (the body's end, before the spaces ahead of `}`)
     if (last === 0) { return { start: h.open + 1, end: h.close, newText: ` sound ${quoted} ` }; }
     if (body.includes('\n')) {
