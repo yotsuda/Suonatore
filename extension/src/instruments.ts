@@ -7,7 +7,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { Host, hostProgram, instrumentsFor, isDrumInstrument, isDrumPart, rigFolder, shadowCopy, songMessage, type HostEvent, type Instrument } from './host.ts';
+import { Host, hostProgram, instrumentsFor, isDrumInstrument, isDrumPart, isOffered, rigFolder, shadowCopy, songMessage, type HostEvent, type Instrument } from './host.ts';
 import type { LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
@@ -395,8 +395,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const at = header ? soundAt : expressionAt;
             if (!at) { return undefined; }
             const list = instruments ?? remembered();
-            const known: KnownInstrument[] = list ? list.map(i => ({ name: i.name, drum: isDrumInstrument(i) }))
-                : (await presetPlugins(await roots)).map(name => ({ name, drum: false }));
+            const known: KnownInstrument[] = (list ? list.map(i => ({ name: i.name, drum: isDrumInstrument(i) }))
+                : (await presetPlugins(await roots)).map(name => ({ name, drum: false }))).filter(i => isOffered(i.name));
             const saved = new Map<string, SavedSound[]>();
             await Promise.all(known.map(async i => { saved.set(i.name.toLowerCase(), await soundsOf(i.name)); }));
             const drumPart = header ? isDrumHeader(text.slice(header.start, header.close)) : null;

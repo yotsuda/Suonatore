@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { Lines, instrumentsFor, isDrumInstrument, isDrumPart, rigFolder, shadowCopy, songMessage } from '../src/host.ts';
+import { Lines, instrumentsFor, isDrumInstrument, isDrumPart, isOffered, rigFolder, shadowCopy, songMessage } from '../src/host.ts';
 import type { LinkSong } from '../src/lily.ts';
 
 test('the rig is <name>.suonatore beside the .lys', () => {
@@ -72,12 +72,23 @@ test('the host runs from a copy: the package\'s file stays free; an older copy g
 test('a drum instrument is offered a drum part alone, and first', () => {
     const halion = { path: 'h', uid: '1', name: 'HALion Sonic', vendor: 'S', categories: 'Instrument|Synth|Sampler' };
     const ga = { path: 'g', uid: '2', name: 'Groove Agent SE', vendor: 'S', categories: 'Instrument|Drum' };
-    const omni = { path: 'o', uid: '3', name: 'Omnivocal', vendor: 'Y', categories: 'Instrument|Synth' };
+    const synth = { path: 'p', uid: '3', name: 'Padshop', vendor: 'S', categories: 'Instrument|Synth' };
     assert.equal(isDrumInstrument(ga), true);
     assert.equal(isDrumInstrument(halion), false);
-    assert.equal(isDrumInstrument({ ...omni, categories: undefined }), false);
-    assert.deepEqual(instrumentsFor([halion, ga, omni], false).map(i => i.name), ['HALion Sonic', 'Omnivocal']);
-    assert.deepEqual(instrumentsFor([halion, ga, omni], true).map(i => i.name), ['Groove Agent SE', 'HALion Sonic', 'Omnivocal']);
+    assert.equal(isDrumInstrument({ ...synth, categories: undefined }), false);
+    assert.deepEqual(instrumentsFor([halion, ga, synth], false).map(i => i.name), ['HALion Sonic', 'Padshop']);
+    assert.deepEqual(instrumentsFor([halion, ga, synth], true).map(i => i.name), ['Groove Agent SE', 'HALion Sonic', 'Padshop']);
+});
+
+test('Omnivocal is not offered: it sings in Cubase alone, and a voice is the singer\'s (owner\'s decision 2026-12-02)', () => {
+    const halion = { path: 'h', uid: '1', name: 'HALion Sonic', vendor: 'S', categories: 'Instrument|Synth|Sampler' };
+    for (const name of ['Omnivocal', 'Omnivocal Beta']) {
+        const omni = { path: 'o', uid: '4', name, vendor: 'Y', categories: 'Instrument|Synth' };
+        assert.equal(isOffered(name), false);
+        assert.deepEqual(instrumentsFor([halion, omni], false).map(i => i.name), ['HALion Sonic']);
+        assert.deepEqual(instrumentsFor([halion, omni], true).map(i => i.name), ['HALion Sonic']);
+    }
+    assert.equal(isOffered('Omnisphere'), true);
     // A drum part: on the kit's channel, or its notes all a drum's.
     const n = (Ch: number) => ({ Q: 0, Len: 1, Key: 36, Vel: 90, Ch, Bend: 0, Sung: false, Slot: null });
     assert.equal(isDrumPart({ Channel: 9, Notes: [] }), true);

@@ -16,10 +16,19 @@ export function isDrumInstrument(i: Instrument): boolean {
     return /(^|\|)Drum(\||$)/i.test(i.categories ?? '');
 }
 
+/** An instrument offered at all (owner's decision 2026-12-02). Not Omnivocal, Cubase's vocal synth: it sings in Cubase alone
+ *  ("Omnivocal Beta is not available in this DAW" elsewhere — it loads, then refuses). A voice is the singer's in any case
+ *  (Lily#'s singer): should it come to sing outside Cubase, it goes there, not among the instruments. Still loaded when the
+ *  text names it. */
+export function isOffered(name: string): boolean {
+    return !/^omnivocal\b/i.test(name.trim());
+}
+
 /** The instruments to offer a part (owner's report 2026-12-01): a drum part (Lily# puts the kit on MIDI channel 10, 9
  *  from 0), the drum instruments first, then the rest (a sampler has kits too); any other part, no drum instrument. */
 export function instrumentsFor(list: readonly Instrument[], drumPart: boolean): Instrument[] {
-    return drumPart ? [...list.filter(isDrumInstrument), ...list.filter(i => !isDrumInstrument(i))] : list.filter(i => !isDrumInstrument(i));
+    const offered = list.filter(i => isOffered(i.name));
+    return drumPart ? [...offered.filter(isDrumInstrument), ...offered.filter(i => !isDrumInstrument(i))] : offered.filter(i => !isDrumInstrument(i));
 }
 
 /** The channel Lily# gives a drum part (General MIDI's 10, counted from 0). */
