@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <utility>
 #include <memory>
 #include <mutex>
@@ -32,7 +33,8 @@ struct Track
 	float gainL = 1, gainR = 1;
 	std::unique_ptr<Plug> suonatore;
 	std::unique_ptr<Plug> instrument;
-	std::array<bool, 128> sounding {};   // the instrument's notes on (let go when it is taken away)
+	std::array<uint16_t, 128> sounding {};   // the instrument's notes on, a bit for each channel (let go at a stop, a hand-over)
+	uint16_t channelsUsed = 0;               // the channels it was given notes on
 	std::atomic<float> peak {0};         // the loudest sample since it was last asked (`level`)
 	// What is heard as its sound is chosen (`audition`): notes at their times — a chord, a strum, a bass's strings one by
 	// one, a drum groove (owner's request 2026-12-01: what suits the instrument). Set under the engine's lock (the device's
@@ -149,6 +151,10 @@ public:
 	float takePeak () { return peak.exchange (0); }
 	int heldOff () const { return skipped.load (); }
 
+	/** Every note let go in every instrument at the next block — a stop, a pause, a play from a place (Lily#'s request 9,
+	 *  2026-12-02: after Stop, a VST3 sound rang on for ever). Suonatore lets its own notes go itself (Player::silence). */
+	void letGoAll () { letGo.store (true); }
+
 private:
 	void renderBlock (float* out, int frames);
 
@@ -157,6 +163,8 @@ private:
 	double rate = 48000;
 	std::atomic<float> peak {0};
 	std::atomic<int> skipped {0};
+	std::atomic<bool> letGo {false};
+	bool wasPlaying = false;   // (the device's thread's: the block before played)
 	std::atomic<float> masterL {1}, masterR {1};
 };
 

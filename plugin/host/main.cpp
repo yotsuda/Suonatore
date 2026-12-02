@@ -317,8 +317,12 @@ public:
 		    line.find ("\"cmd\":\"pause\"") == std::string::npos && line.find ("\"cmd\":\"stop\"") == std::string::npos)
 			return false;
 		Value m;
-		if (!json::parse (line, m))
-			return false;
+		return json::parse (line, m) && transport (m);
+	}
+
+	/** The transport's command; false: not one. */
+	bool transport (const Value& m)
+	{
 		const std::string cmd = m["cmd"].str ();
 		const double q = m["q"].num ();
 		const double to = m["to"].isNumber () ? m["to"].number : -1;
@@ -333,6 +337,9 @@ public:
 			engine.transport.stop ();
 		else
 			return false;
+		// (every instrument's notes let go — Engine::letGoAll; not for the loop's range changed as it plays on)
+		if (cmd != "loop")
+			engine.letGoAll ();
 		return true;
 	}
 
@@ -346,21 +353,14 @@ public:
 			return;
 		}
 		const std::string cmd = m["cmd"].str ();
-		const double q = m["q"].num ();
-		const double to = m["to"].isNumber () ? m["to"].number : -1;
-		const bool repeat = m["repeat"].isBool () && m["repeat"].boolean;
 		if (cmd == "open")
 			open (m);
 		else if (cmd == "song")
 			song (m);
-		else if (cmd == "play")
-			engine.transport.play (q, to, repeat);
-		else if (cmd == "loop")
-			engine.transport.loop (q, to, repeat);
-		else if (cmd == "pause")
-			engine.transport.pause ();
-		else if (cmd == "stop")
-			engine.transport.stop ();
+		else if (transport (m))
+		{
+			// (one the reader's pre-check let by)
+		}
 		else if (cmd == "assign")
 			assign (m["part"].str (), m["plugin"].str (), m["uid"].str (), m["sound"].str (), m["preset"].str (), m["presetName"].str (),
 			        !m["show"].isBool () || m["show"].boolean);
@@ -689,6 +689,7 @@ private:
 						old = std::move (t->instrument);
 						t->instrument = std::move (next);
 						t->sounding = {};
+						t->channelsUsed = 0;
 						t->handing = t->instrument && playing;
 						t->handedOffs = false;
 						t->handSpent = 0;

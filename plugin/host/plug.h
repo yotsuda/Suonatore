@@ -107,7 +107,9 @@ private:
 	Steinberg::IPtr<Steinberg::Vst::IEditController> edit;
 	Steinberg::Vst::HostProcessData data;
 	Steinberg::Vst::ProcessContext context {};
-	Steinberg::Vst::EventList inEvents, outEvents;
+	// (the SDK's own 50 a block: a busy block's last events — a note's end among them — were dropped, the note held for ever;
+	// Lily#'s request 9, 2026-12-02)
+	Steinberg::Vst::EventList inEvents {1024}, outEvents {1024};
 	Steinberg::Vst::ParameterChanges inParams {64};
 	Steinberg::Vst::ParameterChangeTransfer fromWindow {4096};
 	std::vector<Steinberg::Vst::ParamID> ccParam;   // by channel × controller number (kNoParamId: none)

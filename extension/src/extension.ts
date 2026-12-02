@@ -53,7 +53,12 @@ let session: Session | undefined;
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
     const out = vscode.window.createOutputChannel('Suonatore');
     context.subscriptions.push(out);
-    const log = (s: string) => out.appendLine(s);
+    // (each line with its time, to the ms: put beside Lily#'s log when a report comes — Lily#'s request 9, 2026-12-02)
+    const log = (s: string) => {
+        const d = new Date();
+        const two = (n: number) => String(n).padStart(2, '0');
+        out.appendLine(`${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0')} ${s}`);
+    };
 
     // (the steps' Markdown files an earlier build wrote for a preview: the steps have a panel now, and write none)
     for (const daw of ['cubase', 'reaper']) {

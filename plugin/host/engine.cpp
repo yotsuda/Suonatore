@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstmidicontrollers.h"
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -39,6 +40,10 @@ void Engine::renderBlock (float* out, int n)
 		skipped.fetch_add (1);
 		return;   // (held on: one block of silence)
 	}
+	// Everything let go in every instrument: asked (a stop, a pause, a play from a place), or the score stopped by itself.
+	const bool stopped = wasPlaying && !t.playing;
+	wasPlaying = t.playing;
+	const bool lettingGo = letGo.exchange (false) || stopped;
 	for (auto& track : tracks)
 	{
 		Plug* s = track->suonatore.get ();
@@ -64,21 +69,36 @@ void Engine::renderBlock (float* out, int n)
 					track->traceSteps.push_back ({track->trace.size (), what, peak, before});
 			};
 			auto channelOf =[&] (int16 ch) { return static_cast<int16> (ch == track->channel ? 0 : ch); };
-			// Just handed over: the notes it sounds unheard let go (their ends in the sound font's)
-			if (track->handedOffs)
+			// Its notes on let go, on their own channels, before this block's: just handed over (the notes it sounded unheard —
+			// their ends in the sound font's), or everything let go. At a stop the pedal up too, and all notes and sounds off
+			// for whatever it holds that it was not told by a note (not as it plays on from a place: the new notes at the
+			// block's start might be cut — a parameter's change and a note at one sample come in no order).
+			if (lettingGo || track->handedOffs)
 			{
 				track->handedOffs = false;
 				for (int k = 0; k < 128; ++k)
-					if (track->sounding[k])
-					{
-						Event e {};
-						e.type = Event::kNoteOffEvent;
-						e.noteOff.channel = 0;
-						e.noteOff.pitch = static_cast<int16> (k);
-						e.noteOff.noteId = -1;
-						to.addEvent (e);
-						track->sounding[k] = false;
-					}
+					for (int16 ch = 0; ch < 16 && track->sounding[k]; ++ch)
+						if (track->sounding[k] & (1u << ch))
+						{
+							Event e {};
+							e.type = Event::kNoteOffEvent;
+							e.noteOff.channel = ch;
+							e.noteOff.pitch = static_cast<int16> (k);
+							e.noteOff.noteId = -1;
+							to.addEvent (e);
+							track->sounding[k] = static_cast<uint16_t> (track->sounding[k] & ~(1u << ch));
+						}
+				if (lettingGo)
+					for (int ch = 0; ch < 16; ++ch)
+						if (track->channelsUsed & (1u << ch))
+						{
+							inst->controller (ch, kCtrlSustainOnOff, 0, 0);
+							if (!t.playing)
+							{
+								inst->controller (ch, kCtrlAllNotesOff, 0, 0);
+								inst->controller (ch, kCtrlAllSoundsOff, 0, 0);
+							}
+						}
 			}
 			for (int32 i = 0; i < from.getEventCount (); ++i)
 			{
@@ -88,15 +108,18 @@ void Engine::renderBlock (float* out, int n)
 				if (e.type == Event::kNoteOnEvent)
 				{
 					e.noteOn.channel = channelOf (e.noteOn.channel);
-					track->sounding[e.noteOn.pitch & 127] = true;
-					to.addEvent (e);
+					if (to.addEvent (e) == kResultTrue)
+					{
+						track->sounding[e.noteOn.pitch & 127] |= static_cast<uint16_t> (1u << (e.noteOn.channel & 15));
+						track->channelsUsed |= static_cast<uint16_t> (1u << (e.noteOn.channel & 15));
+					}
 					traced (e.sampleOffset, 1, e.noteOn.channel, e.noteOn.pitch, static_cast<int> (std::lround (e.noteOn.velocity * 127)));
 				}
 				else if (e.type == Event::kNoteOffEvent)
 				{
 					e.noteOff.channel = channelOf (e.noteOff.channel);
-					track->sounding[e.noteOff.pitch & 127] = false;
-					to.addEvent (e);
+					if (to.addEvent (e) == kResultTrue)
+						track->sounding[e.noteOff.pitch & 127] = static_cast<uint16_t> (track->sounding[e.noteOff.pitch & 127] & ~(1u << (e.noteOff.channel & 15)));
 					traced (e.sampleOffset, 0, e.noteOff.channel, e.noteOff.pitch, 0);
 				}
 				else if (e.type == Event::kLegacyMIDICCOutEvent)

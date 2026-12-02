@@ -290,10 +290,11 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             name: 'Suonatore',
             // (no mixer of its own: it plays as the preview's mixer is set — the preview says so above its faders)
             followsPreviewMixer: true,
-            play: (q, to, repeat) => h.send({ cmd: 'play', q, to: to ?? null, repeat: repeat === true }),
-            loop: (q, to, repeat) => h.send({ cmd: 'loop', q, to, repeat }),
-            pause: () => h.send({ cmd: 'pause' }),
-            stop: () => h.send({ cmd: 'stop' }),
+            // (each told in the log: Lily#'s request 9, 2026-12-02)
+            play: (q, to, repeat) => { log(`player: play ${q}${to != null ? ` to ${to}` : ''}${repeat ? ' repeat' : ''}`); h.send({ cmd: 'play', q, to: to ?? null, repeat: repeat === true }); },
+            loop: (q, to, repeat) => { log(`player: loop ${q}${to != null ? ` to ${to}` : ''}${repeat ? ' repeat' : ''}`); h.send({ cmd: 'loop', q, to, repeat }); },
+            pause: () => { log('player: pause'); h.send({ cmd: 'pause' }); },
+            stop: () => { log('player: stop'); h.send({ cmd: 'stop' }); },
         });
         // (the song may be the text before the step key's change: a part a step gives its sound is left to it)
         r.loads = applySounds(r, song, new Set(coming.keys()), progress).catch(e => log(`host: the sounds — ${e instanceof Error ? e.message : String(e)}`));
