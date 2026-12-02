@@ -359,6 +359,7 @@ public:
 					{
 						t->audition = plan;
 						t->auditionNew = true;
+						t->probeVelocity = static_cast<float> (std::clamp (m["probe"].num (0.75), 0.01, 1.0));
 					}
 			});
 		}
@@ -399,13 +400,15 @@ public:
 						t->traceOns.reserve (64);
 						t->traceEvents.clear ();
 						t->traceEvents.reserve (4096);
+						t->traceSteps.clear ();
+						t->traceSteps.reserve (512);
 						t->traceLeft = blocks;
 					}
 			});
 		}
 		else if (cmd == "traceGet")
 		{
-			std::string peaks, ons, wall, events;
+			std::string peaks, ons, wall, events, steps;
 			engine.with ([&] (auto& tracks) {
 				for (auto& t : tracks)
 					if (t->part == m["part"].str ())
@@ -430,13 +433,21 @@ public:
 							std::snprintf (b, sizeof b, "%s%.5f", i ? "," : "", t->trace[i]);
 							peaks += b;
 						}
+						// What the audition decided: [block, what, peak, the block before's].
+						for (size_t i = 0; i < t->traceSteps.size (); ++i)
+						{
+							const auto& s = t->traceSteps[i];
+							char b[80];
+							std::snprintf (b, sizeof b, "%s[%zu,%d,%.5f,%.5f]", i ? "," : "", s.block, s.what, s.peak, s.before);
+							steps += b;
+						}
 						for (size_t i = 0; i < t->traceOns.size (); ++i)
 							ons += std::string (i ? "," : "") + "[" + std::to_string (t->traceOns[i].first) + "," + std::to_string (t->traceOns[i].second) + "]";
 					}
 			});
 			char head[96];
 			std::snprintf (head, sizeof head, "{\"event\":\"trace\",\"blockMs\":%.4f,\"heldOff\":%d,", 1000.0 * Engine::Block / engine.sampleRate (), engine.heldOff ());
-			say (std::string (head) + "\"peaks\":[" + peaks + "],\"ons\":[" + ons + "],\"wall\":[" + wall + "],\"events\":[" + events + "]}");
+			say (std::string (head) + "\"peaks\":[" + peaks + "],\"ons\":[" + ons + "],\"wall\":[" + wall + "],\"events\":[" + events + "],\"steps\":[" + steps + "]}");
 		}
 		else if (cmd == "scanStep")
 			scanStep (m["part"].str (), m["ms"].num (10000), !(m["down"].isBool () && !m["down"].boolean));

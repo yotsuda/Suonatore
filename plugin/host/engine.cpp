@@ -41,7 +41,7 @@ void Engine::renderBlock (float* out, int n)
 			continue;
 		s->process (t, rate, n);
 		Plug* sound = s;
-		bool probing = false;   // (the soft notes struck in this block: its output shut)
+		bool probing = false;   // (the unheard notes struck in this block: its output shut)
 		if (Plug* inst = track->instrument.get ())
 		{
 			// Suonatore's MIDI to the instrument: the part's own channel to the first (one part to an instrument), a channel an
@@ -53,7 +53,11 @@ void Engine::renderBlock (float* out, int n)
 				if (tracing && track->traceEvents.size () < track->traceEvents.capacity ())
 					track->traceEvents.push_back ({track->trace.size (), offset, kind, channel, d1, d2});
 			};
-			auto channelOf = [&] (int16 ch) { return static_cast<int16> (ch == track->channel ? 0 : ch); };
+			auto step = [&] (int what, float peak, float before) {
+				if (track->traceLeft > 0 && track->traceSteps.size () < track->traceSteps.capacity ())
+					track->traceSteps.push_back ({track->trace.size (), what, peak, before});
+			};
+			auto channelOf =[&] (int16 ch) { return static_cast<int16> (ch == track->channel ? 0 : ch); };
 			for (int32 i = 0; i < from.getEventCount (); ++i)
 			{
 				Event e {};
@@ -113,6 +117,8 @@ void Engine::renderBlock (float* out, int n)
 				track->quietPeak = track->lastPeak;
 				// (the sound before still heard: not judged — its ringing is no measure of the new one, see AuditionQuiet)
 				track->auditionHeard = track->quietPeak > Track::AuditionQuiet;
+				if (track->auditionHeard)
+					step (5, track->quietPeak, 0);
 			}
 			if (track->letGoNext)
 			{
@@ -132,6 +138,7 @@ void Engine::renderBlock (float* out, int n)
 						next = std::min (next, a.atMs);
 				if (track->auditionPos > first / 1000.0 * rate && track->auditionPos + n > next / 1000.0 * rate)
 				{
+					step (4, track->lastPeak, track->quietPeak);
 					letGo ();
 					++track->auditionTries;
 					track->auditionReady = false;
@@ -146,7 +153,7 @@ void Engine::renderBlock (float* out, int n)
 			// for each kit and surely for each PC (struck at once, its first beat came 165–245 ms late or not within 250 ms;
 			// 300 ms after the load, a quarter of the kits were still silent; 1200 ms, none; HALion's first note 165–190 ms late,
 			// 2026-12-01). A fixed wait was too long for most and too short for some: the owner heard the wait, and now and then
-			// a first beat lost. So the plan's first notes are struck softly with the part's output shut (unheard) and the
+			// a first beat lost. So the plan's first notes are struck with the part's output shut (unheard) and the
 			// instrument's own output watched: answered at once, it is ready — they are let go, the output opened, and the plan
 			// played from its top; else let go and struck again a moment later. Given up after ProbeGiveUpS: played as it is.
 			if (!track->audition.empty () && !track->auditionReady)
@@ -164,9 +171,10 @@ void Engine::renderBlock (float* out, int n)
 						first = std::min (first, a.atMs);
 					for (auto& a : track->audition)
 						if (a.atMs == first)
-							note (true, a.key, 0, Track::ProbeVelocity);
+							note (true, a.key, 0, track->probeVelocity);
 					track->probeOn = true;
 					track->probeAge = 0;
+					step (0, track->lastPeak, 0);
 				}
 			}
 			else if (!track->audition.empty ())
@@ -199,9 +207,8 @@ void Engine::renderBlock (float* out, int n)
 				to.addEvent (heard[i]);
 			inst->process (t, rate, n);
 			sound = inst;
-			// The soft notes answered: the instrument's own output (the strip's fader aside) rising over the block before — the
-			// sound before, or an earlier soft note, ringing out is no answer (owner's report 2026-12-02: a kit's first beat lost,
-			// the kit before still ringing, judged heard).
+			// The unheard notes answered: the instrument's own output (the strip's fader aside) rising — the sound before ringing
+			// out is no answer (owner's report 2026-12-02: a kit's first beat lost, the kit before still ringing, judged heard).
 			float pk = 0;
 			if (const float* il = inst->left (); il && inst->right ())
 			{
@@ -215,14 +222,18 @@ void Engine::renderBlock (float* out, int n)
 			if (probing)
 			{
 				track->probeSpent += n;
-				if (track->probeOn && pk > std::max (Track::AuditionSilence, Track::AuditionRise * track->lastPeak))
+				// (rising over the block before; or over what rang before the notes were first struck — an earlier strike ringing
+				// on, a pad's long release, sounds all the same: Xtraction answered only on its 13th strike, 2026-12-02)
+				if (track->probeOn && pk > std::max (Track::AuditionSilence, Track::AuditionRise * std::min (track->lastPeak, track->quietPeak)))
 				{
-					track->auditionReady = true;   // (the soft notes let go, and the plan's first struck, in the next block)
+					track->auditionReady = true;   // (the unheard notes let go, and the plan's first struck, in the next block)
 					track->auditionPos = 0;
 					track->letGoNext = true;
+					step (1, pk, track->lastPeak);
 				}
 				else if (track->probeOn && (track->probeAge += n) >= Track::ProbeAnswerS * rate)
 				{
+					step (2, pk, track->lastPeak);
 					track->probeOn = false;
 					track->probeWait = Track::ProbeAgainS * rate;
 					track->letGoNext = true;
@@ -231,6 +242,7 @@ void Engine::renderBlock (float* out, int n)
 				{
 					track->auditionReady = true;
 					track->auditionHeard = true;   // (given up: played as it is, not judged again)
+					step (3, pk, track->lastPeak);
 					track->auditionPos = 0;
 					track->letGoNext = true;
 				}
@@ -239,7 +251,7 @@ void Engine::renderBlock (float* out, int n)
 		}
 		const bool ringing = track->auditionRing > 0 && !t.playing;
 		track->auditionRing = std::max (0.0, track->auditionRing - n);
-		// (shut while the soft notes are struck: they are not to be heard)
+		// (shut while the unheard notes are struck: they are not to be heard)
 		if ((track->muted && !ringing) || probing)
 			continue;
 		const float* l = sound->left ();

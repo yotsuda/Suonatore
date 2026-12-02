@@ -38,18 +38,24 @@ struct Track
 	std::vector<AuditionNote> audition;
 	bool auditionNew = false;
 	double auditionPos = 0;           // samples into the plan
-	// Played once the instrument answers (engine.cpp, 2026-12-02): its first notes struck softly (ProbeVelocity) with the
-	// part's output shut; answered within ProbeAnswerS — its output above −100 dB and twice the block before's — it is ready;
-	// else let go, and struck again ProbeAgainS later; after ProbeGiveUpS, played as it is (HALion given a sound while open
-	// took over 6 s to sound it, 2026-12-01).
-	static constexpr float ProbeVelocity = 0.15f;
+	// Played once the instrument answers (engine.cpp, 2026-12-02): its first notes struck (probeVelocity) with the part's
+	// output shut; answered within ProbeAnswerS — its output above −80 dB and twice the block before's, or twice what rang
+	// before the first strike — it is ready; else let go, and struck again ProbeAgainS later; after ProbeGiveUpS, played as it
+	// is (HALion given a sound while open took over 6 s to sound it, 2026-12-01).
+	// Struck as loud as the plan's notes (they are not heard): a soft note answered by a sound's soft layer was taken as the
+	// sound ready while its loud one was still loading — HALion Sonic's YAMAHA S90ES Piano, loaded after Xtraction, then played
+	// near silent (owner's report 2026-12-02, Lab drive-lead.ps1: 0.00–0.03, alone 0.46). It took over 1.5 s to load there.
+	// A drum's softly (the audition's `probe`, VS Code's choice): a drum rings on through its note's end, and a loud unheard hit
+	// was heard on top of the first beat once the output opened (Latin House Kit's first beat 3.05, its later ones 0.76).
+	float probeVelocity = 0.75f;
 	static constexpr double ProbeAnswerS = 0.02;
 	static constexpr double ProbeAgainS = 0.04;
-	static constexpr double ProbeGiveUpS = 1.5;
-	static constexpr float AuditionSilence = 1e-5f;
+	static constexpr double ProbeGiveUpS = 5.0;
+	// (−80 dB: Groove Agent SE's Latin House Kit "answered" below −86 dB, its drums not yet loaded, and its first beat was lost)
+	static constexpr float AuditionSilence = 1e-4f;
 	static constexpr float AuditionRise = 2.0f;
 	// …and the plan's first notes heard all the same: its output, before the next notes are struck, above twice what sounded
-	// before the soft notes (one drum answering is not the kit ready — Lab 2026-12-02: Grooving Future Kit 01 answered, and
+	// before the unheard notes (one drum answering is not the kit ready — Lab 2026-12-02: Grooving Future Kit 01 answered, and
 	// its first beat was silent); else listened for again and played again, this many times at most.
 	// Not judged while the sound before still rings above −60 dB (owner's report 2026-12-02: sounds stepped through quickly
 	// were heard ta-ta-ta-ta-taa — a new sound as loud as the old one's ringing was taken as silent, and played again; Lab
@@ -59,7 +65,7 @@ struct Track
 	static constexpr double AuditionJudgeS = 0.25;
 	bool auditionHeard = false;
 	int auditionTries = 0;
-	float quietPeak = 0;                   // the instrument's loudest sample before the first soft notes
+	float quietPeak = 0;                   // the instrument's loudest sample before the first unheard notes
 	bool auditionReady = false;
 	bool probeOn = false, letGoNext = false;
 	double probeAge = 0, probeWait = 0, probeSpent = 0;   // (samples)
@@ -80,6 +86,11 @@ struct Track
 	// 1 on, 2 a controller — 130 a program change), the channel, data1, data2 (a note's velocity 0–127).
 	struct TraceEvent { size_t block; int offset, kind, channel, data1, data2; };
 	std::vector<TraceEvent> traceEvents;
+	// What the audition decided while traced (the blocks it is shut not in the trace): the trace's length then, what (0 the
+	// notes struck, 1 answered, 2 no answer, 3 given up, 4 the first beat not heard, 5 not judged: the sound before rang),
+	// the instrument's loudest sample in the block, and in the block before.
+	struct TraceStep { size_t block; int what; float peak, before; };
+	std::vector<TraceStep> traceSteps;
 };
 
 class Engine

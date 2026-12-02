@@ -12,7 +12,7 @@ import type { LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
 import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } from './stateName.ts';
-import { AFTER_LOAD_MS, auditionNotes, later, soundKind } from './audition.ts';
+import { AFTER_LOAD_MS, auditionNotes, later, probeVelocity, soundKind } from './audition.ts';
 import { presetPlugins, presetRoots, savedSounds, type SavedSound } from './soundsOnDisk.ts';
 import { isDrumHeader, soundChoices, soundValueAt, type KnownInstrument } from './soundCompletion.ts';
 import { DrumSounds } from './drumSounds.ts';
@@ -337,7 +337,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     try { attributes = soundOfState(presetComponent(await fs.promises.readFile(p.sound.file))).attributes; } catch { /* its name alone */ }
                     const read = since();
                     const kind = soundKind(p.sound.name, attributes, isDrumInstrument(inst));
-                    r.host.send({ cmd: 'audition', part: p.part, notes: later(auditionNotes(kind, auditionKey(r.song, p.part)), AFTER_LOAD_MS) });
+                    r.host.send({ cmd: 'audition', part: p.part, notes: later(auditionNotes(kind, auditionKey(r.song, p.part)), AFTER_LOAD_MS), probe: probeVelocity(kind) });
                     log(`hear: ${p.part} — ${p.value}: host ${hostReady} ms, its turn ${turn} ms, loaded ${loadedAt} ms (the host's load ${String(loaded.ms)} ms: ${loadParts(loaded)}), `
                         + `file read ${read} ms, audition sent ${since()} ms (heard ${AFTER_LOAD_MS} ms after)`);
                 }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));

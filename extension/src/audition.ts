@@ -48,6 +48,13 @@ export function soundKind(name: string, a: SoundAttributes | null, drumInstrumen
  *  quarter of Groove Agent SE's kits (Lab drive-lead.ps1) — the time is the PC's and the sound's. */
 export const AFTER_LOAD_MS = 0;
 
+/** How hard the host strikes the audition's first notes, unheard, to learn the sound is loaded (engine.h, 2026-12-02): as hard
+ *  as they will be played — a soft note answered by a soft layer still left the loud one loading (YAMAHA S90ES Piano played
+ *  near silent) — but a drum softly: it rings on through its note's end, and a loud one was heard on top of the first beat. */
+export function probeVelocity(kind: SoundKind): number {
+    return kind === 'drums' ? 0.15 : 0.75;
+}
+
 /** The notes, all `ms` later. */
 export function later(notes: AuditionNote[], ms: number): AuditionNote[] {
     return notes.map(([k, at, len]) => [k, at + ms, len]);
