@@ -10,14 +10,19 @@ const saved = new Map([
 ]);
 const instruments = [{ name: 'HALion Sonic', drum: false }, { name: 'Groove Agent SE', drum: true }];
 
-test('each instrument, then its saved sounds; a drum instrument for a drum part alone, and first there', () => {
+test('each instrument, then its saved sounds; a drum instrument for a drum part alone', () => {
     assert.deepEqual(soundChoices(instruments, saved, false).map(c => [c.value, c.detail]), [
         ['HALion Sonic', 'instrument — its sound chosen in its window'],
         ['HALion Sonic/Solo Violin', 'saved sound'],
         ['HALion Sonic/Pad', 'heard in its window'],
     ]);
-    assert.deepEqual(soundChoices(instruments, saved, true).map(c => c.value),
-        ['Groove Agent SE', 'Groove Agent SE/Brush Kit', 'HALion Sonic', 'HALion Sonic/Solo Violin', 'HALion Sonic/Pad']);
+});
+
+test('a drum part: percussion alone — the drum instruments first, then the others\' kits (owner\'s request 2026-12-02)', () => {
+    const withKit = new Map([...saved, ['halion sonic', [...saved.get('halion sonic')!, { name: 'Jazz Kit', file: 'C:\\x\\Jazz Kit.vstpreset' }]]]);
+    assert.deepEqual(soundChoices(instruments, withKit, true, new Set(['C:\\x\\Jazz Kit.vstpreset'])).map(c => c.value),
+        ['Groove Agent SE', 'Groove Agent SE/Brush Kit', 'HALion Sonic/Jazz Kit']);
+    assert.deepEqual(soundChoices(instruments, saved, true).map(c => c.value), ['Groove Agent SE', 'Groove Agent SE/Brush Kit']);   // (no kit: not offered)
 });
 
 test('the caret inside a sound\'s quotes: where the value starts, and its closing quote', () => {

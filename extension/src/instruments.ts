@@ -15,6 +15,7 @@ import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } fro
 import { AFTER_LOAD_MS, auditionNotes, later, soundKind } from './audition.ts';
 import { presetPlugins, presetRoots, savedSounds, type SavedSound } from './soundsOnDisk.ts';
 import { isDrumHeader, soundChoices, soundValueAt, type KnownInstrument } from './soundCompletion.ts';
+import { DrumSounds } from './drumSounds.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri): Promise<LinkSong>;
@@ -294,7 +295,16 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         if (!list) { list = roots.then(rs => savedSounds(plugin, rs)); sounds.set(key, list); }
         return list;
     };
-    forgetSounds = plugin => { sounds.delete(plugin.toLowerCase()); };
+    // Which saved sounds are drum kits (a drum part's completion, drumSounds.ts): read once, kept on the disk; looked over a
+    // little after the start, so the first drum part does not wait for it.
+    const drumSounds = new DrumSounds(path.join(context.globalStorageUri.fsPath, 'drum-sounds.json'));
+    forgetSounds = plugin => { sounds.delete(plugin.toLowerCase()); drumSounds.forget(); };
+    const warm = setTimeout(() => {
+        void roots.then(presetPlugins).then(async plugins => {
+            for (const plugin of plugins) { await drumSounds.drumFiles(await soundsOf(plugin)); }
+        }).catch(() => undefined);
+    }, 10000);
+    context.subscriptions.push({ dispose: () => clearTimeout(warm) });
     const pending = new Map<string, { lys: vscode.Uri; part: string; plugin: string; value: string; sound: SavedSound; at: number }>();
     let following = false;
     const follow = async () => {
@@ -379,7 +389,14 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 : (await presetPlugins(await roots)).map(name => ({ name, drum: false }));
             const saved = new Map<string, SavedSound[]>();
             await Promise.all(known.map(async i => { saved.set(i.name.toLowerCase(), await soundsOf(i.name)); }));
-            const choices = soundChoices(known, saved, header ? isDrumHeader(text.slice(header.start, header.close)) : null);
+            const drumPart = header ? isDrumHeader(text.slice(header.start, header.close)) : null;
+            const drumFiles = new Set<string>();
+            if (drumPart) {
+                for (const i of known.filter(k => !k.drum)) {
+                    for (const f of await drumSounds.drumFiles(saved.get(i.name.toLowerCase()) ?? [])) { drumFiles.add(f); }
+                }
+            }
+            const choices = soundChoices(known, saved, drumPart, drumFiles);
             const inserting = new vscode.Range(doc.positionAt(at.start), position);
             const replacing = new vscode.Range(doc.positionAt(at.start), at.close !== null ? doc.positionAt(at.close) : position);
             const items = choices.map((c, i) => {

@@ -2,7 +2,7 @@
 // chosen from the completion, without the CodeLens). Lily#'s completion writes `sound ""` and opens the popup between the quotes;
 // this lists, instrument by instrument, the instrument alone (its sound chosen in its window) and its saved sounds
 // (`PLUGIN/SOUND`, the step keys' own list — soundsOnDisk.ts). The instruments are those the host found the last time it looked,
-// else those with a folder of sounds; a drum instrument only for a drum part, and first there.
+// else those with a folder of sounds; a drum instrument only for a drum part, and a drum part percussion alone.
 
 import type { SavedSound } from './soundsOnDisk.ts';
 
@@ -12,15 +12,22 @@ export interface KnownInstrument { name: string; drum: boolean }
 /** One choice: what is written between the quotes, a word on it, an instrument alone or a sound of one. */
 export interface SoundChoice { value: string; detail: string; instrument: boolean }
 
-/** The choices, in the order shown: each instrument, then its saved sounds. `drumPart`: true — a drum part, the drum
- *  instruments first; false — none of them; null — every instrument as found (an expression map's target, of no part). */
-export function soundChoices(instruments: readonly KnownInstrument[], saved: ReadonlyMap<string, readonly SavedSound[]>, drumPart: boolean | null): SoundChoice[] {
+/** The choices, in the order shown: each instrument, then its saved sounds. `drumPart`: true — a drum part, percussion
+ *  alone (owner's request 2026-12-02): the drum instruments, first, and of the others their drum kits (`drumFiles`, from
+ *  drumSounds.ts), not the instrument alone; false — no drum instrument; null — every instrument as found (an expression
+ *  map's target, of no part). */
+export function soundChoices(instruments: readonly KnownInstrument[], saved: ReadonlyMap<string, readonly SavedSound[]>, drumPart: boolean | null,
+    drumFiles: ReadonlySet<string> = new Set()): SoundChoice[] {
     const offered = instruments.filter(i => drumPart !== false || !i.drum);
     if (drumPart === true) { offered.sort((a, b) => Number(b.drum) - Number(a.drum)); }
     const out: SoundChoice[] = [];
     for (const inst of offered) {
-        out.push({ value: inst.name, detail: inst.drum ? 'drum instrument — its sound chosen in its window' : 'instrument — its sound chosen in its window', instrument: true });
+        const kitsOnly = drumPart === true && !inst.drum;
+        if (!kitsOnly) {
+            out.push({ value: inst.name, detail: inst.drum ? 'drum instrument — its sound chosen in its window' : 'instrument — its sound chosen in its window', instrument: true });
+        }
         for (const s of saved.get(inst.name.toLowerCase()) ?? []) {
+            if (kitsOnly && !drumFiles.has(s.file)) { continue; }
             out.push({ value: `${inst.name}/${s.name}`, detail: /[\\/]Heard[\\/]/i.test(s.file) ? 'heard in its window' : 'saved sound', instrument: false });
         }
     }
