@@ -273,8 +273,8 @@ otInFront を返し、拡張は「窓（タイトルバー）をクリックす�
 - 網: `host.test.ts`（ホストを起こさないこと）・Lily# の `auditionCore.test.ts`・`StepRequestTests.TheAudition_NamesThePartAndItsVst3Sound`。
 - **カーソルが `sound "…"` に乗ると、その音色を鳴らす**（同日・オーナー「midiInstrument と sound にカーソルが移ったときは、その現在設定
   されている音を鳴らして」）: Lily# の `hearSound(lys, part, sound)`。条件は `audition` と同じ（ホストが起きていて、その音色を渡し済み）。
-  鳴らし方は送りキーの試し弾きと同じ（`soundKind`・`auditionNotes`）だが、読み込み済みなので `AFTER_LOAD_MS` を待たない。だめなら Lily# が
-  パートの midiInstrument（無ければ instrument）の音をサウンドフォントで。
+  鳴らし方は送りキーの試し弾きと同じ（`soundKind`・`auditionNotes`）だが、読み込み済みなので `AFTER_LOAD_MS` を待たない。だめなら何も鳴らさない
+  （オーナー「ホストが起きていないときに midiInstrument の音が鳴るのは不自然」→「鳴らさない」）。
 - まだ: オーナーの耳（遅れ・HALion の最初の音）。プレビューを開いていないときは今までどおり鳴らない（Lily# の試聴はプレビューが要る）。
 
 ## 5. まだ決めないこと
