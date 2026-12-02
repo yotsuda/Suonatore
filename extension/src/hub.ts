@@ -4,8 +4,9 @@
 // No sockets and no VS Code here: a connection is what can send and close.
 
 import { timingSafeEqual } from 'node:crypto';
-import type { LinkHeard, LinkPart, LinkSong, SongSource } from './lily.ts';
+import type { LinkHeard, LinkPart, LinkRecording, LinkSong, SongSource } from './lily.ts';
 import { expressionOf } from './expression.ts';
+import { onRecording, RECORDING_TRACK, recordingTiming } from './host.ts';
 import { PROTOCOL, type Message } from './protocol.ts';
 
 export const SERVER = { name: 'Suonatore', version: '0.0.1' };
@@ -69,7 +70,8 @@ export class Hub {
     /** The sound font the plugins play the parts through (Lily#'s preview's); undefined: none to tell. */
     soundFont: () => string | undefined = () => undefined;
     /** The voices of a song as audio (Lily#'s stems): each a WAV and the score's second it starts at. */
-    voices: (path: string, score: string | null) => Promise<Voice[]> = async () => [];
+    /** `onRecording`: on the recording's seconds (a score with one, for Suonatore's own player), else the score's. */
+    voices: (path: string, score: string | null, onRecording: boolean) => Promise<Voice[]> = async () => [];
     /** Voices being fetched, as songs are (the latest wins). */
     private readonly fetchingVoices = new Map<string, { again: boolean }>();
     /** The voices a voice track has been given, by the song's key and the part it sings: their instrument tracks in
@@ -78,6 +80,12 @@ export class Hub {
     /** What the preview's mixer hears over a song (Lily#'s heard(); undefined: no preview of it open) — for Suonatore's own
      *  player alone, which has no mixer of its own (Lily#'s request 1, 2026-12-02); a DAW's mixer is the DAW's. */
     heard: (path: string, score: string | null) => Promise<LinkHeard | undefined> = async () => undefined;
+    /** A score's recording as the preview plays it (Lily#'s recording(); undefined: on the score's tempo) — for Suonatore's own
+     *  player alone (Lily#'s request 11, 2026-12-03): its tracks on the recording's bars, the recording heard on a track of
+     *  its own, the voices on its seconds. A DAW plays the score's tempo. */
+    recording: (path: string, score: string | null) => Promise<LinkRecording | undefined> = async () => undefined;
+    /** The recording's timing each song's own player's tracks were last told (its voices placed by it). */
+    private readonly timings = new Map<string, string>();
 
     private readonly songs: SongSource;
     private readonly token: string;
@@ -186,10 +194,29 @@ export class Hub {
                 state.again = false;
                 const first = [...this.peers].find(p => p.track && isVoice(p.track) && songKey(p.track) === key);
                 if (!first) { return; }
-                let voices: Voice[] = [], problem: string | undefined;
-                try { voices = await this.voices(first.track!.path, first.track!.score); } catch (e) { problem = e instanceof Error ? e.message : String(e); }
+                const { path, score } = first.track!;
+                const own = (p: Peer) => p.plugin?.host.name === OWN_HOST;
+                const voicePeers = [...this.peers].filter(p => p.track && isVoice(p.track) && songKey(p.track) === key);
+                // Suonatore's own player on a recording's bars: its voices on the recording's seconds, placed on its map
+                // (the recording's second less the shift); a DAW's on the score's.
+                let timing: ReturnType<typeof recordingTiming>;
+                if (voicePeers.some(own)) {
+                    try { const r = await this.recording(path, score); timing = r ? recordingTiming(r.Bars) : undefined; } catch { timing = undefined; }
+                }
+                const fetch = async (onRec: boolean): Promise<{ voices: Voice[]; problem?: string }> => {
+                    try {
+                        const v = await this.voices(path, score, onRec);
+                        return { voices: onRec && timing ? v.map(x => ({ ...x, at: x.at - timing!.shift })) : v };
+                    } catch (e) { return { voices: [], problem: e instanceof Error ? e.message : String(e) }; }
+                };
+                const onRec = timing ? await fetch(true) : undefined;
+                const onScore = voicePeers.some(p => !own(p) || !timing) ? await fetch(false) : undefined;
                 let heardChanged = false;
+                // (the tracks as they are now; one come meanwhile is told after its own hello)
                 for (const peer of [...this.peers].filter(p => p.track && isVoice(p.track) && songKey(p.track) === key)) {
+                    const told = (own(peer) && onRec) || onScore;
+                    if (!told) { continue; }
+                    const { voices, problem } = told;
                     const name = voiceOf(peer.track!);
                     const v = voices.find(x => x.name === name);
                     const heardKey = `${key}\n${name}`;
@@ -235,23 +262,45 @@ export class Hub {
                 } catch (e) {
                     song = { Error: e instanceof Error ? e.message : String(e) } as LinkSong;
                 }
-                let heard: LinkHeard | undefined;
+                let heard: LinkHeard | undefined, recording: LinkRecording | undefined;
                 if (!song.Error && peers.some(p => p.plugin?.host.name === OWN_HOST)) {
                     try { heard = await this.heard(path, score); } catch (e) { this.log(`what the preview hears: ${e instanceof Error ? e.message : String(e)}`); }
+                    try { recording = await this.recording(path, score); } catch (e) { this.log(`the recording: ${e instanceof Error ? e.message : String(e)}`); }
                 }
+                // Suonatore's own player on the recording's bars (Lily#'s request 11): its map theirs, the notes' quarters kept.
+                const own = song.Error ? song : onRecording(song, recording);
+                const timing = recording ? recordingTiming(recording.Bars) : undefined;
                 // The tracks as they are now: one may have gone, or said hello for another file, meanwhile.
-                for (const peer of [...this.peers].filter(p => p.track && songKey(p.track) === key)) { this.tell(peer, song, heard); }
+                for (const peer of [...this.peers].filter(p => p.track && songKey(p.track) === key)) {
+                    if (peer.plugin?.host.name === OWN_HOST) { this.tell(peer, own, heard, recording, timing?.shift); } else { this.tell(peer, song); }
+                }
+                // Another timing: the own player's voices placed anew on it.
+                const timingText = JSON.stringify(timing ?? null);
+                if (peers.some(p => p.plugin?.host.name === OWN_HOST) && !song.Error && (this.timings.get(key) ?? 'null') !== timingText) {
+                    this.timings.set(key, timingText);
+                    if ([...this.peers].some(p => p.track && isVoice(p.track) && songKey(p.track) === key)) { void this.refreshVoices(key); }
+                }
             } while (state.again);
         } finally {
             this.fetching.delete(key);
         }
     }
 
-    private tell(peer: Peer, song: LinkSong, heard?: LinkHeard): void {
+    private tell(peer: Peer, song: LinkSong, heard?: LinkHeard, recording?: LinkRecording, shift?: number): void {
         if (song.Error) { this.status(peer, 'error', song.Error); return; }
         const tempo = tempoMessage(song), tempoText = JSON.stringify(tempo);
         if (tempoText !== peer.lastTempo) { peer.conn.send(tempo); peer.lastTempo = tempoText; }
         if (isVoice(peer.track!)) { return; }   // (its voice comes from refreshVoices)
+        // The recording's track (Suonatore's own player): its WAV, its 0 the recording's — on the map, less the shift. None
+        // heard: the host mutes the track (host.ts songMessage).
+        if (peer.track!.part === RECORDING_TRACK) {
+            if (recording?.File && shift !== undefined) {
+                const text = JSON.stringify({ file: recording.File, at: -shift });
+                if (text !== peer.lastAudio) { peer.conn.send({ type: 'audio', version: ++peer.version, file: recording.File, at: -shift }); peer.lastAudio = text; }
+            }
+            this.status(peer, 'ok', '');
+            return;
+        }
         const part = song.Parts.find(p => p.Name === peer.track!.part);
         if (!part) {
             this.status(peer, 'noPart', `${peer.track!.part}: no such part in this song (${song.Parts.map(p => p.Name).join(', ') || 'none'})`);

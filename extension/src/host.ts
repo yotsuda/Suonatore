@@ -5,7 +5,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { LinkHeard, LinkHeardLine, LinkPart, LinkSong } from './lily.ts';
+import type { LinkHeard, LinkHeardLine, LinkPart, LinkRecording, LinkSong } from './lily.ts';
 
 export interface HostEvent { event: string; [key: string]: unknown }
 export interface Instrument { path: string; uid: string; name: string; vendor: string; categories?: string }
@@ -58,9 +58,39 @@ export interface HostTrack { name: string; muted: boolean; volume: number; pan: 
  *  line over them all (`score`). `heard`: what the preview's mixer hears (Lily#'s request 1, 2026-12-02 — the host has no
  *  mixer of its own: a line switched there, a fader not saved, a mix tried, heard here as there), in place of the score's mix;
  *  the score's line off, every track silent (an audition still heard, engine.h). */
-export function songMessage(song: LinkSong, heard?: LinkHeard | null): {
+/** The recording's track in Suonatore's own player (no part is named so: Lily#'s names have no parentheses but ` (chords)`). */
+export const RECORDING_TRACK = '(recording)';
+
+/** A score played on its recording's bars (Lily#'s request 11, 2026-12-03) as a tempo map: a bar's quarters over its seconds,
+ *  from the first bar line on, the first bar's speed back to 0 and the last's on past the end — a straight line between two
+ *  bar lines is a tempo held through the bar. `shift`: the recording's second at the map's 0 (the recording's second of a
+ *  place is the map's plus it). Undefined: no speed to take (fewer than two bar lines, or a bar of no time). */
+export function recordingTiming(bars: readonly { Q: number; T: number }[]): { tempo: { Q: number; Bpm: number }[]; shift: number } | undefined {
+    const b = [...bars].filter(x => Number.isFinite(x.Q) && Number.isFinite(x.T)).sort((x, y) => x.Q - y.Q);
+    const tempo: { Q: number; Bpm: number }[] = [];
+    for (let i = 0; i + 1 < b.length; i++) {
+        const dq = b[i + 1].Q - b[i].Q, dt = b[i + 1].T - b[i].T;
+        if (dq <= 0) { continue; }
+        if (dt <= 0) { return undefined; }
+        const bpm = 60 * dq / dt;
+        if (tempo.length === 0) { tempo.push({ Q: 0, Bpm: bpm }); }
+        if (b[i].Q > 0 && tempo[tempo.length - 1].Bpm !== bpm) { tempo.push({ Q: b[i].Q, Bpm: bpm }); }
+    }
+    if (tempo.length === 0) { return undefined; }
+    return { tempo, shift: b[0].T - b[0].Q * 60 / tempo[0].Bpm };
+}
+
+/** The song on its recording's bars: its tempo map theirs (the notes keep their quarters; the host's transport and its
+ *  plugins' maps place them in the recording's seconds). As it is without a recording, or one with no speed to take. */
+export function onRecording(song: LinkSong, recording: LinkRecording | null | undefined): LinkSong {
+    const timing = recording ? recordingTiming(recording.Bars) : undefined;
+    return timing ? { ...song, Tempo: timing.tempo, TempoKey: `${song.TempoKey}\nrecording` } : song;
+}
+
+export function songMessage(song: LinkSong, heard?: LinkHeard | null, recording?: LinkRecording | null): {
     tempo: [number, number][]; meters: [number, number, number][]; end: number; parts: HostTrack[]; master: { volume: number; pan: number };
 } {
+    song = onRecording(song, recording);
     const mix = song.Mix;
     const line = (kind: string, track: string | null) => mix.find(l => l.Kind === kind && (track === null || l.Track === track));
     const strip = (l: ReturnType<typeof line>) => ({ volume: l?.Volume ?? 0, pan: l?.Pan ?? 0 });
@@ -83,6 +113,10 @@ export function songMessage(song: LinkSong, heard?: LinkHeard | null): {
             const voice = line('voice', p.Name);
             parts.push({ name: `${p.Name}${VOICE_TRACK}`, muted: voice?.On === false, ...strip(voice), channel: p.Channel });
         }
+    }
+    // The recording heard with them, as the preview has its line (its WAV given its track by the hub)
+    if (recording && recordingTiming(recording.Bars)) {
+        parts.push({ name: RECORDING_TRACK, muted: allOff || !recording.On || recording.Volume === null || !recording.File, volume: recording.Volume ?? 0, pan: recording.Pan, channel: 0 });
     }
     return {
         tempo: song.Tempo.map(t => [t.Q, t.Bpm]),

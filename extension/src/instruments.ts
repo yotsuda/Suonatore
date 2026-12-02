@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Host, hostProgram, instrumentsFor, isDrumInstrument, isDrumPart, isOffered, rigFolder, shadowCopy, songMessage, type HostEvent, type Instrument } from './host.ts';
-import type { LinkHeard, LinkSong } from './lily.ts';
+import type { LinkHeard, LinkRecording, LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
 import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } from './stateName.ts';
@@ -23,6 +23,8 @@ export interface InstrumentsApi {
     /** What the preview's mixer hears, and when it changes (Lily#'s request 1, 2026-12-02; absent in a Lily# before it). */
     heard?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkHeard | undefined>;
     onDidChangeHeard?: vscode.Event<vscode.Uri>;
+    /** A score's recording as the preview plays it (Lily#'s request 11, 2026-12-03; absent in a Lily# before it). */
+    recording?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkRecording | undefined>;
     /** The score the preview of the .lys shows ('' the first, undefined no preview), and when another is chosen or a preview
      *  opens (Lily#'s request 6, 2026-12-02; absent in a Lily# before it). */
     shownScore?(lys: vscode.Uri): string | undefined;
@@ -116,6 +118,16 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
      *  Lily# before it — and the host plays by the score's mix. */
     const heardIn = async (uri: vscode.Uri, score: string | null): Promise<LinkHeard | undefined> => {
         try { return await api.heard?.(uri, scoreOption(score)); } catch (e) { log(`host: what the preview hears — ${e instanceof Error ? e.message : String(e)}`); return undefined; }
+    };
+    /** The score's recording (Lily#'s request 11, 2026-12-03): the host plays on its bars, and plays it; undefined — on the
+     *  score's tempo. */
+    const recordingIn = async (uri: vscode.Uri, score: string | null): Promise<LinkRecording | undefined> => {
+        try { return await api.recording?.(uri, scoreOption(score)); } catch (e) { log(`host: the recording — ${e instanceof Error ? e.message : String(e)}`); return undefined; }
+    };
+    /** The song as the host takes it: by what the preview hears, on the recording's bars. */
+    const hostSong = async (uri: vscode.Uri, score: string | null, song: LinkSong) => {
+        const [heard, recording] = await Promise.all([heardIn(uri, score), recordingIn(uri, score)]);
+        return songMessage(song, heard, recording);
     };
     /** The score the host plays: the one the preview shows (Lily#'s request 6, 2026-12-02 — owner's report: an English score's
      *  Play sang the first score's Japanese words); null the first, as with no preview. */
@@ -262,7 +274,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         const score = shownScore(uri);
         const song = await api.song(uri, scoreOption(score));
         if (song.Error) { throw new Error(`Suonatore: the score has errors — ${song.Error}`); }
-        const heard = await heardIn(uri, score);
+        const message = await hostSong(uri, score, song);
         const h = new Host(shadowCopy(program, path.join(context.globalStorageUri.fsPath, 'host')), bundle, log);
         h.onEvent = (e: HostEvent) => {
             if (e.event === 'editorClosed' && running?.host === h) { void reflectWindow(running, String(e.part), String(e.state)).catch(err => log(`host: ${String(err)}`)); }
@@ -277,7 +289,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         try {
             const ready = await h.ready;
             log(`host: ${String(ready.sampleRate)} Hz, blocks of ${String(ready.block)}, ${String(ready.latencyMs)} ms to the speakers`);
-            await h.ask({ cmd: 'open', lys: uri.fsPath, score, rig: rigFolder(uri.fsPath), ...songMessage(song, heard) }, 'opened');
+            await h.ask({ cmd: 'open', lys: uri.fsPath, score, rig: rigFolder(uri.fsPath), ...message }, 'opened');
         } catch (e) {
             h.dispose();
             throw new Error(`Suonatore Host could not start — ${e instanceof Error ? e.message : String(e)}`);
@@ -613,10 +625,18 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const r = running;
             if (!r || uri.scheme !== 'file' || pathKey(uri.fsPath) !== r.key) { return; }
             const score = r.score;
-            void Promise.all([api.song(uri, scoreOption(score)), heardIn(uri, score)]).then(([song, heard]) => {
+            void api.song(uri, scoreOption(score)).then(async song => {
                 if (song.Error || running !== r || r.score !== score) { return; }
+                // No `sound` left (Lily#'s request 11, 2026-12-03): no longer the preview's player — the preview plays it all.
+                if (!song.Parts.some(p => p.Sound)) {
+                    log('host: no part has a sound now — the preview plays it');
+                    closeHost();
+                    return;
+                }
+                const message = await hostSong(uri, score, song);
+                if (running !== r || r.score !== score) { return; }
                 r.song = song;
-                r.host.send({ cmd: 'song', ...songMessage(song, heard) });
+                r.host.send({ cmd: 'song', ...message });
                 return applySounds(r, song);
             }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
         }),
@@ -625,7 +645,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const r = running;
             if (!r || uri.scheme !== 'file' || pathKey(uri.fsPath) !== r.key) { return; }
             const score = r.score;
-            void heardIn(uri, score).then(heard => { if (running === r && r.score === score) { r.host.send({ cmd: 'song', ...songMessage(r.song, heard) }); } })
+            // (and the recording: its bars, its WAV — told changed here too)
+            void hostSong(uri, score, r.song).then(message => { if (running === r && r.score === score) { r.host.send({ cmd: 'song', ...message }); } })
                 .catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
         })] : []),
         // Another score shown in the preview (Lily#'s request 6, 2026-12-02): the host opened again on it — its tracks told the
@@ -636,11 +657,13 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const score = shownScore(uri);
             if (score === r.score) { return; }
             r.score = score;
-            void Promise.all([api.song(uri, scoreOption(score)), heardIn(uri, score)]).then(async ([song, heard]) => {
+            void api.song(uri, scoreOption(score)).then(async song => {
                 if (running !== r || r.score !== score) { return; }
                 if (song.Error) { log(`host: the score ${score ?? '(the first)'} has errors — ${song.Error}`); return; }
+                const message = await hostSong(uri, score, song);
+                if (running !== r || r.score !== score) { return; }
                 r.song = song;
-                await r.host.ask({ cmd: 'open', lys: uri.fsPath, score, rig: rigFolder(uri.fsPath), ...songMessage(song, heard) }, 'opened');
+                await r.host.ask({ cmd: 'open', lys: uri.fsPath, score, rig: rigFolder(uri.fsPath), ...message }, 'opened');
                 log(`host: the score ${score ?? '(the first)'}`);
                 await applySounds(r, song);
             }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));

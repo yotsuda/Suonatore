@@ -11,7 +11,7 @@ import { MidiOut } from './midiOut.ts';
 import { CUBASE, DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey, type Transport } from './hub.ts';
-import { LINK_VERSION, type LinkHeard, type LinkSong } from './lily.ts';
+import { LINK_VERSION, type LinkHeard, type LinkRecording, type LinkSong } from './lily.ts';
 import { showGuide } from './guidePanel.ts';
 import { setUpInstruments, type Auditioner, type Progress } from './instruments.ts';
 import { installPlugin } from './plugin.ts';
@@ -27,6 +27,9 @@ interface LilySharpLink {
      *  changes — for Suonatore's own player, which has no mixer of its own (2026-12-02; absent in a Lily# before it). */
     heard?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkHeard | undefined>;
     onDidChangeHeard?: vscode.Event<vscode.Uri>;
+    /** A score's recording as the preview plays it — its bars, its WAV (undefined: on the score's tempo); told changed by
+     *  onDidChangeHeard (2026-12-03, Lily#'s request 11; absent in a Lily# before it). */
+    recording?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkRecording | undefined>;
     /** The score the preview shows ('' the first, undefined no preview), and when another is chosen (2026-12-02; absent in a Lily# before it). */
     shownScore?(lys: vscode.Uri): string | undefined;
     onDidChangeShownScore?: vscode.Event<vscode.Uri>;
@@ -128,8 +131,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     // The voices' tracks: Lily#'s stems, the voices alone (Cantoria sings them — seconds), on the score's
     // seconds; sung anew after an edit (onDidChangeStems), each voice track is told its new WAV.
-    session.hub.voices = async (file, score) => {
-        const stems = await api.renderStems(vscode.Uri.file(file), { score: score ?? undefined, withoutRecording: true, voicesOnly: true });
+    // (on the recording's seconds for Suonatore's own player on a score with one — Lily#'s request 11: the stems with the
+    // recording come on its timeline)
+    session.hub.voices = async (file, score, onRecording) => {
+        const stems = await api.renderStems(vscode.Uri.file(file), { score: score ?? undefined, ...(onRecording ? {} : { withoutRecording: true }), voicesOnly: true });
         for (const n of stems.notes) { log(`voices: ${n}`); }
         return stems.stems.filter(s => s.kind === 'voice').map(s => ({ name: s.name, file: s.file, at: s.at }));
     };
@@ -145,6 +150,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
     // What the preview's mixer hears, for Suonatore's own player's tracks (Lily#'s request 1, 2026-12-02).
     session.hub.heard = async (file, score) => api.heard?.(vscode.Uri.file(file), score ? { score } : undefined);
+    session.hub.recording = async (file, score) => api.recording?.(vscode.Uri.file(file), score ? { score } : undefined);
     if (api.onDidChangeHeard) {
         context.subscriptions.push(api.onDidChangeHeard(uri => { if (uri.scheme === 'file') { void session?.hub.heardChanged(uri.fsPath); } }));
     }

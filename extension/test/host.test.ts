@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { Lines, instrumentsFor, isDrumInstrument, isDrumPart, isOffered, rigFolder, shadowCopy, songMessage } from '../src/host.ts';
+import { Lines, RECORDING_TRACK, instrumentsFor, isDrumInstrument, isDrumPart, isOffered, onRecording, recordingTiming, rigFolder, shadowCopy, songMessage } from '../src/host.ts';
 import type { LinkSong } from '../src/lily.ts';
 
 test('the rig is <name>.suonatore beside the .lys', () => {
@@ -82,6 +82,31 @@ test('what the preview\'s mixer hears, in place of the score\'s mix (Lily#\'s re
     assert.ok(songMessage(song, off).parts.every(p => p.muted));
     // No preview open: the score's mix, as before.
     assert.deepEqual(songMessage(song, undefined).parts.map(p => p.muted), [true, false, false, true]);
+});
+
+test('a score with a recording plays on its bars: a bar\'s tempo its quarters over its seconds (Lily#\'s request 11)', () => {
+    // Bars of 4 quarters: 2 s, then 2.5 s, then 2 s again; the first bar line at 1.5 s into the recording, a pickup before it.
+    const t = recordingTiming([{ Q: 1, T: 1.5 }, { Q: 5, T: 3.5 }, { Q: 9, T: 6 }, { Q: 13, T: 8 }])!;
+    assert.deepEqual(t.tempo, [{ Q: 0, Bpm: 120 }, { Q: 5, Bpm: 96 }, { Q: 9, Bpm: 120 }]);
+    // (the map's 0 at the first bar's speed: Q 1 is 0.5 s on it, 1.5 s in the recording)
+    assert.equal(t.shift, 1);
+    assert.equal(recordingTiming([{ Q: 0, T: 0 }]), undefined);
+    assert.equal(recordingTiming([{ Q: 0, T: 1 }, { Q: 4, T: 1 }]), undefined);
+    const song: LinkSong = {
+        Parts: [{ Name: 'melody', Channel: 0, Program: 0, Sung: false, InScore: true, Muted: false, Notes: [], Pedals: [], Sound: 'HALion Sonic/Piano', Expression: null, Dynamics: [] }],
+        Tempo: [{ Q: 0, Bpm: 100 }], Meters: [], Markers: [], End: 16, TempoKey: 'k', Mix: [], Error: null,
+    };
+    const recording = { File: 'C:/rec.wav', On: true, Gain: 0.5, Volume: -6, Pan: 0.25, Bars: [{ Q: 0, T: 2 }, { Q: 4, T: 4 }] };
+    const m = songMessage(song, undefined, recording);
+    assert.deepEqual(m.tempo, [[0, 120]]);
+    assert.deepEqual(m.parts.at(-1), { name: RECORDING_TRACK, muted: false, volume: -6, pan: 0.25, channel: 0 });
+    // Not heard: its track silent, the timing kept.
+    const off = songMessage(song, undefined, { ...recording, File: null, On: false });
+    assert.deepEqual([off.tempo, off.parts.at(-1)?.muted], [[[0, 120]], true]);
+    // None: the score's tempo, no recording track.
+    assert.deepEqual(songMessage(song).tempo, [[0, 100]]);
+    assert.equal(songMessage(song).parts.length, 1);
+    assert.equal(onRecording(song, recording).TempoKey, 'k\nrecording');
 });
 
 test('the host runs from a copy: the package\'s file stays free; an older copy goes', () => {

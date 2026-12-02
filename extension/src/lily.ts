@@ -44,6 +44,12 @@ export interface LinkHeardLine { Kind: 'part' | 'voice' | 'score'; Name?: string
  *  the rule the preview and the exports read it by; and the sung parts whose instrument the mixer turned on beside the voice. */
 export interface LinkHeard { Lines: LinkHeardLine[]; InstrumentsWithVoices: string[] }
 
+/** A score with a recording, as the preview plays it (Lily#'s recording(), request 11, 2026-12-03): on the recording's bars —
+ *  each of the score's bar lines (Q, quarters) at the recording's second (T); a Q between two of them at the straight line's
+ *  T, before the first and after the last at that bar's speed. File: the recording as the preview now renders it (a WAV, its
+ *  0 the recording's 0), null when it is not heard (Bars still given: the timing stands). */
+export interface LinkRecording { File: string | null; On: boolean; Gain: number; Volume: number | null; Pan: number; Bars: { Q: number; T: number }[] }
+
 /** Where the songs come from: Lily#'s song(), by the file's path and the score's name (null: the first). */
 export interface SongSource {
     song(path: string, score: string | null): Promise<LinkSong>;

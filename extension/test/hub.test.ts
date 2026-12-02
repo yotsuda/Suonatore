@@ -258,6 +258,42 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         assert.deepEqual(keys(daw).at(-1) ?? [60, 62], [60, 62], 'a DAW\'s track: the part whole');
     });
 
+    it('puts Suonatore\'s own player on a recording\'s bars: its map, the recording\'s track, the voices on its seconds', async () => {
+        // Lily#'s request 11, 2026-12-03; a DAW plays the score's tempo.
+        const sung = song([60, 62], 100);
+        sung.Parts[0].Notes[0].Sung = true;
+        const hub = setup({ song: sung });
+        const asked: boolean[] = [];
+        hub.voices = async (_p, _s, onRec) => { asked.push(onRec); return [{ name: 'lead', file: onRec ? 'C:\\stems\\rec.wav' : 'C:\\stems\\score.wav', at: onRec ? 3 : 0 }]; };
+        // (bars of 2 s from 1.5 s into the recording: 120 bpm, the map's 0 at the recording's 1.5 s)
+        let recording: { File: string | null; On: boolean; Gain: number; Volume: number | null; Pan: number; Bars: { Q: number; T: number }[] } | undefined =
+            { File: 'C:\\rec\\take.wav', On: true, Gain: 1, Volume: 0, Pan: 0, Bars: [{ Q: 0, T: 1.5 }, { Q: 4, T: 3.5 }] };
+        hub.recording = async () => recording;
+        const own = { plugin: { name: 'Suonatore', version: '1', host: { name: 'Suonatore Host', program: 'C:\\x\\suonatore-host.exe' } } };
+        const inst = new Conn(), voice = new Conn(), rec = new Conn(), daw = new Conn();
+        for (const c of [inst, voice, rec, daw]) { hub.attach(c); }
+        await hub.receive(daw, hello('lead', { plugin: { name: 'Suonatore', version: '1', host: { name: 'REAPER', program: 'reaper.exe' } } }));
+        await hub.receive(inst, hello('lead', own));
+        await hub.receive(voice, hello('lead (voice)', own));
+        await hub.receive(rec, hello('(recording)', own));
+        await new Promise(r => setTimeout(r, 30));
+        const tempo = (c: Conn) => c.sent.filter(m => m.type === 'tempo').at(-1)?.tempo;
+        assert.deepEqual(tempo(inst), [[0, 120]]);
+        assert.deepEqual(tempo(rec), [[0, 120]]);
+        assert.deepEqual(tempo(daw), [[0, 100]], 'a DAW: the score\'s tempo');
+        const audio = (c: Conn) => c.sent.filter(m => m.type === 'audio').at(-1);
+        assert.deepEqual([audio(rec)?.file, audio(rec)?.at], ['C:\\rec\\take.wav', -1.5]);
+        assert.deepEqual([audio(voice)?.file, audio(voice)?.at], ['C:\\stems\\rec.wav', 1.5], 'the voice on the recording\'s seconds, placed on the map');
+        assert.ok(rec.sent.every(m => m.type !== 'part' && !(m.type === 'status' && m.state !== 'ok')), 'the recording\'s track is no part');
+        // The recording gone (Timing: Score): the score's tempo again, the voices on its seconds.
+        recording = undefined;
+        await hub.heardChanged('C:\\songs\\book.lys');
+        await new Promise(r => setTimeout(r, 30));
+        assert.deepEqual(tempo(inst), [[0, 100]]);
+        assert.deepEqual([audio(voice)?.file, audio(voice)?.at], ['C:\\stems\\score.wav', 0]);
+        assert.ok(asked.includes(true) && asked.includes(false));
+    });
+
     it('reads a path the same whatever its spelling', () => {
         assert.equal(pathKey('C:\\Songs\\Book.lys', 'win32'), pathKey('c:/songs/book.lys', 'win32'));
         assert.notEqual(pathKey('/songs/Book.lys', 'linux'), pathKey('/songs/book.lys', 'linux'));
