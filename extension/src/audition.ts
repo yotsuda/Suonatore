@@ -74,11 +74,11 @@ export function auditionNotes(kind: SoundKind, fallbackKey = 60): AuditionNote[]
     switch (kind) {
         // (owner's requests 2026-12-02 — the kick on the first beat was still lost now and then, a kit's drums loaded one by one:
         // the first beat the toms round, high to the floor, in sixteenths, an eighth's rest before them (an open hi-hat there
-        // first, not wanted); the second the snare; the third the snare on the beat and the kick on its "and". An eighth 250 ms.)
+        // first, not wanted); the second the snare; the third the kick, and the end. An eighth 250 ms.)
         case 'drums': return [
             [50, 250, 125], [48, 375, 125], [45, 500, 125], [43, 625, 125],
             [38, 750, 200], [42, 750, 150], [42, 1000, 150],
-            [38, 1250, 200], [42, 1250, 150], [36, 1500, 300], [42, 1500, 150],
+            [36, 1250, 300], [42, 1250, 150],
         ];
         case 'bass': return apart([28, 33, 38, 43], 320);                       // E1 A1 D2 G2, the bass's open strings
         case 'distortedGuitar': return [[40, 0, 1000], [47, 0, 1000], [52, 0, 1000]];   // E5: E2 B2 E3
