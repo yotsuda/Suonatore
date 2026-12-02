@@ -72,6 +72,13 @@ export class Hub {
     voices: (path: string, score: string | null) => Promise<Voice[]> = async () => [];
     /** Voices being fetched, as songs are (the latest wins). */
     private readonly fetchingVoices = new Map<string, { again: boolean }>();
+    /** A voice not there yet asked for again, by song (owner's report 2026-12-02: the instrument stood in for the voice and
+     *  went on after the preview's voice was ready). Lily#'s singer joins an ask to a voice being sung for the preview, and a
+     *  render the preview lets go of (a newer text, given up) comes back with no voice; nothing told the voice's track when
+     *  the preview's own came. Asked again, a voice sung meanwhile comes from the singer's store at once, and one being sung
+     *  is waited for. The waits (ms), the last one kept; begun anew when the song or its voices change. */
+    voiceRetryMs: readonly number[] = [500, 1000, 1000, 2000, 2000, 3000, 5000];
+    private readonly voiceRetries = new Map<string, { timer: ReturnType<typeof setTimeout>; tries: number }>();
     /** The voices a voice track has been given, by the song's key and the part it sings: their instrument tracks in
      *  Suonatore's own player are told the part without the notes the voice sings (until then it stands in, whole). */
     private readonly voicesHeard = new Set<string>();
@@ -131,7 +138,23 @@ export class Hub {
     async voicesChanged(path: string): Promise<void> {
         const key = pathKey(path);
         const keys = new Set([...this.peers].filter(p => p.track && isVoice(p.track) && pathKey(p.track.path) === key).map(p => songKey(p.track!)));
-        await Promise.all([...keys].map(k => this.refreshVoices(k)));
+        await Promise.all([...keys].map(k => { this.stopVoiceRetry(k); return this.refreshVoices(k); }));
+    }
+
+    private stopVoiceRetry(key: string): void {
+        const r = this.voiceRetries.get(key);
+        if (r) { clearTimeout(r.timer); this.voiceRetries.delete(key); }
+    }
+
+    /** A voice still missing: asked for again after a wait (voiceRetryMs). */
+    private retryVoices(key: string): void {
+        const r = this.voiceRetries.get(key);
+        const tries = r?.tries ?? 0;
+        if (r) { clearTimeout(r.timer); }
+        const ms = this.voiceRetryMs[Math.min(tries, this.voiceRetryMs.length - 1)];
+        const timer = setTimeout(() => { void this.refreshVoices(key); }, ms);
+        timer.unref?.();
+        this.voiceRetries.set(key, { timer, tries: tries + 1 });
     }
 
     /** A song may have changed (Lily#'s onDidChangeSong): every track on that file hears what changed. */
@@ -183,15 +206,16 @@ export class Hub {
             do {
                 state.again = false;
                 const first = [...this.peers].find(p => p.track && isVoice(p.track) && songKey(p.track) === key);
-                if (!first) { return; }
+                if (!first) { this.stopVoiceRetry(key); return; }
                 let voices: Voice[] = [], problem: string | undefined;
                 try { voices = await this.voices(first.track!.path, first.track!.score); } catch (e) { problem = e instanceof Error ? e.message : String(e); }
-                let heardChanged = false;
+                let heardChanged = false, missing = false;
                 for (const peer of [...this.peers].filter(p => p.track && isVoice(p.track) && songKey(p.track) === key)) {
                     const name = voiceOf(peer.track!);
                     const v = voices.find(x => x.name === name);
                     const heardKey = `${key}\n${name}`;
                     if (!v) {
+                        missing = true;
                         this.status(peer, 'noVoice', problem ?? `${name}: no voice sings it (is the part sung, and Cantoria installed?)`);
                         heardChanged = this.voicesHeard.delete(heardKey) || heardChanged;
                         continue;
@@ -203,6 +227,7 @@ export class Hub {
                 }
                 // (a voice came or went: its instrument tracks told the part anew — with or without the sung notes)
                 if (heardChanged) { await this.refresh(key); }
+                if (!missing) { this.stopVoiceRetry(key); } else if (!state.again) { this.retryVoices(key); }
             } while (state.again);
         } finally {
             this.fetchingVoices.delete(key);

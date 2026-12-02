@@ -231,6 +231,37 @@ describe('the hub (docs/DESIGN.md §2.3–2.4)', () => {
         assert.deepEqual(keys(inst), [[60, 62]], 'the voice gone: the instrument whole again');
     });
 
+    it('asks again for a voice not there yet, and switches the instrument to it as it comes (owner\'s report 2026-12-02)', async () => {
+        // Lily#'s singer: an ask joined to a render the preview let go of comes back with no voice; the preview's own comes later.
+        const sung = song([60, 62], 120);
+        sung.Parts[0].Notes[0].Sung = true;
+        const hub = setup({ song: sung });
+        hub.voiceRetryMs = [20];
+        let voices: { name: string; file: string; at: number }[] = [];
+        let asked = 0;
+        hub.voices = async () => { asked++; return voices; };
+        const own = { plugin: { name: 'Suonatore', version: '1', host: { name: 'Suonatore Host', program: 'C:\\x\\suonatore-host.exe' } } };
+        const inst = new Conn(), voice = new Conn();
+        for (const c of [inst, voice]) { hub.attach(c); }
+        await hub.receive(inst, hello('lead', own));
+        await hub.receive(voice, hello('lead (voice)', own));
+        const keys = (c: Conn) => c.take().filter(m => m.type === 'part').map(m => (m.notes as number[][]).map(n => n[2]));
+        assert.deepEqual(keys(inst), [[60, 62]], 'no voice yet: the instrument stands in');
+        await new Promise(r => setTimeout(r, 70));
+        assert.ok(asked >= 3, `asked again while missing (${asked})`);
+        voices = [{ name: 'lead', file: 'C:\\stems\\lead.wav', at: 0 }];
+        await new Promise(r => setTimeout(r, 60));
+        assert.deepEqual(keys(inst), [[62]], 'the voice come: the note it sings left to it');
+        assert.ok(voice.take().some(m => m.type === 'audio'));
+        const after = asked;
+        await new Promise(r => setTimeout(r, 60));
+        assert.equal(asked, after, 'the voice there: no more asks');
+        voices = [];
+        await hub.voicesChanged('C:\\songs\\book.lys');
+        hub.detach(voice);
+        await new Promise(r => setTimeout(r, 60));
+    });
+
     it('tells Suonatore\'s own player the sung notes too where the preview\'s mixer turned the instrument on beside the voice', async () => {
         // Lily#'s request 1, 2026-12-02: the preview's mixer heard; a DAW's mixer is the DAW's.
         const sung = song([60, 62], 120);
