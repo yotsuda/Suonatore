@@ -55,7 +55,7 @@ export function partHeaders(text: string): PartHeader[] {
         const close = matching(code, open);
         if (close < 0) { continue; }
         const body = code.slice(open + 1, close);
-        const s = /\bsound\s+("(?:[^"\\]|\\.)*")/.exec(body);
+        const s = /\bsound[ \t]+("(?:[^"\\\n]|\\.)*")/.exec(body);   // (its string closed on its line)
         const header: PartHeader = {
             part: m[2] === 'chords' ? `${m[3]} (chords)` : m[3], start, open, close, code: code.slice(start, close),
             sound: s ? { value: unquote(s[1]), start: open + 1 + s.index + s[0].length - s[1].length, end: open + 1 + s.index + s[0].length, word: open + 1 + s.index } : null,
@@ -142,7 +142,11 @@ function matching(code: string, open: number): number {
     for (let i = open; i < code.length; i++) {
         const c = code[i];
         if (c === '"') {
-            for (i++; i < code.length && code[i] !== '"'; i++) { if (code[i] === '\\') { i++; } }
+            // (a string ends on its line: one left open, as a `sound "` being typed, is a quote alone — what follows is
+            // read, its `}` too: Lily#'s request 13, 2026-12-03, no completion in `sound "|` as the header was lost)
+            let j = i + 1;
+            for (; j < code.length && code[j] !== '"' && code[j] !== '\n'; j++) { if (code[j] === '\\') { j++; } }
+            if (code[j] === '"') { i = j; }
         } else if (c === '{') { depth++; } else if (c === '}' && --depth === 0) { return i; }
     }
     return -1;

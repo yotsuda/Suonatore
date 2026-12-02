@@ -61,6 +61,16 @@ test('a chord row\'s block is its header, NAME (chords) — one per row, the one
     assert.equal(apply('chords p { sound "H"  C }\n', soundRemoval('chords p { sound "H"  C }\n', 'p (chords)')), 'chords p {  C }\n');
 });
 
+test('a header with a `sound "` left open is still one (Lily#\'s request 13: no completion in `sound "|`), and has no sound', () => {
+    for (const text of ['part p { clef treble  sound " }\npart q { sound "X" }\n', 'part p {\n  clef treble\n  sound "\n}\npart q { sound "X" }\n', 'chords prog { sound " }\npart q { sound "X" }\n']) {
+        const h = partHeaders(text);
+        assert.deepEqual(h.map(x => x.part), [text.startsWith('chords') ? 'prog (chords)' : 'p', 'q'], text);
+        assert.equal(h[0].sound, null, text);
+        assert.equal(text[h[0].close], '}', text);
+        assert.equal(h[1].sound?.value, 'X', text);
+    }
+});
+
 test('taken away: the word and its value, and the line it stood alone on', () => {
     assert.equal(apply('part a { clef treble  sound "X/1" }\n', soundRemoval('part a { clef treble  sound "X/1" }\n', 'a')), 'part a { clef treble }\n');
     assert.equal(apply('part a {\n  clef bass\n  sound "X"\n}\n', soundRemoval('part a {\n  clef bass\n  sound "X"\n}\n', 'a')), 'part a {\n  clef bass\n}\n');
