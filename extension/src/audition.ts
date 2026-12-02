@@ -73,12 +73,12 @@ export function auditionNotes(kind: SoundKind, fallbackKey = 60): AuditionNote[]
     const apart = (keys: number[], gap: number): AuditionNote[] => keys.map((k, i) => [k, i * gap, gap - APART_GAP_MS]);
     switch (kind) {
         // (owner's requests 2026-12-02 — the kick on the first beat was still lost now and then, a kit's drums loaded one by one:
-        // the first beat the toms round, high to the floor, in sixteenths, an eighth's rest before them (an open hi-hat there
-        // first, not wanted); the second the snare; the third the kick, and the end. An eighth 250 ms.)
+        // the first beat the toms round, high to the floor, in sixteenths; the second the snare; the third the kick, and the end.
+        // An eighth 250 ms. An eighth's rest before the toms made no difference (Lab drive-lead.ps1 -NoRest), and was a wait.)
         case 'drums': return [
-            [50, 250, 125], [48, 375, 125], [45, 500, 125], [43, 625, 125],
-            [38, 750, 200], [42, 750, 150], [42, 1000, 150],
-            [36, 1250, 300], [42, 1250, 150],
+            [50, 0, 125], [48, 125, 125], [45, 250, 125], [43, 375, 125],
+            [38, 500, 200], [42, 500, 150], [42, 750, 150],
+            [36, 1000, 300], [42, 1000, 150],
         ];
         case 'bass': return apart([28, 33, 38, 43], 320);                       // E1 A1 D2 G2, the bass's open strings
         case 'distortedGuitar': return [[40, 0, 1000], [47, 0, 1000], [52, 0, 1000]];   // E5: E2 B2 E3
