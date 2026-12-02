@@ -27,6 +27,9 @@ interface LilySharpLink {
      *  changes — for Suonatore's own player, which has no mixer of its own (2026-12-02; absent in a Lily# before it). */
     heard?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkHeard | undefined>;
     onDidChangeHeard?: vscode.Event<vscode.Uri>;
+    /** The score the preview shows ('' the first, undefined no preview), and when another is chosen (2026-12-02; absent in a Lily# before it). */
+    shownScore?(lys: vscode.Uri): string | undefined;
+    onDidChangeShownScore?: vscode.Event<vscode.Uri>;
     /** The preview lights the notes where the DAW plays (Lily# docs/daw-link-design.md §6). */
     follow(lys: vscode.Uri, at: Transport | null): void;
     /** The sound font the preview plays: the plugins play the parts through it. */

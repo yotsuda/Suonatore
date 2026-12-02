@@ -267,14 +267,25 @@ otInFront を返し、拡張は「窓（タイトルバー）をクリックす�
 ## 4.8 Lily# の試聴をパートの音源で（2026-12-02）
 
 オーナー「lys テキストの音符をクリックするとその音が鳴るけど、sound 行を指定しているときは VST で鳴らせるかな」→ 鳴らす。
-**ホストが起きているときだけ**（オーナーの選択「A」: 試聴でホストは起こさない。起こすのは ▶ と音色の選択）。
+**ホストが起きているときだけ**（オーナーの選択「A」: 試聴でホストは起こさない）。
 
-- **▶ で起こす**（Lily# の依頼 3、2026-12-02。`docs/repro/REQUESTS.md`）: Lily# の `setPlayerStarter` に `{ name: 'Suonatore', wants, start }`。
+- **いつ起こすか**（Lily# オーナーの決定 2026-12-02、Lily# の知らせ 5。前の「起こすのは ▶ と音色の選択」を置き換える）: score で VST が
+  使われていれば、**プレビューを開いた時点で**起こす（歌声のマイクがプレビューを開くとすぐ準備を始めるのと同じ）。Lily# がプレビューを描いて
+  `wants(lys)` が true なら、そのプレビューで 1 回 `start(lys, progress)` を呼ぶ。ほかに起こすのは音色の選択と、手で閉じたあとの ▶。
+  **準備中の ▶ は待たない**: プレビューはサウンドフォントで鳴らし始め、`setDawPlayer` が来た瞬間に自分の再生を止めて、その位置から
+  `play(q, to, repeat)` を頼む＝途中の位置からの `play` が来る。
+- **Lily# の入口**（Lily# の依頼 3、2026-12-02。`docs/repro/REQUESTS.md`）: Lily# の `setPlayerStarter` に `{ name: 'Suonatore', wants, start }`。
   `wants(lys)`＝その `.lys` のパートに `sound` がある（テキストだけ・すぐ答える）。`start(lys)`＝ホストを起こし、**音色を読み込み終えてから**
   `setDawPlayer`（そこでプレビューが鳴らし始める。先に渡すと、Groove Agent SE のキットの 7 秒の読み込み中に最初の音が来た）。
   起こしている最中に同じ `.lys` でもう一度頼まれたら、その起動を待つ。起こせなければ利用者向けの文で reject。
   `start(lys, progress)` の `progress({ done, total })`（Lily# の依頼 4）: 読み込む音色の数が分かった時点で `done: 0`、1 つ済むたびに
   （読めなかったものも）1 つ進める。サウンドフォントに戻すパートは数えない（`applySounds`）。
+- **プレビューが出している score で鳴らす**（Lily# の依頼 6、2026-12-02。オーナーの報告「english の score で日本語を歌う問題が再発した」）:
+  ホストは Lily# の `shownScore(lys)` の score で `song`・`heard` を頼み、`open` に渡す（`''` と `undefined` は最初の score＝null）。
+  トラックの Suonatore はその score で hello するので、ハブの `song`・`renderStems({ score, voicesOnly })` もその score になる。
+  `onDidChangeShownScore` で score が変わったら、ホストに `open` をもう一度送る。ホストは今あるトラックの Suonatore に新しい score の
+  状態を渡し（音源のあるトラックはサウンドフォントをオフのまま）、hello し直させる。音源はそのまま。新しい score にしかないパートの
+  トラックはそこで作り、無いパートのトラックはミュートで残す（`main.cpp` `open`）。
 
 - Lily# 側: `lilysharp/auditionAt` の答えに音のパートとその `sound`。拡張の exports の `setAuditioner`（Lily# `link.ts` `Auditioner`）に
   試聴の 3 つの入口（カーソルが音符に乗る・打ち込む・送りキー）が先に訊き、`false` ならその場でサウンドフォント。

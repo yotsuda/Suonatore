@@ -550,12 +550,25 @@ private:
 		// (the instruments: the parts' `sound`s, told by VS Code — assign)
 	}
 
+	/** The .lys and its score (opened again: another score of it — Lily#'s request 6, 2026-12-02, the score the preview shows:
+	 *  each track there already told it, its Suonatore saying hello anew for it, the sound font off where an instrument plays). */
 	void open (const Value& m)
 	{
+		const bool again = !lys.empty ();
+		const bool otherScore = again && (m["lys"].str () != lys || m["score"].str () != score);
 		lys = m["lys"].str ();
 		score = m["score"].str ();
 		rigFolder = fs::u8path (m["rig"].str ());
 		readRig ();
+		if (otherScore)
+		{
+			std::vector<std::pair<Track*, bool>> have;
+			engine.with ([&] (auto& tracks) { for (auto& t : tracks) have.push_back ({t.get (), t->instrument != nullptr}); });
+			for (auto& [t, played] : have)
+				t->suonatore->setState ("{\"suonatore\":1,\"path\":" + quote (lys) + ",\"score\":" + quote (score) + ",\"part\":" + quote (t->part) +
+				                            ",\"sound\":" + (played ? "false" : "true") + "}",
+				                        {});
+		}
 		song (m);
 		char line[160];
 		std::snprintf (line, sizeof line, "{\"event\":\"opened\",\"parts\":%zu}", m["parts"].array.size ());

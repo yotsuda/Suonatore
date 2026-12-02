@@ -18,11 +18,15 @@ import { isDrumHeader, soundChoices, soundValueAt, type KnownInstrument } from '
 import { DrumSounds } from './drumSounds.ts';
 
 export interface InstrumentsApi {
-    song(lys: vscode.Uri): Promise<LinkSong>;
+    song(lys: vscode.Uri, options?: { score?: string }): Promise<LinkSong>;
     onDidChangeSong: vscode.Event<vscode.Uri>;
     /** What the preview's mixer hears, and when it changes (Lily#'s request 1, 2026-12-02; absent in a Lily# before it). */
-    heard?(lys: vscode.Uri): Promise<LinkHeard | undefined>;
+    heard?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkHeard | undefined>;
     onDidChangeHeard?: vscode.Event<vscode.Uri>;
+    /** The score the preview of the .lys shows ('' the first, undefined no preview), and when another is chosen or a preview
+     *  opens (Lily#'s request 6, 2026-12-02; absent in a Lily# before it). */
+    shownScore?(lys: vscode.Uri): string | undefined;
+    onDidChangeShownScore?: vscode.Event<vscode.Uri>;
     setDawPlayer(lys: vscode.Uri, player: { name: string; followsPreviewMixer?: boolean; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void } | undefined): void;
     setSoundStepper(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
     /** What sounds Lily#'s auditions — a note the caret lands on, typed or stepped — in the part's `sound` (Lily#'s link.ts
@@ -53,6 +57,8 @@ interface Running {
     heard: Map<string, string>;
     /** The song the host plays now (its notes: where a part's audition is heard — a sound changed changes none). */
     song: LinkSong;
+    /** Its score: the one the preview shows (Lily#'s request 6); null the first. */
+    score: string | null;
 }
 
 /** The page of free VST3 instruments (owner's decision 2026-12-01: on Lily#'s site, mended there without a new release of the
@@ -103,9 +109,13 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     };
     /** What the preview's mixer hears of the .lys (Lily#'s request 1, 2026-12-02): undefined — no preview of it open, or a
      *  Lily# before it — and the host plays by the score's mix. */
-    const heardIn = async (uri: vscode.Uri): Promise<LinkHeard | undefined> => {
-        try { return await api.heard?.(uri); } catch (e) { log(`host: what the preview hears — ${e instanceof Error ? e.message : String(e)}`); return undefined; }
+    const heardIn = async (uri: vscode.Uri, score: string | null): Promise<LinkHeard | undefined> => {
+        try { return await api.heard?.(uri, scoreOption(score)); } catch (e) { log(`host: what the preview hears — ${e instanceof Error ? e.message : String(e)}`); return undefined; }
     };
+    /** The score the host plays: the one the preview shows (Lily#'s request 6, 2026-12-02 — owner's report: an English score's
+     *  Play sang the first score's Japanese words); null the first, as with no preview. */
+    const shownScore = (uri: vscode.Uri): string | null => api.shownScore?.(uri) || null;
+    const scoreOption = (score: string | null) => (score ? { score } : undefined);
     const closeHost = () => {
         if (!running) { return; }
         api.setDawPlayer(running.uri, undefined);
@@ -234,9 +244,10 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         const bundle = path.join(vst3Folder(), 'Suonatore.vst3');
         if (!program) { throw new Error('Suonatore: no suonatore-host.exe in this build.'); }
         if (!fs.existsSync(bundle)) { throw new Error(`Suonatore: the plugin is not installed (${bundle}).`); }
-        const song = await api.song(uri);
+        const score = shownScore(uri);
+        const song = await api.song(uri, scoreOption(score));
         if (song.Error) { throw new Error(`Suonatore: the score has errors — ${song.Error}`); }
-        const heard = await heardIn(uri);
+        const heard = await heardIn(uri, score);
         const h = new Host(shadowCopy(program, path.join(context.globalStorageUri.fsPath, 'host')), bundle, log);
         h.onEvent = (e: HostEvent) => {
             if (e.event === 'editorClosed' && running?.host === h) { void reflectWindow(running, String(e.part), String(e.state)).catch(err => log(`host: ${String(err)}`)); }
@@ -251,12 +262,12 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         try {
             const ready = await h.ready;
             log(`host: ${String(ready.sampleRate)} Hz, blocks of ${String(ready.block)}, ${String(ready.latencyMs)} ms to the speakers`);
-            await h.ask({ cmd: 'open', lys: uri.fsPath, score: null, rig: rigFolder(uri.fsPath), ...songMessage(song, heard) }, 'opened');
+            await h.ask({ cmd: 'open', lys: uri.fsPath, score, rig: rigFolder(uri.fsPath), ...songMessage(song, heard) }, 'opened');
         } catch (e) {
             h.dispose();
             throw new Error(`Suonatore Host could not start — ${e instanceof Error ? e.message : String(e)}`);
         }
-        const r: Running = { host: h, uri, key, applied: new Map(coming), chain: Promise.resolve(), heard: new Map(), song };
+        const r: Running = { host: h, uri, key, applied: new Map(coming), chain: Promise.resolve(), heard: new Map(), song, score };
         running = r;
         lensChanged.fire();
         // (the song may be the text before the step key's change: a part a step gives its sound is left to it)
@@ -585,8 +596,9 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         api.onDidChangeSong(uri => {
             const r = running;
             if (!r || uri.scheme !== 'file' || pathKey(uri.fsPath) !== r.key) { return; }
-            void Promise.all([api.song(uri), heardIn(uri)]).then(([song, heard]) => {
-                if (song.Error) { return; }
+            const score = r.score;
+            void Promise.all([api.song(uri, scoreOption(score)), heardIn(uri, score)]).then(([song, heard]) => {
+                if (song.Error || running !== r || r.score !== score) { return; }
                 r.song = song;
                 r.host.send({ cmd: 'song', ...songMessage(song, heard) });
                 return applySounds(r, song);
@@ -596,8 +608,26 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         ...(api.onDidChangeHeard ? [api.onDidChangeHeard(uri => {
             const r = running;
             if (!r || uri.scheme !== 'file' || pathKey(uri.fsPath) !== r.key) { return; }
-            void heardIn(uri).then(heard => { if (running === r) { r.host.send({ cmd: 'song', ...songMessage(r.song, heard) }); } })
+            const score = r.score;
+            void heardIn(uri, score).then(heard => { if (running === r && r.score === score) { r.host.send({ cmd: 'song', ...songMessage(r.song, heard) }); } })
                 .catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
+        })] : []),
+        // Another score shown in the preview (Lily#'s request 6, 2026-12-02): the host opened again on it — its tracks told the
+        // score (their Suonatore says hello anew: the parts and the voices of that score, sung in its words), its sounds given.
+        ...(api.onDidChangeShownScore ? [api.onDidChangeShownScore(uri => {
+            const r = running;
+            if (!r || uri.scheme !== 'file' || pathKey(uri.fsPath) !== r.key) { return; }
+            const score = shownScore(uri);
+            if (score === r.score) { return; }
+            r.score = score;
+            void Promise.all([api.song(uri, scoreOption(score)), heardIn(uri, score)]).then(async ([song, heard]) => {
+                if (running !== r || r.score !== score) { return; }
+                if (song.Error) { log(`host: the score ${score ?? '(the first)'} has errors — ${song.Error}`); return; }
+                r.song = song;
+                await r.host.ask({ cmd: 'open', lys: uri.fsPath, score, rig: rigFolder(uri.fsPath), ...songMessage(song, heard) }, 'opened');
+                log(`host: the score ${score ?? '(the first)'}`);
+                await applySounds(r, song);
+            }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
         })] : []),
         vscode.commands.registerCommand('suonatore.playWithInstruments', async () => {
             const uri = activeLys();
