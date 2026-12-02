@@ -14,8 +14,8 @@ export interface SoundChoice { value: string; detail: string; instrument: boolea
 
 /** The choices, in the order shown: each instrument, then its saved sounds. `drumPart`: true — a drum part, percussion
  *  alone (owner's request 2026-12-02): the drum instruments, first, and of the others their drum kits (`drumFiles`, from
- *  drumSounds.ts), not the instrument alone; false — no drum instrument; null — every instrument as found (an expression
- *  map's target, of no part). */
+ *  drumSounds.ts), not the instrument alone; false — no drum instrument, and no kit of the others (owner's request
+ *  2026-12-02); null — every instrument as found (an expression map's target, of no part). */
 export function soundChoices(instruments: readonly KnownInstrument[], saved: ReadonlyMap<string, readonly SavedSound[]>, drumPart: boolean | null,
     drumFiles: ReadonlySet<string> = new Set()): SoundChoice[] {
     const offered = instruments.filter(i => drumPart !== false || !i.drum);
@@ -23,11 +23,12 @@ export function soundChoices(instruments: readonly KnownInstrument[], saved: Rea
     const out: SoundChoice[] = [];
     for (const inst of offered) {
         const kitsOnly = drumPart === true && !inst.drum;
+        const noKits = drumPart === false;
         if (!kitsOnly) {
             out.push({ value: inst.name, detail: inst.drum ? 'drum instrument — its sound chosen in its window' : 'instrument — its sound chosen in its window', instrument: true });
         }
         for (const s of saved.get(inst.name.toLowerCase()) ?? []) {
-            if (kitsOnly && !drumFiles.has(s.file)) { continue; }
+            if (kitsOnly && !drumFiles.has(s.file) || noKits && drumFiles.has(s.file)) { continue; }
             out.push({ value: `${inst.name}/${s.name}`, detail: /[\\/]Heard[\\/]/i.test(s.file) ? 'heard in its window' : 'saved sound', instrument: false });
         }
     }

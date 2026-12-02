@@ -58,7 +58,9 @@ export class DrumSounds {
             if (k && k.size === st.size && k.mtime === st.mtimeMs) { return k.drums; }
             let attributes = null;
             try { attributes = soundOfState(presetComponent(await fs.promises.readFile(s.file))).attributes; } catch { /* its name alone */ }
-            const drums = soundKind(s.name, attributes) === 'drums';
+            // (a General MIDI program is pitched, Drum&Perc though it says: [GM 117] Taiko Drum, [GM 118] Melodic Tom — played on a
+            // staff; the kits have none of their own, [GM 130] Hip Hop counted past the 128)
+            const drums = soundKind(s.name, attributes) === 'drums' && attributes?.gmProgram == null;
             this.known.set(s.file, { size: st.size, mtime: st.mtimeMs, drums });
             this.save();
             return drums;

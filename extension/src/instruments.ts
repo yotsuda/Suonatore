@@ -297,7 +297,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     };
     // Which saved sounds are drum kits (a drum part's completion, drumSounds.ts): read once, kept on the disk; looked over a
     // little after the start, so the first drum part does not wait for it.
-    const drumSounds = new DrumSounds(path.join(context.globalStorageUri.fsPath, 'drum-sounds.json'));
+    const drumSounds = new DrumSounds(path.join(context.globalStorageUri.fsPath, 'drum-kits.json'));
     forgetSounds = plugin => { sounds.delete(plugin.toLowerCase()); drumSounds.forget(); };
     const warm = setTimeout(() => {
         void roots.then(presetPlugins).then(async plugins => {
@@ -391,7 +391,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             await Promise.all(known.map(async i => { saved.set(i.name.toLowerCase(), await soundsOf(i.name)); }));
             const drumPart = header ? isDrumHeader(text.slice(header.start, header.close)) : null;
             const drumFiles = new Set<string>();
-            if (drumPart) {
+            if (drumPart !== null) {
                 for (const i of known.filter(k => !k.drum)) {
                     for (const f of await drumSounds.drumFiles(saved.get(i.name.toLowerCase()) ?? [])) { drumFiles.add(f); }
                 }

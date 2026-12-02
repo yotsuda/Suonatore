@@ -23,6 +23,9 @@ test('a drum part: percussion alone — the drum instruments first, then the oth
     assert.deepEqual(soundChoices(instruments, withKit, true, new Set(['C:\\x\\Jazz Kit.vstpreset'])).map(c => c.value),
         ['Groove Agent SE', 'Groove Agent SE/Brush Kit', 'HALion Sonic/Jazz Kit']);
     assert.deepEqual(soundChoices(instruments, saved, true).map(c => c.value), ['Groove Agent SE', 'Groove Agent SE/Brush Kit']);   // (no kit: not offered)
+    // …and any other part: no kit
+    assert.deepEqual(soundChoices(instruments, withKit, false, new Set(['C:\\x\\Jazz Kit.vstpreset'])).map(c => c.value),
+        ['HALion Sonic', 'HALion Sonic/Solo Violin', 'HALion Sonic/Pad']);
 });
 
 test('the caret inside a sound\'s quotes: where the value starts, and its closing quote', () => {
