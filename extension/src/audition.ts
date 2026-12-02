@@ -72,7 +72,10 @@ export function auditionNotes(kind: SoundKind, fallbackKey = 60): AuditionNote[]
     const strum = (keys: number[], gap: number, len: number): AuditionNote[] => keys.map((k, i) => [k, i * gap, len - i * gap]);
     const apart = (keys: number[], gap: number): AuditionNote[] => keys.map((k, i) => [k, i * gap, gap - APART_GAP_MS]);
     switch (kind) {
-        case 'drums': return [[36, 0, 200], [42, 0, 150], [42, 250, 150], [38, 500, 200], [42, 500, 150], [42, 750, 150], [36, 1000, 300]];
+        // (an eighth of open hi-hat before the first beat, shut by the closed one on it — owner's request 2026-12-02: the kick on
+        // the first beat was still lost now and then, a kit's drums loaded one by one; the hi-hat struck first is what the host
+        // listens for, and the kick comes a quarter of a second later)
+        case 'drums': return [[46, 0, 250], [36, 250, 200], [42, 250, 150], [42, 500, 150], [38, 750, 200], [42, 750, 150], [42, 1000, 150], [36, 1250, 300]];
         case 'bass': return apart([28, 33, 38, 43], 320);                       // E1 A1 D2 G2, the bass's open strings
         case 'distortedGuitar': return [[40, 0, 1000], [47, 0, 1000], [52, 0, 1000]];   // E5: E2 B2 E3
         case 'guitar': return strum([40, 47, 52, 56, 59, 64], 35, 1600);        // E major, the open chord
