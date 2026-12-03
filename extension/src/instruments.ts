@@ -617,9 +617,25 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     context.subscriptions.push(vscode.languages.registerCodeLensProvider({ language: 'lilysharp' }, {
         onDidChangeCodeLenses: lensChanged.event,
         provideCodeLenses: doc => {
+            const lenses: vscode.CodeLens[] = [];
+            // A score not saved yet (Lily#'s request 17, 2026-12-03 — the first song, New Score's Blank, Compose with AI… open
+            // `untitled:`): the same lenses, each saving it first — the host and `<score>.suonatore` need its file.
+            if (doc.uri.scheme === 'untitled') {
+                for (const h of partHeaders(doc.getText())) {
+                    const range = doc.lineAt(doc.positionAt(h.start).line).range;
+                    const save = (title: string, then: 'choose' | 'show') =>
+                        lenses.push(new vscode.CodeLens(range, { title, command: 'suonatore._saveFirst', arguments: [doc.uri, then, h.part] }));
+                    if (h.sound) {
+                        save(`$(window) Show ${parseSound(h.sound.value).plugin}`, 'show');
+                        save('$(arrow-swap) Change…', 'choose');
+                    } else {
+                        save('$(add) VST Instrument…', 'choose');
+                    }
+                }
+                return lenses;
+            }
             if (doc.uri.scheme !== 'file') { return []; }
             const here = running?.key === pathKey(doc.uri.fsPath);
-            const lenses: vscode.CodeLens[] = [];
             for (const h of partHeaders(doc.getText())) {
                 const range = doc.lineAt(doc.positionAt(h.start).line).range;
                 if (h.sound) {
@@ -691,6 +707,14 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 await applySounds(r, song);
             }).catch(e => log(`host: ${e instanceof Error ? e.message : String(e)}`));
         })] : []),
+        // A lens of a score not saved yet: saved (VS Code's Save As), then what was pressed, on its file.
+        vscode.commands.registerCommand('suonatore._saveFirst', async (untitled: vscode.Uri, then: 'choose' | 'show', part: string) => {
+            void vscode.window.showInformationMessage('Suonatore: save the score first — VST instruments play a score from its file.');
+            const saved = await vscode.workspace.save(untitled);
+            if (!saved || saved.scheme !== 'file') { return; }
+            return then === 'show' ? vscode.commands.executeCommand('suonatore.showInstrument', saved, part)
+                : vscode.commands.executeCommand('suonatore.chooseInstrument', part, undefined, true, saved);
+        }),
         vscode.commands.registerCommand('suonatore.playWithInstruments', async () => {
             const uri = activeLys();
             if (!uri) { void vscode.window.showWarningMessage('Suonatore: open a .lys first.'); return; }
