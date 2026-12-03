@@ -1,0 +1,109 @@
+name: Release
+
+# A tag v* (the extension's version, v0.1.0 for 0.1.0) builds and tests Suonatore, signs the host and the plugin's DLL with
+# yotsuda's certificate in Azure Key Vault (tools/sign.ps1), packs the .vsix and puts it in a draft GitHub release; the owner
+# looks at it, publishes the release and the extension to the Marketplace.
+# Two jobs: the build runs npm's packages and the SDK's tools, so it gets no Azure; the signing job, in the environment
+# `release` (its federated credential's subject, its tag rule and reviewers), signs what the build staged and signs out of
+# Azure before vsce runs.
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: The tag is the extension's version
+        shell: pwsh
+        run: |
+          $version = (Get-Content extension/package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "the tag $env:GITHUB_REF_NAME is not v$version (extension/package.json)" }
+
+      - name: Pack (the plugin built and tested, the extension tested, unsigned)
+        shell: pwsh
+        run: ./tools/pack-extension.ps1
+
+      - name: Upload the staged package
+        uses: actions/upload-artifact@v7
+        with:
+          name: stage
+          path: out/extension/stage
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign, pack and draft the release
+    needs: build
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: write   # gh release create
+      id-token: write   # OIDC for Azure
+    steps:
+      - name: Checkout (tools/sign.ps1)
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Download the staged package
+        uses: actions/download-artifact@v8
+        with:
+          name: stage
+          path: stage
+
+      - name: Azure OIDC login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install AzureSignTool
+        run: dotnet tool install --global AzureSignTool
+
+      - name: Sign the host and the plugin
+        shell: pwsh
+        env:
+          KEY_VAULT_URL: ${{ vars.KEY_VAULT_URL }}
+          SIGNING_CERT_NAME: ${{ vars.SIGNING_CERT_NAME }}
+        run: |
+          ./tools/sign.ps1 (Get-ChildItem stage/plugin -Recurse -File -Include *.exe, *.vst3).FullName
+          az logout
+
+      - name: Pack the .vsix
+        shell: pwsh
+        working-directory: stage
+        run: |
+          npx --yes @vscode/vsce package --target win32-x64 --no-dependencies --out ..
+          if ($LASTEXITCODE -ne 0) { throw 'vsce package failed' }
+
+      - name: Draft the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $vsix = (Get-ChildItem *.vsix).FullName
+          gh release create $env:GITHUB_REF_NAME $vsix --draft --title "Suonatore $env:GITHUB_REF_NAME" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

@@ -1,6 +1,7 @@
 param(
     [string]$Out = "$PSScriptRoot/../out/extension",   # the staging folder and the .vsix
-    [string]$Config = 'Release'
+    [string]$Config = 'Release',
+    [switch]$Sign   # the host and the plugin's DLL signed before they are packed (tools/sign.ps1: az login first)
 )
 # Suonatore as a VS Code extension (docs/DESIGN.md §1): the extension (extension/, its tests, bundled by
 # esbuild) with the VST3 plugin (plugin/, built with CMake, its tests and the SDK's validator) inside it at
@@ -70,6 +71,7 @@ Get-ChildItem (Join-Path $stage 'plugin') -Recurse -Include *.pdb, *.lib, *.exp,
 # The SDK's license (MIT) goes with the plugin built from it.
 Copy-Item (Join-Path $plugin 'external/vst3sdk/LICENSE.txt') (Join-Path $stage 'plugin/VST3-SDK-LICENSE.txt')
 [IO.File]::WriteAllText((Join-Path $stage '.vscodeignore'), "")
+if ($Sign) { & (Join-Path $PSScriptRoot 'sign.ps1') (Get-ChildItem (Join-Path $stage 'plugin') -Recurse -File -Include *.exe, *.vst3).FullName }
 
 $version = (Get-Content (Join-Path $stage 'package.json') -Raw | ConvertFrom-Json).version
 Push-Location $stage
