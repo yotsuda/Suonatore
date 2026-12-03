@@ -388,6 +388,7 @@ public:
 						t->audition = plan;
 						t->auditionNew = true;
 						t->probeVelocity = static_cast<float> (std::clamp (m["probe"].num (0.75), 0.01, 1.0));
+						t->steady = m["steady"].isBool () && m["steady"].boolean;
 					}
 			});
 		}

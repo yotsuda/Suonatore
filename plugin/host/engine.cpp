@@ -159,6 +159,7 @@ void Engine::renderBlock (float* out, int n)
 				track->probeSpent = 0;
 				track->letGoNext = false;
 				track->auditionTries = 0;
+				track->auditionCollapses = 0;
 				track->quietPeak = track->lastPeak;
 				// (the sound before still heard: not judged — its ringing is no measure of the new one, see AuditionQuiet)
 				track->auditionHeard = track->quietPeak > Track::AuditionQuiet;
@@ -193,6 +194,18 @@ void Engine::renderBlock (float* out, int n)
 				}
 			}
 			const bool playingPlan = !track->audition.empty () && track->auditionReady;
+			const double planFrom = track->auditionPos;   // (where in the plan this block starts)
+			double firstHeld = 0;                         // (the plan's first notes: until the first of them ends, ms)
+			if (playingPlan)
+			{
+				double first = track->audition.front ().atMs;
+				for (auto& a : track->audition)
+					first = std::min (first, a.atMs);
+				firstHeld = 1e300;
+				for (auto& a : track->audition)
+					if (a.atMs == first)
+						firstHeld = std::min (firstHeld, first + a.lenMs);
+			}
 			// Not played till the instrument answers (Lab drive-lead.ps1, 2026-12-02): a sound just loaded sounds nothing at
 			// first, for as long as it reads its samples — a Groove Agent SE kit 200 to 700 ms on the owner's PC, a different time
 			// for each kit and surely for each PC (struck at once, its first beat came 165–245 ms late or not within 250 ms;
@@ -263,6 +276,25 @@ void Engine::renderBlock (float* out, int n)
 			}
 			if (playingPlan && !track->auditionHeard)
 				track->auditionHeard = pk > std::max (Track::AuditionSilence, Track::AuditionRise * track->quietPeak);
+			// Its first notes cut by the instrument as they are held (see Track::steady): let go, and played again from the unheard notes.
+			if (playingPlan && track->steady)
+			{
+				if (planFrom == 0)
+					track->planMax = 0;
+				track->planMax = std::max (track->planMax, pk);
+				const double atMs = planFrom / rate * 1000.0;
+				if (track->auditionCollapses < Track::AuditionCollapses && atMs < std::min (firstHeld, Track::CollapseS * 1000.0)
+				    && track->planMax > 10 * Track::AuditionSilence && pk < track->planMax / Track::CollapseDrop)
+				{
+					step (6, pk, track->planMax);
+					++track->auditionCollapses;
+					track->letGoNext = true;   // (its notes let go in the next block, before the unheard ones are struck again)
+					track->auditionReady = false;   // (heard it was: not judged again — the sound before's ringing is no measure)
+					track->probeOn = false;
+					track->probeWait = 0;
+					track->auditionPos = 0;
+				}
+			}
 			probing = !track->audition.empty () && !track->auditionReady;
 			if (probing)
 			{

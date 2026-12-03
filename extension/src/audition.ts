@@ -55,6 +55,13 @@ export function probeVelocity(kind: SoundKind): number {
     return kind === 'drums' ? 0.15 : 0.75;
 }
 
+/** Whether the audition's notes hold (engine.h Track::steady, owner's report 2026-12-03): a sound that falls silent while they
+ *  are held was cut by the instrument still reading it, and is played again. Not a drum groove, nor a struck bar (a
+ *  glockenspiel, a xylophone): they ring out at once by themselves. */
+export function steadyKind(kind: SoundKind): boolean {
+    return kind !== 'drums' && kind !== 'high';
+}
+
 /** The notes, all `ms` later. */
 export function later(notes: AuditionNote[], ms: number): AuditionNote[] {
     return notes.map(([k, at, len]) => [k, at + ms, len]);

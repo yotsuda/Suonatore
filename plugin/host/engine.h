@@ -70,6 +70,19 @@ struct Track
 	static constexpr double AuditionJudgeS = 0.25;
 	bool auditionHeard = false;
 	int auditionTries = 0;
+	// …and not cut by the instrument as it plays them (owner's report 2026-12-03: 60s Drawbars Organ stepped to 80s Piano Layer,
+	// the new sound heard a moment and gone). HALion Sonic answers a sound given it while it is still reading the sound's
+	// samples, and stops what it plays once it has read them — Lab flip.ps1, the sounds held 1.2 s: [GM 003] Electric Grand
+	// Piano 0.76 to 0.005 within 120 ms and silent on; 60s Drawbars Organ 0.10, then 0.016, then 0.001; held as they ought to,
+	// the same sounds fall at most 10 dB in their first 400 ms. A plan that holds its notes (`steady`: VS Code's choice — not a
+	// drum groove, nor a struck bar that rings out at once) whose first notes fall CollapseDrop below their loudest within
+	// CollapseS while still held is let go and played again from its unheard notes, so many times at most.
+	bool steady = false;
+	float planMax = 0;     // the loudest block of the plan played since its top
+	int auditionCollapses = 0;
+	static constexpr float CollapseDrop = 30.f;   // (−30 dB)
+	static constexpr double CollapseS = 0.4;
+	static constexpr int AuditionCollapses = 2;
 	float quietPeak = 0;                   // the instrument's loudest sample before the first unheard notes
 	bool auditionReady = false;
 	bool probeOn = false, letGoNext = false;
@@ -103,7 +116,7 @@ struct Track
 	struct TraceEvent { size_t block; int offset, kind, channel, data1, data2; };
 	std::vector<TraceEvent> traceEvents;
 	// What the audition decided while traced (the blocks it is shut not in the trace): the trace's length then, what (0 the
-	// notes struck, 1 answered, 2 no answer, 3 given up, 4 the first beat not heard, 5 not judged: the sound before rang),
+	// notes struck, 1 answered, 2 no answer, 3 given up, 4 the first beat not heard, 5 not judged: the sound before rang, 6 cut as it was held),
 	// the instrument's loudest sample in the block, and in the block before.
 	struct TraceStep { size_t block; int what; float peak, before; };
 	std::vector<TraceStep> traceSteps;
