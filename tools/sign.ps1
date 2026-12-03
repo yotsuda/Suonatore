@@ -11,10 +11,15 @@ param(
 $ErrorActionPreference = 'Stop'
 $Thumbprint = '74E5208228DFB12A067747D536BF497B6E98C73C'
 if (-not $VaultUrl -or -not $Certificate) { throw 'no Key Vault: give -VaultUrl and -Certificate, or set KEY_VAULT_URL and SIGNING_CERT_NAME' }
-if (-not (Get-Command az -ErrorAction SilentlyContinue)) { throw 'no Azure CLI: winget install Microsoft.AzureCLI, then az login' }
 if (-not (Get-Command AzureSignTool -ErrorAction SilentlyContinue)) { throw 'no AzureSignTool: dotnet tool install --global AzureSignTool' }
-$token = az account get-access-token --resource https://vault.azure.net --query accessToken -o tsv
-if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'no token for Key Vault: az login with the account that may sign' }
+# (the token from the Azure CLI, else from Azure PowerShell's Connect-AzAccount)
+$token = if (Get-Command az -ErrorAction SilentlyContinue) {
+    az account get-access-token --resource https://vault.azure.net --query accessToken -o tsv
+} elseif (Get-Command Get-AzAccessToken -ErrorAction SilentlyContinue) {
+    $t = (Get-AzAccessToken -ResourceUrl https://vault.azure.net -ErrorAction SilentlyContinue).Token
+    if ($t -is [securestring]) { ConvertFrom-SecureString $t -AsPlainText } else { $t }
+} else { throw 'no Azure sign-in: az login (the Azure CLI) or Connect-AzAccount (Az.Accounts)' }
+if (-not $token) { throw 'no token for Key Vault: az login or Connect-AzAccount with the account that may sign' }
 foreach ($file in $Files) {
     AzureSignTool sign --azure-key-vault-url $VaultUrl --azure-key-vault-certificate $Certificate --azure-key-vault-accesstoken $token `
         --file-digest sha256 --timestamp-rfc3161 'http://timestamp.digicert.com' `
