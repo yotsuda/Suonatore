@@ -706,6 +706,8 @@ private:
 			}
 			old.reset ();
 		}
+		// (the controllers the part was handed, again: the sound read anew set its own — Track::ccLast)
+		engine.with ([&] (auto& tracks) { for (auto& t : tracks) if (t->part == part) t->ccsAgainS = Track::CcsAgainS; });
 		std::string name;
 		if (Plug* now = instrumentOf (part))
 		{

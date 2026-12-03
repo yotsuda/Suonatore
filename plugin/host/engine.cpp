@@ -93,12 +93,22 @@ void Engine::renderBlock (float* out, int n)
 						if (track->channelsUsed & (1u << ch))
 						{
 							inst->controller (ch, kCtrlSustainOnOff, 0, 0);
+							track->ccLast[static_cast<size_t> (ch * 128 + kCtrlSustainOnOff)] = -1;
 							if (!t.playing)
 							{
 								inst->controller (ch, kCtrlAllNotesOff, 0, 0);
 								inst->controller (ch, kCtrlAllSoundsOff, 0, 0);
 							}
 						}
+			}
+			// A sound just given the part: the controllers it was handed before, again (Track::ccLast).
+			if (track->ccsAgainS > 0)
+			{
+				track->ccsAgainS -= n / rate;
+				for (int ch = 0; ch < 16; ++ch)
+					for (int cc = 0; cc < 128; ++cc)
+						if (const int v = track->ccLast[static_cast<size_t> (ch * 128 + cc)]; v >= 0)
+							inst->controller (ch, cc, v, 0);
 			}
 			for (int32 i = 0; i < from.getEventCount (); ++i)
 			{
@@ -126,6 +136,8 @@ void Engine::renderBlock (float* out, int n)
 				{
 					const int16 ch = channelOf (e.midiCCOut.channel);
 					inst->controller (ch, e.midiCCOut.controlNumber, e.midiCCOut.value, e.sampleOffset);
+					if (e.midiCCOut.controlNumber < 128)   // (not a program change: a sound read anew is its own program)
+						track->ccLast[static_cast<size_t> ((ch & 15) * 128 + e.midiCCOut.controlNumber)] = e.midiCCOut.value;
 					traced (e.sampleOffset, 2, ch, e.midiCCOut.controlNumber, e.midiCCOut.value);
 				}
 			}

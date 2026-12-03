@@ -105,6 +105,15 @@ struct Track
 	bool handing = false, handedOffs = false;
 	double handSpent = 0;   // samples played while handing
 	static constexpr double HandGiveUpS = 5.0;
+	// The controllers Suonatore last handed the instrument, channel by channel (-1: none) — sent again to a sound just given the
+	// part, block by block for CcsAgainS (`ccsAgainS`, set by assign). A sound read anew sets its controllers back (owner's report
+	// 2026-12-03: the chords stepped to [GM 030] Overdrive Guitar as a loop played sounded at CC11 127 to the loop's end, then at
+	// the expression map's 63 — 12 dB quieter and duller — from the loop's turn on, where Suonatore sends the standing values
+	// again; Lab loop.ps1). Not once: HALion Sonic sets them back again when it has read the sound's samples, later and at no
+	// time it tells (sent at once, 63 was gone by the next chord 0.3 s on).
+	std::array<int16_t, 16 * 128> ccLast = [] { std::array<int16_t, 16 * 128> a {}; a.fill (-1); return a; } ();
+	double ccsAgainS = 0;
+	static constexpr double CcsAgainS = 5.0;
 	// A trace (`trace`, for the tests): the loudest sample of each block it sounds, for so many blocks; and the blocks at
 	// which the audition's notes began.
 	std::vector<float> trace;
