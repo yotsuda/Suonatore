@@ -1,15 +1,27 @@
 name: Release
 
-# A tag v* (the extension's version, v0.1.0 for 0.1.0) builds and tests Suonatore, signs the host and the plugin's DLL with
-# yotsuda's certificate in Azure Key Vault (tools/sign.ps1), packs the .vsix and puts it in a draft GitHub release; the owner
-# looks at it, publishes the release and the extension to the Marketplace.
-# Two jobs: the build runs npm's packages and the SDK's tools, so it gets no Azure; the signing job, in the environment
-# `release` (its federated credential's subject, its tag rule and reviewers), signs what the build staged and signs out of
-# Azure before vsce runs.
+# A tag v* (the extension's version, v0.1.0 for 0.1.0) releases Suonatore: builds and tests it, signs the host and the
+# plugin's DLL with yotsuda's certificate in Azure Key Vault (tools/sign.ps1), packs the .vsix, puts it in a GitHub release
+# with the CHANGELOG's top section as its notes, and publishes it to the VS Code Marketplace.
+#
+# Run by hand (workflow_dispatch) it only builds and tests: no signing, no release, no Marketplace. Do that before the first
+# tag — THE MARKETPLACE NEVER ACCEPTS A VERSION TWICE.
+#
+# Two jobs: the build runs npm's packages and the SDK's tools, so it gets no Azure and no token; the release job, in the
+# environment `release` (its federated credential's subject, its tag rule `v*`), signs what the build staged and signs out
+# of Azure before vsce runs.
+#
+# The Lily# it needs ("Needs Lily# X.Y.Z" in the CHANGELOG's top section) must be on the Marketplace first: Suonatore
+# installs Lily# from there, and an older one cannot read a part's `sound`.
+#
+# Secret (environment `release`): VSCE_PAT, the same Marketplace -> Manage token as Lily#'s, Calamo's and Cantoria's (the
+# Microsoft account that owns the publisher `yotsuda`, organization "All accessible organizations"). It EXPIRES 2027-10-16:
+# when a release fails at verify-pat, renew it and update the secret in every repository that has it.
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 concurrency:
   group: release-${{ github.ref }}
@@ -32,10 +44,28 @@ jobs:
           node-version: '24'
 
       - name: The tag is the extension's version
+        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
           $version = (Get-Content extension/package.json -Raw | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "the tag $env:GITHUB_REF_NAME is not v$version (extension/package.json)" }
+          $top = (Select-String -Path CHANGELOG.md -Pattern '^## ' | Select-Object -First 1).Line
+          if ($top -notmatch "^## $([regex]::Escape($version))\b") { throw "CHANGELOG.md's top section is '$top', not $version" }
+
+      - name: The Lily# it needs is on the Marketplace
+        shell: pwsh
+        run: |
+          $n = 0
+          $section = foreach ($line in Get-Content CHANGELOG.md) { if ($line -match '^## ') { $n++; continue }; if ($n -eq 1) { $line } }
+          $needs = [regex]::Match(($section -join "`n"), 'Needs Lily# (\d+\.\d+\.\d+)')
+          if (-not $needs.Success) { throw "CHANGELOG.md's top section says no 'Needs Lily# X.Y.Z'" }
+          $listed = (npx --yes @vscode/vsce show yotsuda.lilysharp --json | ConvertFrom-Json).versions.version |
+              ForEach-Object { [version]$_ } | Sort-Object -Descending | Select-Object -First 1
+          if ($listed -lt [version]$needs.Groups[1].Value) {
+              $message = "the Marketplace has Lily# $listed; this release needs $($needs.Groups[1].Value) — publish Lily# first"
+              if ($env:GITHUB_EVENT_NAME -eq 'push') { throw $message } else { "::warning::$message"; return }   # (by hand: only told)
+          }
+          "Lily# $listed on the Marketplace (needs $($needs.Groups[1].Value))"
 
       - name: Pack (the plugin built and tested, the extension tested, unsigned)
         shell: pwsh
@@ -50,8 +80,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  sign:
-    name: Sign, pack and draft the release
+  release:
+    name: Sign, pack, release and publish
+    if: startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: windows-latest
     environment: release
@@ -59,13 +90,22 @@ jobs:
       contents: write   # gh release create
       id-token: write   # OIDC for Azure
     steps:
-      - name: Checkout (tools/sign.ps1)
+      - name: Checkout (tools/sign.ps1, CHANGELOG.md)
         uses: actions/checkout@v5
 
       - name: Setup Node
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+
+      - name: Publish rights
+        # Before anything is signed or released: a wrong or expired token fails here.
+        shell: pwsh
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          npx --yes @vscode/vsce verify-pat yotsuda
+          if ($LASTEXITCODE -ne 0) { throw "verify-pat failed for 'yotsuda': nothing was released" }
 
       - name: Download the staged package
         uses: actions/download-artifact@v8
@@ -99,11 +139,24 @@ jobs:
           npx --yes @vscode/vsce package --target win32-x64 --no-dependencies --out ..
           if ($LASTEXITCODE -ne 0) { throw 'vsce package failed' }
 
-      - name: Draft the GitHub release
+      - name: The GitHub release
+        # The CHANGELOG's top section as the notes (the Marketplace shows the same file); the heading dropped.
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $vsix = (Get-ChildItem *.vsix).FullName
-          gh release create $env:GITHUB_REF_NAME $vsix --draft --title "Suonatore $env:GITHUB_REF_NAME" --generate-notes
+          $n = 0
+          $notes = foreach ($line in Get-Content CHANGELOG.md) { if ($line -match '^## ') { $n++; continue }; if ($n -eq 1) { $line } }
+          $notesFile = Join-Path $env:RUNNER_TEMP 'notes.md'
+          [IO.File]::WriteAllText($notesFile, ($notes -join "`n").Trim())
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem *.vsix).FullName --title "Suonatore $env:GITHUB_REF_NAME" --notes-file $notesFile
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+
+      - name: Publish to the VS Code Marketplace
+        # No --pre-release: that reaches only users who opted in. "preview": true in package.json is the Preview label.
+        shell: pwsh
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          npx --yes @vscode/vsce publish --packagePath (Get-ChildItem *.vsix).FullName
+          if ($LASTEXITCODE -ne 0) { throw 'vsce publish failed' }

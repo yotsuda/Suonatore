@@ -52,9 +52,13 @@
   globalStorage の写しから動かす。⚠️ その失敗で拡張のフォルダーが消え、`~/.vscode/extensions/extensions.json` に行だけ残ると、VS Code を
   閉じても「Please restart VS Code before reinstalling」が続く＝VS Code を全部閉じて、その行を外してから入れ直す（2026-12-01 に直した・
   控え `extensions.json.bak-suonatore-20261201`）。
-- **リリース**（2026-12-03）: タグ `v<version>` の push で `.github/workflows/release.yml` がビルド・テスト → ホストとプラグインの DLL に
-  署名（`tools/sign.ps1`＝Azure Key Vault の自己署名の証明書・AzureSignTool）→ `.vsix` を下書きの GitHub リリースに置く。
-  署名の job だけが environment `release` と Azure を使う。手元で署名して詰めるなら `az login` のあと `tools/pack-extension.ps1 -Sign`。
+- **リリース**（2026-12-04 から全自動・オーナー「タグをプッシュしたら自動でリリース」）: タグ `v<version>` の push で
+  `.github/workflows/release.yml` がビルド・テスト → ホストとプラグインの DLL に署名（`tools/sign.ps1`＝Azure Key Vault の自己署名の
+  証明書・AzureSignTool）→ `.vsix` を GitHub リリース（ノートは CHANGELOG の一番上の節）と Marketplace に出す。承認は待たない。
+  タグの前に: `package.json` の版と CHANGELOG の一番上の節をそろえる・その節の「Needs Lily# X.Y.Z」が Marketplace にあること
+  （無ければビルドの job が止める）。**Marketplace は同じ版を二度受けない**＝不安なら先に手で走らせる（workflow_dispatch はビルドと
+  テストだけ）。署名と公開の job だけが environment `release`（タグ `v*` だけ）・Azure・`VSCE_PAT` を使う。手元で署名して詰めるなら
+  `az login` のあと `tools/pack-extension.ps1 -Sign`。
 - Lily# の拡張もデプロイが要る（オーナーの仕事・Deploy-Lsp）。入った版は `~/.vscode/extensions/yotsuda.lilysharp-*/out` を **その変更に
   固有の文字列**で grep して確かめる（似た文字列で「入っている」と誤った）。
 - 網: `extension` で `npm test`（92）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（214、validator 94＝2 クラス）。cmake は VS 2026 の
