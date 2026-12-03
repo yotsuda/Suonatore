@@ -63,6 +63,37 @@ export interface CaptureDeps {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
+/** What recordHost needs of the host (host.ts Host). */
+export interface Recordable {
+    ask(command: Record<string, unknown>, event: string, ms?: number): Promise<{ [key: string]: unknown }>;
+    send(command: Record<string, unknown>): void;
+}
+
+/** Suonatore's own player records its mix into `wav` (owner's report 2026-12-03: the MP4 had no VST3 sound): the score from
+ *  quarter 0 to its end and TAIL_S on, recorded as it plays (main.cpp `record`), asked how it goes a few times a second (the
+ *  host writes the WAV as it is asked); rejects with words for the user, as capture does. */
+export async function recordHost(host: Recordable, song: LinkSong, wav: string, progress: (text: string, fraction: number) => void,
+    cancel: AbortSignal, pollMs = 200): Promise<void> {
+    const end = captureEnd(song);
+    const lastBar = barOf(song, song.End - 0.001);
+    const fail = (status: CaptureStatus) => new Error(status.why === 'file' ? `the sound could not be written to ${wav}.` : captureFailure(song, status, 'Suonatore'));
+    let status = await host.ask({ cmd: 'record', file: wav, to: end }, 'record') as unknown as CaptureStatus;
+    if (status.state === 'failed') { throw fail(status); }
+    for (;;) {
+        await sleep(pollMs);
+        if (cancel.aborted) {
+            host.send({ cmd: 'recordCancel' });
+            await host.ask({ cmd: 'recordState' }, 'record').catch(() => undefined);   // (the half-made WAV taken away)
+            throw new Error(captureFailure(song, { state: 'failed', q: 0, why: 'cancelled' }, 'Suonatore'));
+        }
+        status = await host.ask({ cmd: 'recordState' }, 'record') as unknown as CaptureStatus;
+        const state: string = status.state;
+        if (state === 'done') { return; }
+        if (state === 'failed' || state === 'idle') { throw fail(status); }   // (idle: the host lost it — started again)
+        if (status.state === 'recording') { progress(`recording, bar ${Math.min(barOf(song, status.q), lastBar)} of ${lastBar}`, Math.min(1, status.q / end)); }
+    }
+}
+
 function readStatus(file: string): CaptureStatus | undefined {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')) as CaptureStatus; } catch { return undefined; }
 }

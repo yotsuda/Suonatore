@@ -356,6 +356,18 @@ otInFront を返し、拡張は「窓（タイトルバー）をクリックす�
   - 試し弾きも、前に再生した CC の値で鳴る（再生したことのないパートは音色のままの値）。
   - 残ること: 音源名だけの表のキースイッチ `natural key C0`（MIDI 24）は、キースイッチの無い音色（Overdrive Guitar など）では低い音として
     鳴る（ループの頭で 0.3 ほど・約 0.2 秒）。表を音色名まで書く（`expression "HALion Sonic/…"`）か、chords に合う表を分ければ鳴らない。
+- **MP4 にホストの音を入れる**（オーナーの報告 2026-12-03「mp4 への書き出しに VST の音が入らない」）: Lily# の MP4 は、そのファイルを
+  鳴らしているプレーヤーが `capture` を持っていればその音で、無ければ Lily# のサウンドフォントで作る。Cubase・REAPER には `capture` が
+  あった（Suonatore Capture）が、ホストのプレーヤーには無かった。
+  - ホスト（`main.cpp` `record`・`recordState`・`recordCancel`、`Engine::recorder`）: 拍 0 から `to` まで再生し、出力（全トラックとマスターを
+    通した後）をそのまま録る。Suonatore Capture の `Recorder` を使う（停止・途中からの再生・ジャンプで失敗、書きかけの WAV は消す）。
+    ブロックを諦めた（ロックが取れない）ときも無音を録って時刻をずらさない。リングは 40 秒分で、VS Code が 0.2 秒ごとに `recordState` で
+    聞くたびに抜いて WAV（32 bit float・ステレオ）に書く。
+  - 拡張（`capture.ts` `recordHost`、`instruments.ts` の `setDawPlayer` の `capture`）: 音色の読み込みを待ってから、曲の終わり＋2 秒
+    （`captureEnd`）まで録り、小節で進み具合を言う。失敗の言葉は DAW と同じ（`captureFailure`、名前は Suonatore）。キャンセルは `recordCancel`。
+  - 実時間で鳴らしながら録る（DAW と同じ。スピーカーからも聞こえる）。プレビューのミキサーのとおりに鳴る（再生と同じ）。
+  - 確かめた（スクラッチの `rec.ps1`。ホストに直接、その .lys の chords を Overdrive Guitar で 0〜8 拍）: 4.800 秒の WAV（予定どおり）で、
+    音が入っていた。途中で Play を送ると `jumped` で失敗し、WAV は残らなかった。Lily# の書き出しから通しては、まだ試していない。
 - **プレビューが出している score で鳴らす**（Lily# の依頼 6、2026-12-02。オーナーの報告「english の score で日本語を歌う問題が再発した」）:
   ホストは Lily# の `shownScore(lys)` の score で `song`・`heard` を頼み、`open` に渡す（`''` と `undefined` は最初の score＝null）。
   トラックの Suonatore はその score で hello するので、ハブの `song`・`renderStems({ score, voicesOnly })` もその score になる。
@@ -377,5 +389,5 @@ otInFront を返し、拡張は「窓（タイトルバー）をクリックす�
 
 ## 5. まだ決めないこと
 
-- `.lys` での書き方・音源の窓を VS Code から開く UI（試作はコマンド）・MP4／WAV の書き出し（オフラインで描く）・内蔵のリバーブと `mix` の
+- `.lys` での書き方・音源の窓を VS Code から開く UI（試作はコマンド）・MP4／WAV をオフラインで速く描く（今は実時間で録る・§4.8）・内蔵のリバーブと `mix` の
   音量・パン（試作は 0 dB・中央）・macOS／Linux・音源を複数パートで共有する（マルチティンバー）。

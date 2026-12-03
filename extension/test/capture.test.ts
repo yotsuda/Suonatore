@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { LinkSong } from '../src/lily.ts';
-import { barOf, capture, captureEnd, captureFailure } from '../src/capture.ts';
+import { barOf, capture, captureEnd, captureFailure, recordHost, type Recordable } from '../src/capture.ts';
 
 const song: LinkSong = { Parts: [], Tempo: [{ Q: 0, Bpm: 120 }], Meters: [{ Q: 0, Num: 4, Den: 4 }], Markers: [], End: 32, TempoKey: '', Mix: [], Error: null };
 
@@ -66,5 +66,47 @@ describe('Cubase\'s sound for the MP4: Suonatore Capture asked by a file', () =>
         done();
         assert.deepEqual(calls, ['play', 'stop']);
         fs.rmSync(folder, { recursive: true, force: true });
+    });
+});
+
+/** A stand-in for Suonatore's own player: answers `record` and each `recordState` with the next status; the commands kept. */
+function fakeHost(states: object[]): { host: Recordable; sent: string[] } {
+    const sent: string[] = [];
+    let i = 0;
+    return {
+        sent,
+        host: {
+            ask: async command => { sent.push(String(command.cmd)); return command.cmd === 'record' ? { state: 'waiting', q: 0 } : (states[Math.min(i++, states.length - 1)] as { [key: string]: unknown }); },
+            send: command => { sent.push(String(command.cmd)); },
+        },
+    };
+}
+
+describe('Suonatore\'s own player\'s sound for the MP4 (owner\'s report 2026-12-03: no VST3 sound in it)', () => {
+    it('records from quarter 0 to the end and two seconds more, and says the bars as it goes', async () => {
+        const { host, sent } = fakeHost([{ state: 'recording', q: 4 }, { state: 'recording', q: 16 }, { state: 'done', q: 36 }]);
+        const asked: Record<string, unknown>[] = [];
+        const said: string[] = [];
+        await recordHost({ ask: (c, e) => { asked.push(c); return host.ask(c, e); }, send: host.send }, song, 'x.wav', text => said.push(text), new AbortController().signal, 5);
+        assert.deepEqual(asked[0], { cmd: 'record', file: 'x.wav', to: 36 });
+        assert.deepEqual(sent, ['record', 'recordState', 'recordState', 'recordState']);
+        assert.ok(said.includes('recording, bar 5 of 8'));
+    });
+
+    it('says why in words when it is stopped or sent elsewhere, or the WAV cannot be written', async () => {
+        await assert.rejects(recordHost(fakeHost([{ state: 'recording', q: 4 }, { state: 'failed', q: 8, why: 'jumped' }]).host, song, 'x.wav', () => undefined, new AbortController().signal, 5),
+            /Suonatore left its place at bar 3/);
+        await assert.rejects(recordHost(fakeHost([{ state: 'failed', q: 45.5, why: 'stopped' }]).host, song, 'x.wav', () => undefined, new AbortController().signal, 5),
+            /Suonatore stopped at bar 12, before the end/);
+        await assert.rejects(recordHost(fakeHost([{ state: 'failed', q: 0, why: 'file' }]).host, song, 'x.wav', () => undefined, new AbortController().signal, 5),
+            /the sound could not be written to x\.wav/);
+    });
+
+    it('cancelled: the host told, the half-made WAV taken away', async () => {
+        const { host, sent } = fakeHost([{ state: 'recording', q: 4 }]);
+        const cancel = new AbortController();
+        setTimeout(() => cancel.abort(), 30);
+        await assert.rejects(recordHost(host, song, 'x.wav', () => undefined, cancel.signal, 5), /cancelled/);
+        assert.deepEqual(sent.slice(-2), ['recordCancel', 'recordState']);
     });
 });

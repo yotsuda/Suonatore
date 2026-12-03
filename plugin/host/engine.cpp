@@ -38,6 +38,7 @@ void Engine::renderBlock (float* out, int n)
 	if (!g.owns_lock ())
 	{
 		skipped.fetch_add (1);
+		recordBlock (t, out, n);
 		return;   // (held on: one block of silence)
 	}
 	// Everything let go in every instrument: asked (a stop, a pause, a play from a place), or the score stopped by itself.
@@ -396,6 +397,21 @@ void Engine::renderBlock (float* out, int n)
 		pk = std::max (pk, std::abs (out[i]));
 	if (pk > peak.load (std::memory_order_relaxed))
 		peak.store (pk, std::memory_order_relaxed);
+	recordBlock (t, out, n);
+}
+
+void Engine::recordBlock (const BlockTime& t, const float* out, int n)
+{
+	const auto s = recorder.state ();
+	if (s != suonatore::Recorder::State::Waiting && s != suonatore::Recorder::State::Recording)
+		return;
+	std::array<float, Block> l, r;
+	for (int i = 0; i < n; ++i)
+	{
+		l[i] = out[2 * i];
+		r[i] = out[2 * i + 1];
+	}
+	recorder.block (t.playing, t.q, t.bpm / 60.0 / rate, l.data (), r.data (), n);
 }
 
 } // namespace suonatore::host

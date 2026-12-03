@@ -16,6 +16,7 @@ import { AFTER_LOAD_MS, auditionNotes, later, probeVelocity, soundKind, steadyKi
 import { presetPlugins, presetRoots, savedSounds, type SavedSound } from './soundsOnDisk.ts';
 import { isDrumHeader, soundChoices, soundValueAt, type KnownInstrument } from './soundCompletion.ts';
 import { DrumSounds } from './drumSounds.ts';
+import { recordHost } from './capture.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri, options?: { score?: string }): Promise<LinkSong>;
@@ -29,7 +30,8 @@ export interface InstrumentsApi {
      *  opens (Lily#'s request 6, 2026-12-02; absent in a Lily# before it). */
     shownScore?(lys: vscode.Uri): string | undefined;
     onDidChangeShownScore?: vscode.Event<vscode.Uri>;
-    setDawPlayer(lys: vscode.Uri, player: { name: string; followsPreviewMixer?: boolean; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void } | undefined): void;
+    setDawPlayer(lys: vscode.Uri, player: { name: string; followsPreviewMixer?: boolean; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void;
+        capture?(wav: string, progress: (text: string, fraction: number) => void, cancel: AbortSignal): Promise<void> } | undefined): void;
     setSoundStepper(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
     /** What sounds Lily#'s auditions — a note the caret lands on, typed or stepped — in the part's `sound` (Lily#'s link.ts
      *  Auditioner, 2026-12-02); absent in a Lily# before it. */
@@ -309,6 +311,21 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             loop: (q, to, repeat) => { log(`player: loop ${q}${to != null ? ` to ${to}` : ''}${repeat ? ' repeat' : ''}`); h.send({ cmd: 'loop', q, to, repeat }); },
             pause: () => { log('player: pause'); h.send({ cmd: 'pause' }); },
             stop: () => { log('player: stop'); h.send({ cmd: 'stop' }); },
+            // Its own sound for an MP4 (owner's report 2026-12-03: the MP4 had no VST3 sound — no capture, so Lily# made it with
+            // its sound font): the sounds loaded first, then the score played from quarter 0 to its end and TAIL_S on, and
+            // the mix written as it plays (main.cpp `record`). Heard as it is recorded, as a DAW's is.
+            capture: async (wav, progress, cancel) => {
+                await r.loads;
+                const song = r.song;
+                log(`player: recording its sound for an MP4 into ${wav}`);
+                try {
+                    await recordHost(h, song, wav, progress, cancel);
+                    log('player: recorded');
+                } catch (e) {
+                    log(`player: not recorded — ${e instanceof Error ? e.message : String(e)}`);
+                    throw e;
+                }
+            },
         });
         // (the song may be the text before the step key's change: a part a step gives its sound is left to it)
         r.loads = applySounds(r, song, new Set(coming.keys()), progress).catch(e => log(`host: the sounds — ${e instanceof Error ? e.message : String(e)}`));

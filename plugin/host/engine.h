@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "capture.h"
 #include "plug.h"
 #include "transport.h"
 
@@ -177,8 +178,14 @@ public:
 	 *  2026-12-02: after Stop, a VST3 sound rang on for ever). Suonatore lets its own notes go itself (Player::silence). */
 	void letGoAll () { letGo.store (true); }
 
+	/** The mix recorded from a quarter to a quarter as it plays (owner's report 2026-12-03: Lily#'s MP4 had no VST3 sound —
+	 *  the host gave Lily# no `capture`, and the MP4 was the sound font's). Suonatore Capture's own (capture.h): a stop or a
+	 *  jump before the end fails it; the main thread drains it into the WAV (`record`, `recordState`). */
+	suonatore::Recorder recorder;
+
 private:
 	void renderBlock (float* out, int frames);
+	void recordBlock (const BlockTime& t, const float* out, int n);
 
 	std::mutex lock;
 	std::vector<std::unique_ptr<Track>> tracks;

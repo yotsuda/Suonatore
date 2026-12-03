@@ -394,6 +394,16 @@ public:
 		}
 		else if (cmd == "level")
 			level ();
+		else if (cmd == "record")
+			record (m["file"].str (), m["to"].num ());
+		else if (cmd == "recordState")
+			recordState ();
+		else if (cmd == "recordCancel")
+		{
+			engine.recorder.cancel ();
+			engine.transport.stop ();
+			engine.letGoAll ();
+		}
 		else if (cmd == "programs")
 		{
 			std::string j;
@@ -1081,6 +1091,66 @@ private:
 		});
 		say ("{\"event\":\"level\",\"db\":" + db (engine.takePeak ()) + ",\"playing\":" + (engine.transport.isPlaying () ? "true" : "false") +
 		     ",\"heldOff\":" + std::to_string (engine.heldOff ()) + ",\"parts\":{" + parts + "}}");
+	}
+
+	// The mix into a WAV (Lily#'s MP4 with the parts' VST3 sounds — VS Code's DawPlayer.capture): played from quarter 0 to
+	// `to` and recorded as it plays (Engine::recorder), drained and written as VS Code asks how it goes (`recordState`, a few
+	// times a second: the ring holds 40 s). A stop or a jump before the end (Stop, Play, the score clicked) fails it.
+	suonatore::WavWriter recordFile;
+	std::vector<float> recordChunk;
+
+	void record (const std::string& file, double to)
+	{
+		const auto s = engine.recorder.state ();
+		if (s == suonatore::Recorder::State::Waiting || s == suonatore::Recorder::State::Recording)
+		{
+			error ("already recording");
+			return;
+		}
+		engine.recorder.reset ();
+		if (!recordFile.open (file, engine.sampleRate ()))
+		{
+			say ("{\"event\":\"record\",\"state\":\"failed\",\"q\":0,\"why\":\"file\"}");
+			return;
+		}
+		engine.recorder.arm (0, to);
+		engine.transport.play (0, to, false);
+		engine.letGoAll ();
+		say ("{\"event\":\"record\",\"state\":\"waiting\",\"q\":0}");
+	}
+
+	void recordState ()
+	{
+		using State = suonatore::Recorder::State;
+		recordChunk.clear ();
+		const size_t got = engine.recorder.drain (recordChunk);
+		if (recordFile.isOpen () && got > 0)
+			recordFile.write (recordChunk, got);
+		const State s = engine.recorder.state ();
+		char q[32];
+		std::snprintf (q, sizeof q, "%.4f", engine.recorder.at ());
+		std::string state = s == State::Waiting ? "waiting" : s == State::Recording ? "recording" : s == State::Done ? "done" : s == State::Failed ? "failed" : "idle";
+		std::string why;
+		if (s == State::Done)
+		{
+			recordChunk.clear ();
+			if (const size_t last = engine.recorder.drain (recordChunk); last > 0 && recordFile.isOpen ())
+				recordFile.write (recordChunk, last);
+			if (recordFile.isOpen () && !recordFile.close ())
+			{
+				state = "failed";
+				why = "file";
+			}
+			engine.recorder.reset ();
+		}
+		else if (s == State::Failed)
+		{
+			why = suonatore::whyText (engine.recorder.why ());
+			if (recordFile.isOpen ())
+				recordFile.discard ();
+			engine.recorder.reset ();
+		}
+		say ("{\"event\":\"record\",\"state\":\"" + state + "\",\"q\":" + q + (why.empty () ? std::string () : ",\"why\":" + quote (why)) + "}");
 	}
 
 	void scan ()
