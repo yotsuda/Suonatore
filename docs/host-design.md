@@ -110,6 +110,12 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
   状態（窓で触ったまま）を、違えば音色のプリセットを読む。
 - **Ctrl+Shift+Up / Down**: Lily# が `sound` の上だと Suonatore に訊く（`setSoundStepper`）→ その音源の保存した音色を名前順に、Up で前へ・
   PageUp / PageDown で 8 つ。読み込んで、パートの真ん中の音を 0.7 秒鳴らす（ホストの `audition`）。テキストも書き換わる。
+  **回すのはパートの系統の音色だけ**（オーナーの依頼 2026-12-04「midiInstrument が bass なら bass の音だけ」）: パートの GM の番号
+  （Lily# の `LinkPart.Program`＝midiInstrument、無ければ instrument の）→ GM の系統（`soundFamilies.ts` の `programFamily`: 8 つずつ、
+  弦の合奏は弦・合唱は別・リードとパイプは木管）。音色の系統は自分の GM の番号 → MediaBay の Category → 名前の順に読む
+  （オーナーの HALion Sonic 1,481 個で分からないのは Init Trip の 1 つ・ベース 155・ギター 102）。分からない音色は残す。その系統が
+  1 つもない音源は全部を回し、そう知らせる。ドラムのパートはキットだけ（前から）。読んだ系統はディスクに（`sound-families.json`）。
+  E2E（Lab `sessions/p1432/sound-step`）: bass は [GM 034]→…→[GM 040] Synth Bass 2、gtr は [GM 032] の次が Above The Rim。
 - **送りキーはテキストをすぐ動かす**（オーナーの依頼 2026-12-01「VST が起動するまで動かない。音を待たず、エディタ上はすぐ動くように」）:
   次の音色はディスクの `.vstpreset` から決める（`soundsOnDisk.ts`: Documents＝レジストリの本当の場所・ここは OneDrive／AppData／
   ProgramData の `VST3 Presets\<会社>\<音源の名前>\` の下、ホストと同じ順）→ すぐ答えてテキストが動き、音は後ろで追う（ホストを起こし、

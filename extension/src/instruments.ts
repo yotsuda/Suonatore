@@ -15,7 +15,7 @@ import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } fro
 import { AFTER_LOAD_MS, auditionNotes, later, probeVelocity, soundKind, steadyKind } from './audition.ts';
 import { presetPlugins, presetRoots, savedSounds, type SavedSound } from './soundsOnDisk.ts';
 import { isDrumHeader, soundChoices, soundValueAt, type KnownInstrument } from './soundCompletion.ts';
-import { DrumSounds } from './drumSounds.ts';
+import { FAMILY_WORDS, programFamily, SoundFamilies } from './soundFamilies.ts';
 import { recordHost } from './capture.ts';
 
 export interface InstrumentsApi {
@@ -410,13 +410,13 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         if (!list) { list = roots.then(rs => savedSounds(plugin, rs)); sounds.set(key, list); }
         return list;
     };
-    // Which saved sounds are drum kits (a drum part's completion, drumSounds.ts): read once, kept on the disk; looked over a
-    // little after the start, so the first drum part does not wait for it.
-    const drumSounds = new DrumSounds(path.join(context.globalStorageUri.fsPath, 'drum-kits.json'));
-    forgetSounds = plugin => { sounds.delete(plugin.toLowerCase()); drumSounds.forget(); };
+    // What family each saved sound is of — the drum kits a drum part's completion offers, the sounds a part's step goes through
+    // (soundFamilies.ts): read once, kept on the disk; looked over a little after the start, so the first step does not wait.
+    const soundFamilies = new SoundFamilies(path.join(context.globalStorageUri.fsPath, 'sound-families.json'));
+    forgetSounds = plugin => { sounds.delete(plugin.toLowerCase()); soundFamilies.forget(); };
     const warm = setTimeout(() => {
         void roots.then(presetPlugins).then(async plugins => {
-            for (const plugin of plugins) { await drumSounds.drumFiles(await soundsOf(plugin)); }
+            for (const plugin of plugins) { await soundFamilies.families(await soundsOf(plugin)); }
         }).catch(() => undefined);
     }, 10000);
     context.subscriptions.push({ dispose: () => clearTimeout(warm) });
@@ -468,6 +468,18 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         pending.set(`${pathKey(lys.fsPath)}\n${part}`, { lys, part, plugin, value, sound, at: Date.now() });
         void follow();
     };
+    // A part's General MIDI program (its midiInstrument, else its instrument's), as Lily# reads the text — the host's song when it
+    // plays this .lys, else Lily#'s, kept for the document's version (a step at a time asks again and again); null: none, a
+    // drum part, or Lily# could not read it.
+    let programs: { key: string; version: number; song: Promise<LinkSong | undefined> } | undefined;
+    const partProgram = async (lys: vscode.Uri, doc: vscode.TextDocument, part: string): Promise<number | null> => {
+        const key = lys.toString();
+        if (running?.key === pathKey(lys.fsPath)) { return running.song.Parts.find(p => p.Name === part)?.Program ?? null; }
+        if (programs?.key !== key || programs.version !== doc.version) {
+            programs = { key, version: doc.version, song: api.song(lys).catch(() => undefined) };
+        }
+        return (await programs.song)?.Parts.find(p => p.Name === part)?.Program ?? null;
+    };
     api.setSoundStepper({
         step: async (lys, part, current, direction, semitone) => {
             const { plugin, preset } = parseSound(current);
@@ -480,17 +492,28 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const header = partHeaders(text).find(h => h.part === part);
             const drumPart = header ? isDrumHeader(header.code) : false;
             const drumInstrument = (instruments ?? remembered())?.some(i => i.name.toLowerCase() === plugin.toLowerCase() && isDrumInstrument(i)) ?? false;
-            const kits = drumInstrument ? null : await drumSounds.drumFiles(all);
-            const list = kits ? all.filter(s => kits.has(s.file) === drumPart) : all;
+            const families = drumInstrument ? null : await soundFamilies.families(all);
+            const notKits = families ? all.filter(s => families.get(s.file) !== 'drums') : all;
+            let list = families ? (drumPart ? all.filter(s => families.get(s.file) === 'drums') : notKits) : all;
             if (list.length === 0) {
                 return { value: null, message: all.length === 0 ? `sound: ${plugin} has no saved sounds yet — choose one in its window (Show ${plugin}, above the part)`
                     : `sound: ${plugin} has no saved ${drumPart ? 'drum kit' : 'sound but drum kits'} — choose one in its window (Show ${plugin}, above the part)` };
             }
+            // Another part: the sounds of its own family, by its program (owner's request 2026-12-04: a bass part, bass sounds
+            // alone) — with those that say nothing of themselves; all of them when the instrument has none of that family.
+            let of = '', none = '';
+            const program = families && !drumPart ? await partProgram(lys, doc, part) : null;
+            if (program !== null) {
+                const family = programFamily(program);
+                const own = list.filter(s => families!.get(s.file) === family || families!.get(s.file) === null);
+                if (own.some(s => families!.get(s.file) === family)) { list = own; of = ` ${FAMILY_WORDS[family]} sounds`; }
+                else { none = ` (no ${FAMILY_WORDS[family]} sound among ${plugin}'s: all of them)`; }
+            }
             const i = stepIndex(list.map(s => s.name), preset, direction, semitone);
-            if (i === null) { return { value: null, message: `sound "${current}": already the ${direction > 0 ? 'first' : 'last'} of ${list.length}` }; }
+            if (i === null) { return { value: null, message: `sound "${current}": already the ${direction > 0 ? 'first' : 'last'} of ${list.length}${of}${none}` }; }
             const value = soundValue(plugin, list[i].name);
             hear(lys, part, plugin, value, list[i]);
-            return { value, message: `sound "${value}": ${i + 1} of ${list.length}` };
+            return { value, message: `sound "${value}": ${i + 1} of ${list.length}${of}${none}` };
         },
     });
     context.subscriptions.push({ dispose: () => api.setSoundStepper(undefined) });
@@ -570,7 +593,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const drumFiles = new Set<string>();
             if (drumPart !== null) {
                 for (const i of known.filter(k => !k.drum)) {
-                    for (const f of await drumSounds.drumFiles(saved.get(i.name.toLowerCase()) ?? [])) { drumFiles.add(f); }
+                    for (const f of await soundFamilies.drumFiles(saved.get(i.name.toLowerCase()) ?? [])) { drumFiles.add(f); }
                 }
             }
             const choices = soundChoices(known, saved, drumPart, drumFiles);

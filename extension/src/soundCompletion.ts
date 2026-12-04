@@ -14,7 +14,7 @@ export interface SoundChoice { value: string; detail: string; instrument: boolea
 
 /** The choices, in the order shown: each instrument, then its saved sounds. `drumPart`: true — a drum part, percussion
  *  alone (owner's request 2026-12-02): the drum instruments, first, and of the others their drum kits (`drumFiles`, from
- *  drumSounds.ts), not the instrument alone; false — no drum instrument, and no kit of the others (owner's request
+ *  soundFamilies.ts), not the instrument alone; false — no drum instrument, and no kit of the others (owner's request
  *  2026-12-02); null — every instrument as found (an expression map's target, of no part). */
 export function soundChoices(instruments: readonly KnownInstrument[], saved: ReadonlyMap<string, readonly SavedSound[]>, drumPart: boolean | null,
     drumFiles: ReadonlySet<string> = new Set()): SoundChoice[] {
