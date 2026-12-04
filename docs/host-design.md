@@ -116,6 +116,7 @@ Lab `sessions/p1426/suonatore-host`（`go.ps1`＝開発版の VS Code で通し�
   （オーナーの HALion Sonic 1,481 個で分からないのは Init Trip の 1 つ・ベース 155・ギター 102）。分からない音色は残す。その系統が
   1 つもない音源は全部を回し、そう知らせる。ドラムのパートはキットだけ（前から）。読んだ系統はディスクに（`sound-families.json`）。
   E2E（Lab `sessions/p1432/sound-step`）: bass は [GM 034]→…→[GM 040] Synth Bass 2、gtr は [GM 032] の次が Above The Rim。
+  補完も同じ音色だけ（同日の依頼。`soundChoices` の `family`）: bass で 156（ベース 155＋分からない 1）・19 ms、gtr で 103・6 ms。
 - **送りキーはテキストをすぐ動かす**（オーナーの依頼 2026-12-01「VST が起動するまで動かない。音を待たず、エディタ上はすぐ動くように」）:
   次の音色はディスクの `.vstpreset` から決める（`soundsOnDisk.ts`: Documents＝レジストリの本当の場所・ここは OneDrive／AppData／
   ProgramData の `VST3 Presets\<会社>\<音源の名前>\` の下、ホストと同じ順）→ すぐ答えてテキストが動き、音は後ろで追う（ホストを起こし、

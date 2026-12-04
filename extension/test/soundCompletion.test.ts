@@ -28,6 +28,16 @@ test('a drum part: percussion alone — the drum instruments first, then the oth
         ['HALion Sonic', 'HALion Sonic/Solo Violin', 'HALion Sonic/Pad']);
 });
 
+test('another part: its family\'s sounds alone, with those that say nothing; all for an instrument with none (owner\'s request 2026-12-04)', () => {
+    const files = { violin: 'C:\\VST3 Presets\\Steinberg Media Technologies\\HALion Sonic\\Solo Violin.vstpreset', pad: 'C:\\VST3 Presets\\Steinberg Media Technologies\\HALion Sonic\\Heard\\Pad.vstpreset' };
+    const withBass = new Map([...saved, ['halion sonic', [...saved.get('halion sonic')!, { name: 'Finger Bass', file: 'C:\\x\\Finger Bass.vstpreset' }, { name: 'Odd', file: 'C:\\x\\Odd.vstpreset' }]]]);
+    const of = new Map<string, 'strings' | 'synthPad' | 'bass' | null>([[files.violin, 'strings'], [files.pad, 'synthPad'], ['C:\\x\\Finger Bass.vstpreset', 'bass'], ['C:\\x\\Odd.vstpreset', null]]);
+    assert.deepEqual(soundChoices(instruments, withBass, false, new Set(), { want: 'bass', of }).map(c => c.value),
+        ['HALion Sonic', 'HALion Sonic/Finger Bass', 'HALion Sonic/Odd']);
+    assert.deepEqual(soundChoices(instruments, withBass, false, new Set(), { want: 'brass', of }).map(c => c.value),
+        ['HALion Sonic', 'HALion Sonic/Solo Violin', 'HALion Sonic/Pad', 'HALion Sonic/Finger Bass', 'HALion Sonic/Odd']);
+});
+
 test('the caret inside a sound\'s quotes: where the value starts, and its closing quote', () => {
     const text = 'part vn { clef treble  sound "HAL" }\n';
     const caret = text.indexOf('HAL') + 3;

@@ -15,7 +15,7 @@ import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } fro
 import { AFTER_LOAD_MS, auditionNotes, later, probeVelocity, soundKind, steadyKind } from './audition.ts';
 import { presetPlugins, presetRoots, savedSounds, type SavedSound } from './soundsOnDisk.ts';
 import { isDrumHeader, soundChoices, soundValueAt, type KnownInstrument } from './soundCompletion.ts';
-import { FAMILY_WORDS, programFamily, SoundFamilies } from './soundFamilies.ts';
+import { FAMILY_WORDS, programFamily, SoundFamilies, type SoundFamily } from './soundFamilies.ts';
 import { recordHost } from './capture.ts';
 
 export interface InstrumentsApi {
@@ -590,13 +590,20 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const saved = new Map<string, SavedSound[]>();
             await Promise.all(known.map(async i => { saved.set(i.name.toLowerCase(), await soundsOf(i.name)); }));
             const drumPart = header ? isDrumHeader(header.code) : null;
+            // Each sound's family (the warm look-over has read them): the kits, and another part's own family's sounds — as its
+            // step keys go through (owner's request 2026-12-04).
             const drumFiles = new Set<string>();
+            const of = new Map<string, SoundFamily | null>();
             if (drumPart !== null) {
                 for (const i of known.filter(k => !k.drum)) {
-                    for (const f of await soundFamilies.drumFiles(saved.get(i.name.toLowerCase()) ?? [])) { drumFiles.add(f); }
+                    for (const [f, family] of await soundFamilies.families(saved.get(i.name.toLowerCase()) ?? [])) {
+                        of.set(f, family);
+                        if (family === 'drums') { drumFiles.add(f); }
+                    }
                 }
             }
-            const choices = soundChoices(known, saved, drumPart, drumFiles);
+            const program = header && drumPart === false ? await partProgram(doc.uri, doc, header.part) : null;
+            const choices = soundChoices(known, saved, drumPart, drumFiles, program !== null ? { want: programFamily(program), of } : undefined);
             const inserting = new vscode.Range(doc.positionAt(at.start), position);
             const replacing = new vscode.Range(doc.positionAt(at.start), at.close !== null ? doc.positionAt(at.close) : position);
             const items = choices.map((c, i) => {
