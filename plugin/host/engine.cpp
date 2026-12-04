@@ -341,7 +341,16 @@ void Engine::renderBlock (float* out, int n)
 			// Handed over as it answers (Track::handing): till then the part heard from Suonatore's sound font.
 			if (track->handing)
 			{
-				if (!t.playing || pk > Track::AuditionSilence || (track->handSpent += n) >= Track::HandGiveUpS * rate)
+				float own = 0;   // (the sound font's: the part sounding)
+				if (const float* sl = s->left (); sl && s->right ())
+				{
+					const float* sr = s->right ();
+					for (int i = 0; i < n; ++i)
+						own = std::max ({own, std::abs (sl[i]), std::abs (sr[i])});
+				}
+				if (own > Track::AuditionSilence)
+					track->handSpent += n;
+				if (!t.playing || pk > Track::AuditionSilence || track->handSpent >= Track::HandGiveUpS * rate)
 				{
 					track->handing = false;
 					track->handedOffs = true;

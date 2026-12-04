@@ -103,8 +103,11 @@ struct Track
 	// goes on in it, and one struck before it came is not heard to its end (the owner's choice for now: not struck again).
 	// Handed over: the notes it was fed while unheard let go in it (they ring on in the sound font, turned off and drained by
 	// Suonatore — plugin.cpp), and from then on the part heard from both: the instrument, and the sound font's last notes.
+	// The HandGiveUpS are counted only while the sound font sounds the part — notes the instrument could have answered (owner's
+	// report 2026-12-04, Lily#'s Lab sessions/p1432/vst-handover: Play pressed as HALion Sonic loaded, two bars' rests counted
+	// too, the sound font turned off a second before HALion sounded — the guitar silent from 6.4 s to 8.5 s).
 	bool handing = false, handedOffs = false;
-	double handSpent = 0;   // samples played while handing
+	double handSpent = 0;   // samples the sound font sounded the part while handing
 	static constexpr double HandGiveUpS = 5.0;
 	// The controllers Suonatore last handed the instrument, channel by channel (-1: none) — sent again to a sound just given the
 	// part, block by block for CcsAgainS (`ccsAgainS`, set by assign). A sound read anew sets its controllers back (owner's report

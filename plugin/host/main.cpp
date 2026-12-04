@@ -1087,7 +1087,8 @@ private:
 		engine.with ([&] (auto& tracks) {
 			for (auto& t : tracks)
 				parts += std::string (parts.empty () ? "" : ",") + quote (t->part) + ":{\"db\":" + db (t->peak.exchange (0)) + ",\"instrument\":" +
-				         quote (t->instrument ? t->instrument->name () : std::string ()) + ",\"muted\":" + (t->muted ? "true" : "false") + "}";
+				         quote (t->instrument ? t->instrument->name () : std::string ()) + ",\"muted\":" + (t->muted ? "true" : "false") +
+				         ",\"handing\":" + (t->handing ? "true" : "false") + "}";
 		});
 		say ("{\"event\":\"level\",\"db\":" + db (engine.takePeak ()) + ",\"playing\":" + (engine.transport.isPlaying () ? "true" : "false") +
 		     ",\"heldOff\":" + std::to_string (engine.heldOff ()) + ",\"parts\":{" + parts + "}}");
