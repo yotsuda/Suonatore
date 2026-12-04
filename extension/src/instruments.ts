@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Host, hostProgram, instrumentsFor, isDrumInstrument, isDrumPart, isOffered, rigFolder, shadowCopy, songMessage, type HostEvent, type Instrument } from './host.ts';
-import type { LinkHeard, LinkRecording, LinkSong } from './lily.ts';
+import type { LinkHeard, LinkAudio, LinkSong } from './lily.ts';
 import { vst3Folder } from './plugin.ts';
 import { parseSound, partHeaders, soundEdit, soundRemoval, soundValue, stepIndex } from './sounds.ts';
 import { presetComponent, soundNameOfState, soundOfState, stateNamesSounds } from './stateName.ts';
@@ -25,7 +25,7 @@ export interface InstrumentsApi {
     heard?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkHeard | undefined>;
     onDidChangeHeard?: vscode.Event<vscode.Uri>;
     /** A score's recording as the preview plays it (Lily#'s request 11, 2026-12-03; absent in a Lily# before it). */
-    recording?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkRecording | undefined>;
+    audio?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkAudio | undefined>;
     /** The score the preview of the .lys shows ('' the first, undefined no preview), and when another is chosen or a preview
      *  opens (Lily#'s request 6, 2026-12-02; absent in a Lily# before it). */
     shownScore?(lys: vscode.Uri): string | undefined;
@@ -123,8 +123,8 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     };
     /** The score's recording (Lily#'s request 11, 2026-12-03): the host plays on its bars, and plays it; undefined — on the
      *  score's tempo. */
-    const recordingIn = async (uri: vscode.Uri, score: string | null): Promise<LinkRecording | undefined> => {
-        try { return await api.recording?.(uri, scoreOption(score)); } catch (e) { log(`host: the recording — ${e instanceof Error ? e.message : String(e)}`); return undefined; }
+    const recordingIn = async (uri: vscode.Uri, score: string | null): Promise<LinkAudio | undefined> => {
+        try { return await api.audio?.(uri, scoreOption(score)); } catch (e) { log(`host: the recording — ${e instanceof Error ? e.message : String(e)}`); return undefined; }
     };
     /** The song as the host takes it: by what the preview hears, on the recording's bars. */
     const hostSong = async (uri: vscode.Uri, score: string | null, song: LinkSong) => {

@@ -57,4 +57,4 @@ if (Test-Path $record) {
         "  $id shown as by Yoshifumi Tsuda"
     } else { "  (no entry for $id in ${record}: its publisher is shown as yotsuda)" }
 }
-"done: reload the VS Code windows (Developer: Reload Window). Suonatore needs a Lily# that gives the song to a DAW (linkVersion 1, with follow)."
+"done: reload the VS Code windows (Developer: Reload Window). Suonatore needs a Lily# that gives the song to a DAW (linkVersion 2, with follow)."

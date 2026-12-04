@@ -11,7 +11,7 @@ import { MidiOut } from './midiOut.ts';
 import { CUBASE, DAWS, REAPER, dawOfHost, findDaws, inOffer, reaperLoopScript, reaperPauseScript, reaperPlayScript, reaperStopScript, runInReaper, type Daw, type Found } from './daws.ts';
 import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey, type Transport } from './hub.ts';
-import { LINK_VERSION, type LinkHeard, type LinkRecording, type LinkSong } from './lily.ts';
+import { LINK_VERSION, type LinkHeard, type LinkAudio, type LinkSong } from './lily.ts';
 import { showGuide } from './guidePanel.ts';
 import { setUpInstruments, type Auditioner, type Progress } from './instruments.ts';
 import { installPlugin } from './plugin.ts';
@@ -29,7 +29,7 @@ interface LilySharpLink {
     onDidChangeHeard?: vscode.Event<vscode.Uri>;
     /** A score's recording as the preview plays it — its bars, its WAV (undefined: on the score's tempo); told changed by
      *  onDidChangeHeard (2026-12-03, Lily#'s request 11; absent in a Lily# before it). */
-    recording?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkRecording | undefined>;
+    audio?(lys: vscode.Uri, options?: { score?: string }): Promise<LinkAudio | undefined>;
     /** The score the preview shows ('' the first, undefined no preview), and when another is chosen (2026-12-02; absent in a Lily# before it). */
     shownScore?(lys: vscode.Uri): string | undefined;
     onDidChangeShownScore?: vscode.Event<vscode.Uri>;
@@ -41,7 +41,7 @@ interface LilySharpLink {
     setDawPlayer(lys: vscode.Uri, player: { name: string; followsPreviewMixer?: boolean; play(q: number, to?: number | null, repeat?: boolean): void; loop?(q: number, to: number | null, repeat: boolean): void; pause?(): void; stop(): void;
         capture?(wav: string, progress: (text: string, fraction: number) => void, cancel: AbortSignal): Promise<void> } | undefined): void;
     /** The stems (Lily# docs/stems-api-design.md): the voices as audio for the voices' tracks. */
-    renderStems(lys: vscode.Uri, options?: { score?: string; withoutRecording?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
+    renderStems(lys: vscode.Uri, options?: { score?: string; withoutAudio?: boolean; voicesOnly?: boolean }): Promise<{ stems: { kind: string; name: string; file: string; at: number }[]; notes: string[] }>;
     onDidChangeStems: vscode.Event<vscode.Uri>;
     /** What steps a part's `sound "PLUGIN/SOUND"` (owner's request 2026-12-01). */
     setSoundStepper(stepper: { step(lys: vscode.Uri, part: string, current: string, direction: 1 | -1, semitone: boolean): Promise<{ value: string | null; message: string }> } | undefined): void;
@@ -134,7 +134,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // (on the recording's seconds for Suonatore's own player on a score with one — Lily#'s request 11: the stems with the
     // recording come on its timeline)
     session.hub.voices = async (file, score, onRecording) => {
-        const stems = await api.renderStems(vscode.Uri.file(file), { score: score ?? undefined, ...(onRecording ? {} : { withoutRecording: true }), voicesOnly: true });
+        const stems = await api.renderStems(vscode.Uri.file(file), { score: score ?? undefined, ...(onRecording ? {} : { withoutAudio: true }), voicesOnly: true });
         for (const n of stems.notes) { log(`voices: ${n}`); }
         return stems.stems.filter(s => s.kind === 'voice').map(s => ({ name: s.name, file: s.file, at: s.at }));
     };
@@ -150,7 +150,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
     // What the preview's mixer hears, for Suonatore's own player's tracks (Lily#'s request 1, 2026-12-02).
     session.hub.heard = async (file, score) => api.heard?.(vscode.Uri.file(file), score ? { score } : undefined);
-    session.hub.recording = async (file, score) => api.recording?.(vscode.Uri.file(file), score ? { score } : undefined);
+    session.hub.recording = async (file, score) => api.audio?.(vscode.Uri.file(file), score ? { score } : undefined);
     if (api.onDidChangeHeard) {
         context.subscriptions.push(api.onDidChangeHeard(uri => { if (uri.scheme === 'file') { void session?.hub.heardChanged(uri.fsPath); } }));
     }

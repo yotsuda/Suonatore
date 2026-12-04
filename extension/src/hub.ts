@@ -4,7 +4,7 @@
 // No sockets and no VS Code here: a connection is what can send and close.
 
 import { timingSafeEqual } from 'node:crypto';
-import type { LinkHeard, LinkPart, LinkRecording, LinkSong, SongSource } from './lily.ts';
+import type { LinkHeard, LinkPart, LinkAudio, LinkSong, SongSource } from './lily.ts';
 import { expressionOf } from './expression.ts';
 import { onRecording, RECORDING_TRACK, recordingTiming } from './host.ts';
 import { PROTOCOL, type Message } from './protocol.ts';
@@ -83,7 +83,7 @@ export class Hub {
     /** A score's recording as the preview plays it (Lily#'s recording(); undefined: on the score's tempo) — for Suonatore's own
      *  player alone (Lily#'s request 11, 2026-12-03): its tracks on the recording's bars, the recording heard on a track of
      *  its own, the voices on its seconds. A DAW plays the score's tempo. */
-    recording: (path: string, score: string | null) => Promise<LinkRecording | undefined> = async () => undefined;
+    recording: (path: string, score: string | null) => Promise<LinkAudio | undefined> = async () => undefined;
     /** The recording's timing each song's own player's tracks were last told (its voices placed by it). */
     private readonly timings = new Map<string, string>();
 
@@ -262,7 +262,7 @@ export class Hub {
                 } catch (e) {
                     song = { Error: e instanceof Error ? e.message : String(e) } as LinkSong;
                 }
-                let heard: LinkHeard | undefined, recording: LinkRecording | undefined;
+                let heard: LinkHeard | undefined, recording: LinkAudio | undefined;
                 if (!song.Error && peers.some(p => p.plugin?.host.name === OWN_HOST)) {
                     try { heard = await this.heard(path, score); } catch (e) { this.log(`what the preview hears: ${e instanceof Error ? e.message : String(e)}`); }
                     try { recording = await this.recording(path, score); } catch (e) { this.log(`the recording: ${e instanceof Error ? e.message : String(e)}`); }
@@ -286,7 +286,7 @@ export class Hub {
         }
     }
 
-    private tell(peer: Peer, song: LinkSong, heard?: LinkHeard, recording?: LinkRecording, shift?: number): void {
+    private tell(peer: Peer, song: LinkSong, heard?: LinkHeard, recording?: LinkAudio, shift?: number): void {
         if (song.Error) { this.status(peer, 'error', song.Error); return; }
         const tempo = tempoMessage(song), tempoText = JSON.stringify(tempo);
         if (tempoText !== peer.lastTempo) { peer.conn.send(tempo); peer.lastTempo = tempoText; }

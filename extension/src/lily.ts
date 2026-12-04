@@ -1,7 +1,7 @@
-// What Lily#'s exports give (Lily# docs/daw-link-design.md §4, linkVersion 1): the song of a .lys —
+// What Lily#'s exports give (Lily# docs/daw-link-design.md §4, linkVersion 2): the song of a .lys —
 // every part as its notes in quarter notes, with the tempo map a DAW is made to run by.
 
-export const LINK_VERSION = 1;
+export const LINK_VERSION = 2;
 
 /** Sung: a voice sings it. Slot: the sound of its part's expression map it is played with (an index into the map's Slots); null
  *  without a map, or where no sound fits. */
@@ -48,7 +48,7 @@ export interface LinkHeard { Lines: LinkHeardLine[]; InstrumentsWithVoices: stri
  *  each of the score's bar lines (Q, quarters) at the recording's second (T); a Q between two of them at the straight line's
  *  T, before the first and after the last at that bar's speed. File: the recording as the preview now renders it (a WAV, its
  *  0 the recording's 0), null when it is not heard (Bars still given: the timing stands). */
-export interface LinkRecording { File: string | null; On: boolean; Gain: number; Volume: number | null; Pan: number; Bars: { Q: number; T: number }[] }
+export interface LinkAudio { File: string | null; On: boolean; Gain: number; Volume: number | null; Pan: number; Bars: { Q: number; T: number }[] }
 
 /** Where the songs come from: Lily#'s song(), by the file's path and the score's name (null: the first). */
 export interface SongSource {

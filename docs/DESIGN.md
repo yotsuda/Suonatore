@@ -7,7 +7,7 @@
 
 | 部品 | 置き場所 | 中身 |
 |---|---|---|
-| 拡張 | `extension/` | VS Code の拡張（TypeScript）。Lily# の exports（`linkVersion` 1 の `song()`・`onDidChangeSong`）を呼び、プラグインとローカルの TCP で話す |
+| 拡張 | `extension/` | VS Code の拡張（TypeScript）。Lily# の exports（`linkVersion` 2 の `song()`・`onDidChangeSong`）を呼び、プラグインとローカルの TCP で話す |
 | プラグイン | `plugin/`（L2） | VST3（C++・VST3 SDK 3.8＝MIT）。DAW のトラックに 1 つ。自分のパートの写しを持ち、DAW の再生位置（四分音符）で MIDI を出す |
 | 試験用のクライアント | `extension/tools/fake-plugin.ts` | プラグインの代わり。通信の確かめと、プラグインを書く人への見本 |
 

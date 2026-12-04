@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Needs a Lily# with `linkVersion` 2** (the Lily# after 0.19.0): its audio beside a chart is asked for as `audio()` and comes as `LinkAudio`, and the stems are asked for `withoutAudio`. Lily# 0.19.0 gives version 1, and Suonatore says so instead of playing.
+
 ## 0.1.0 — the first preview
 
 Needs Lily# 0.19.0 or later.

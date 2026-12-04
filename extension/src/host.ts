@@ -5,7 +5,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { LinkHeard, LinkHeardLine, LinkPart, LinkRecording, LinkSong } from './lily.ts';
+import type { LinkHeard, LinkHeardLine, LinkPart, LinkAudio, LinkSong } from './lily.ts';
 
 export interface HostEvent { event: string; [key: string]: unknown }
 export interface Instrument { path: string; uid: string; name: string; vendor: string; categories?: string }
@@ -82,12 +82,12 @@ export function recordingTiming(bars: readonly { Q: number; T: number }[]): { te
 
 /** The song on its recording's bars: its tempo map theirs (the notes keep their quarters; the host's transport and its
  *  plugins' maps place them in the recording's seconds). As it is without a recording, or one with no speed to take. */
-export function onRecording(song: LinkSong, recording: LinkRecording | null | undefined): LinkSong {
+export function onRecording(song: LinkSong, recording: LinkAudio | null | undefined): LinkSong {
     const timing = recording ? recordingTiming(recording.Bars) : undefined;
     return timing ? { ...song, Tempo: timing.tempo, TempoKey: `${song.TempoKey}\nrecording` } : song;
 }
 
-export function songMessage(song: LinkSong, heard?: LinkHeard | null, recording?: LinkRecording | null): {
+export function songMessage(song: LinkSong, heard?: LinkHeard | null, recording?: LinkAudio | null): {
     tempo: [number, number][]; meters: [number, number, number][]; end: number; parts: HostTrack[]; master: { volume: number; pan: number };
 } {
     song = onRecording(song, recording);
