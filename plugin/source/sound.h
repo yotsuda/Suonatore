@@ -18,12 +18,12 @@ namespace suonatore {
 /** The level a track plays at, below the font's own (owner's report 2026-11-29: the score clipped in REAPER and
  *  Cubase). TinySoundFont plays every channel at full volume — about 4 dB over a GM synth's default (CC 7 at
  *  100) — and a flute alone at velocity 90 peaked at -6 dBFS: tracks added up on the DAW's master went over.
- *  13 dB down leaves the headroom a DAW's track is given (a flute's A4 at velocity 100 near -23 dBFS, the tests' check);
- *  the faders raise it. It is also
- *  Lily#'s own level: a band through the preview's font at -10 dB played 3.3 dB over Lily#'s synth with that font (the
- *  median of 400 ms windows, Zunda-to-Metan-no-Jikoshokai.lys: -19.4 dB here, -22.7 in the preview — Lily#'s
- *  docs/playback-design.md §4 — Lily#'s Lab sessions/p1432/voice-level). */
-constexpr float TrackGainDb = -13.0f;
+ *  11 dB down leaves the headroom a DAW's track is given (a flute's A4 at velocity 100 near -23 dBFS, the tests' check);
+ *  the faders raise it. It is also Lily#'s own level: Zunda-to-Metan-no-Jikoshokai.lys with the voices panned hard left
+ *  and the keys, bass and kit hard right, recorded here and exported by Lily#, the band over the voices the same in
+ *  every passage, soft or loud (velocity as Lily#'s synth turns it into level: third_party/tsf.h, SUONATORE) —
+ *  Lily#'s Lab sessions/p1432/voice-level, mix tsf. */
+constexpr float TrackGainDb = -11.0f;
 /** A voice's track: the voice's WAV as it comes, as Lily#'s preview and exports mix it over their synth — so the voices
  *  stand over the band as they do there (owner's report 2026-12-04: "the voices very quiet" once a part named a VST3 sound
  *  and Suonatore's own player took over). At -10 dB, like the instruments once were, they sat 12 dB lower than in Lily#:

@@ -177,7 +177,15 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   見る（書き出しの正規化に左右されない。バンドと声を別々に書き出して比べると、ファイルごとの正規化で狂う）。チョーラスの「声 − バンド」は
   Lily# の書き出し +5.6 dB、ここは -6.6 dB。内訳は 2 つ: ① サウンドフォントの -10 dB は同じフォントの Lily# のシンセより 3.3 dB 大きい
   （400 ms の窓の中央値でここ -19.4・プレビュー -22.7＝Lily# `playback-design.md` §4）→ -13 dB。② Lily# は声の WAV を gain 1 で混ぜる
-  → `VoiceGain` 1。直した後: +5.8 dB（曲全体の中央値で +3.6、Lily# +5.2）。フルートは -22.9 dBFS（テスト）。
+  → `VoiceGain` 1。直した後: +5.8 dB（曲全体の中央値で +3.6、Lily# +5.2）。
+  **同じ日に強さ（ベロシティ）の付き方も Lily# に**: 静かな Aメロでバンドが 4〜5 dB 大きかった。TinySoundFont は強さに振幅を比例させる
+  （20·log10 v dB）が、Lily# のシンセ（spessasynth）は 33.3·log10 v（測った: 強さ 64 で -9.9 dB、32 で -20 dB、127 から。Lab の
+  `velcurve.js`）＝`third_party/tsf.h` の `SUONATORE` の 1 行。それで全体が下がったぶん `TrackGainDb` を -11 dB へ。確かめ方: 声を左、
+  keys・bass・kit を右（ギターは off）の mix `tsf` で、ホストと Lily# の書き出しの差が 4 秒ごとにどこでも 3.8±0.2 dB（声 3.6）＝
+  「声 − バンド」がサビ 7.2（Lily# 7.1）・曲全体 7.4（6.9）。フルートは -22.2 dBFS（テスト）。
+  残る差は VST3 の音色そのもの: HALion Sonic の Clean Strat Guitar はサウンドフォントのギターよりサビで 2 dB、Aメロで 9〜11 dB 大きい
+  （`mix soloX`＝その楽器を左・残りを右）＝ギター入りの「声 − バンド」はサビ 5.3（5.6）・曲全体 2.9（5.2）。音色の大きさは音色のもの
+  （強さは音色の表情でもある）＝楽譜の `mix` で下げる。
   ホストは声を上げると fff で 0 dBFS を超える（Final で +2.5 dBFS）＝出力に -1 dB のリミッター（`Engine::LimitAt`・先読みなし・戻り 0.1 s。
   プレビューの `audioPlayer.ts` の -1 dB と同じ役。録音もその後ろ）。DAW には掛けない（DAW のマスターが主）。HALion Sonic の Clean Strat
   Guitar はサウンドフォントのギター（-10 dB）より 1.9 dB 静かだった＝VST3 の音源には何も掛けない。

@@ -1680,7 +1680,9 @@ TSFDEF int tsf_note_on(tsf* f, int preset_index, int key, float vel)
 		voice->playingKey = key;
 		voice->playIndex = voicePlayIndex;
 		voice->heldSustain = 0;
-		voice->noteGainDB = f->globalGainDB - region->attenuation - tsf_gainToDecibels(1.0f / vel);
+		// SUONATORE: velocity as Lily#'s synth (spessasynth) plays the font — 33.3 dB per decade (measured: velocity 64 -9.9 dB,
+		// 32 -20 dB from 127), not TSF's 20; soft passages sounded 4 dB louder against the voices than in Lily#'s preview.
+		voice->noteGainDB = f->globalGainDB - region->attenuation + (5.0f / 3.0f) * tsf_gainToDecibels(vel);
 
 		if (f->channels)
 		{
