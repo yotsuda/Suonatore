@@ -195,6 +195,12 @@ private:
 	std::atomic<bool> letGo {false};
 	bool wasPlaying = false;   // (the device's thread's: the block before played)
 	std::atomic<float> masterL {1}, masterR {1};
+	// The mix kept under the device's full scale, as Lily#'s preview keeps its own (audioPlayer.ts: a limiter at -1 dB): the
+	// voices play at Lily#'s level (sound.h VoiceGain), and a loud passage went over 0 dBFS (Zunda-to-Metan's Final at fff,
+	// +2.5 dBFS). No look-ahead: a sample over LimitAt takes the gain down at once, which comes back up over LimitReleaseS.
+	static constexpr float LimitAt = 0.89125094f;   // (-1 dBFS)
+	static constexpr double LimitReleaseS = 0.1;
+	float limitGain = 1;   // (the device's thread's)
 };
 
 } // namespace suonatore::host

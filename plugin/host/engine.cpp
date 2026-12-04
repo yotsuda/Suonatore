@@ -392,6 +392,17 @@ void Engine::renderBlock (float* out, int n)
 			out[2 * i] *= ml;
 			out[2 * i + 1] *= mr;
 		}
+	// Under full scale (LimitAt): the gain a sample needs, at once; back up toward 1 by LimitReleaseS.
+	const float release = static_cast<float> (1.0 - std::exp (-1.0 / (LimitReleaseS * rate)));
+	for (int i = 0; i < n; ++i)
+	{
+		const float x = std::max (std::abs (out[2 * i]), std::abs (out[2 * i + 1]));
+		limitGain += (1.f - limitGain) * release;
+		if (x * limitGain > LimitAt)
+			limitGain = LimitAt / x;
+		out[2 * i] *= limitGain;
+		out[2 * i + 1] *= limitGain;
+	}
 	float pk = 0;
 	for (int i = 0; i < 2 * n; ++i)
 		pk = std::max (pk, std::abs (out[i]));

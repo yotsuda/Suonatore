@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Needs a Lily# with `linkVersion` 2** (the Lily# after 0.19.0): its audio beside a chart is asked for as `audio()` and comes as `LinkAudio`, and the stems are asked for `withoutAudio`. Lily# 0.19.0 gives version 1, and Suonatore says so instead of playing.
+- **The voices stand over the band as they do in Lily#'s preview.** Once a part named a VST3 sound and Suonatore played the score, the voices were very quiet: they played 10 dB down, like the instruments, and sat about 12 dB lower against the band than in the preview. A voice's track now plays the voice as Lily# mixes it, and the sound font's instruments play 3 dB lower, at Lily#'s own level — in a DAW too. Suonatore Host keeps its sound under full scale (a limiter at -1 dB, as the preview has).
 
 ## 0.1.0 — the first preview
 

@@ -18,10 +18,18 @@ namespace suonatore {
 /** The level a track plays at, below the font's own (owner's report 2026-11-29: the score clipped in REAPER and
  *  Cubase). TinySoundFont plays every channel at full volume — about 4 dB over a GM synth's default (CC 7 at
  *  100) — and a flute alone at velocity 90 peaked at -6 dBFS: tracks added up on the DAW's master went over.
- *  10 dB down leaves the headroom a DAW's track is given (a flute alone near -16 dBFS); the faders raise it. */
-constexpr float TrackGainDb = -10.0f;
-/** The same for a voice's track (Cantoria's voice peaked at -3 dBFS): the balance of voice and instruments kept. */
-constexpr float VoiceGain = 0.31622777f; // -10 dB
+ *  13 dB down leaves the headroom a DAW's track is given (a flute's A4 at velocity 100 near -23 dBFS, the tests' check);
+ *  the faders raise it. It is also
+ *  Lily#'s own level: a band through the preview's font at -10 dB played 3.3 dB over Lily#'s synth with that font (the
+ *  median of 400 ms windows, Zunda-to-Metan-no-Jikoshokai.lys: -19.4 dB here, -22.7 in the preview — Lily#'s
+ *  docs/playback-design.md §4 — Lily#'s Lab sessions/p1432/voice-level). */
+constexpr float TrackGainDb = -13.0f;
+/** A voice's track: the voice's WAV as it comes, as Lily#'s preview and exports mix it over their synth — so the voices
+ *  stand over the band as they do there (owner's report 2026-12-04: "the voices very quiet" once a part named a VST3 sound
+ *  and Suonatore's own player took over). At -10 dB, like the instruments once were, they sat 12 dB lower than in Lily#:
+ *  the chorus of Zunda-to-Metan, voices panned hard left and the band hard right, voices over band +5.6 dB in Lily#'s
+ *  export and -6.6 dB here. Suonatore Host keeps its mix under full scale itself (host/engine.h LimitAt). */
+constexpr float VoiceGain = 1.0f; // 0 dB
 
 /** One track's synth: a copy over a shared font. Used by the audio thread alone once handed over. */
 class Synth

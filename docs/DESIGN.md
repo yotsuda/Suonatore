@@ -170,7 +170,17 @@ macOS と Linux はまだビルドしていない（通信は POSIX のソケッ
   声は先に 96 確保（再生中にメモリを取らない）。音は 32 bit で書く（64 bit の処理は断る）。
 - **音量**（オーナーの報告 2026-11-29「REAPER でも Cubase でも音が割れる」）: TinySoundFont は各チャンネルを最大で鳴らす（GM の既定の
   CC 7＝100 より約 4 dB 大きい）・余裕も無かった＝フルート 1 本（強さ 90）でピーク -6 dBFS、トラックを重ねるとマスターで超えた。既定で
-  **-10 dB**（`TrackGainDb`・歌声も `VoiceGain`＝声と楽器の釣り合いは保つ）。フルートの A4（強さ 100）でピーク -19.9 dBFS（テスト）。
+  **-10 dB**（`TrackGainDb`・歌声も `VoiceGain`）。フルートの A4（強さ 100）でピーク -19.9 dBFS（テスト）。
+  **2026-12-04 に -13 dB・歌声は 0 dB へ**（オーナーの報告「`sound "HALion Sonic/Clean Strat Guitar"` を指定すると声の音量がとても
+  小さくなる」＝`sound` で自前のプレーヤーに替わると、声がプレビューより約 12 dB 沈んでいた）。測り方（Lily# の Lab
+  `sessions/p1432/voice-level`・`Zunda-to-Metan-no-Jikoshokai.lys`）: 声を左いっぱい、バンドを右いっぱいに振った mix で 1 本に録り、左右の比を
+  見る（書き出しの正規化に左右されない。バンドと声を別々に書き出して比べると、ファイルごとの正規化で狂う）。チョーラスの「声 − バンド」は
+  Lily# の書き出し +5.6 dB、ここは -6.6 dB。内訳は 2 つ: ① サウンドフォントの -10 dB は同じフォントの Lily# のシンセより 3.3 dB 大きい
+  （400 ms の窓の中央値でここ -19.4・プレビュー -22.7＝Lily# `playback-design.md` §4）→ -13 dB。② Lily# は声の WAV を gain 1 で混ぜる
+  → `VoiceGain` 1。直した後: +5.8 dB（曲全体の中央値で +3.6、Lily# +5.2）。フルートは -22.9 dBFS（テスト）。
+  ホストは声を上げると fff で 0 dBFS を超える（Final で +2.5 dBFS）＝出力に -1 dB のリミッター（`Engine::LimitAt`・先読みなし・戻り 0.1 s。
+  プレビューの `audioPlayer.ts` の -1 dB と同じ役。録音もその後ろ）。DAW には掛けない（DAW のマスターが主）。HALion Sonic の Clean Strat
+  Guitar はサウンドフォントのギター（-10 dB）より 1.9 dB 静かだった＝VST3 の音源には何も掛けない。
 - つまみ「Sound」（パラメーター 0・既定オン）: オフで MIDI だけ＝後ろの音源が鳴らす。MIDI はいつも出す。状態に `sound` と `soundFont` を
   保存＝VS Code 無しでも開き直したプロジェクトは同じ音で鳴る。
 - 拡張: Lily# の exports の `soundFont()`（プレビューのもの）を `sound` で送る。Lily# の設定 `lilysharp.playback.soundFont` が変われば
