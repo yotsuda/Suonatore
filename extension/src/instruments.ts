@@ -604,7 +604,9 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             items.push(more);
             return items;
         },
-    }, '"', '/'),
+    // (a space too: `sound ` typed opens the list at once — owner's request 2026-12-04; elsewhere soundValueAt is null and
+    // nothing is offered)
+    }, '"', '/', ' '),
     vscode.commands.registerCommand('suonatore.getFreeInstrument', () => vscode.env.openExternal(vscode.Uri.parse(FREE_INSTRUMENTS_PAGE))),
     vscode.commands.registerCommand('suonatore._hearSound', async (lys: vscode.Uri, part: string, value: string) => {
         const { plugin, preset } = parseSound(value);
