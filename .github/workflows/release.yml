@@ -59,7 +59,7 @@ jobs:
           $section = foreach ($line in Get-Content CHANGELOG.md) { if ($line -match '^## ') { $n++; continue }; if ($n -eq 1) { $line } }
           $needs = [regex]::Match(($section -join "`n"), 'Needs Lily# (\d+\.\d+\.\d+)')
           if (-not $needs.Success) { throw "CHANGELOG.md's top section says no 'Needs Lily# X.Y.Z'" }
-          $listed = (npx --yes @vscode/vsce show yotsuda.lilysharp --json | ConvertFrom-Json).versions.version |
+          $listed = (npx --yes @vscode/vsce@4.1.1 show yotsuda.lilysharp --json | ConvertFrom-Json).versions.version |
               ForEach-Object { [version]$_ } | Sort-Object -Descending | Select-Object -First 1
           if ($listed -lt [version]$needs.Groups[1].Value) {
               $message = "the Marketplace has Lily# $listed; this release needs $($needs.Groups[1].Value) — publish Lily# first"
@@ -104,7 +104,7 @@ jobs:
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
-          npx --yes @vscode/vsce verify-pat yotsuda
+          npx --yes @vscode/vsce@4.1.1 verify-pat yotsuda
           if ($LASTEXITCODE -ne 0) { throw "verify-pat failed for 'yotsuda': nothing was released" }
 
       - name: Download the staged package
@@ -121,7 +121,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Install AzureSignTool
-        run: dotnet tool install --global AzureSignTool
+        run: dotnet tool install --global AzureSignTool --version 8.0.0
 
       - name: Sign the host and the plugin
         shell: pwsh
@@ -136,7 +136,7 @@ jobs:
         shell: pwsh
         working-directory: stage
         run: |
-          npx --yes @vscode/vsce package --target win32-x64 --no-dependencies --out ..
+          npx --yes @vscode/vsce@4.1.1 package --target win32-x64 --no-dependencies --out ..
           if ($LASTEXITCODE -ne 0) { throw 'vsce package failed' }
 
       - name: The GitHub release
@@ -158,5 +158,5 @@ jobs:
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
-          npx --yes @vscode/vsce publish --packagePath (Get-ChildItem *.vsix).FullName
+          npx --yes @vscode/vsce@4.1.1 publish --packagePath (Get-ChildItem *.vsix).FullName
           if ($LASTEXITCODE -ne 0) { throw 'vsce publish failed' }

@@ -76,7 +76,7 @@ if ($Sign) { & (Join-Path $PSScriptRoot 'sign.ps1') (Get-ChildItem (Join-Path $s
 $version = (Get-Content (Join-Path $stage 'package.json') -Raw | ConvertFrom-Json).version
 Push-Location $stage
 try {
-    Run npx @('--yes', '@vscode/vsce', 'package', '--target', 'win32-x64', '--no-dependencies', '--out', $Out)
+    Run npx @('--yes', '@vscode/vsce@4.1.1', 'package', '--target', 'win32-x64', '--no-dependencies', '--out', $Out)
     if ($LASTEXITCODE -ne 0) { throw 'vsce package failed' }
 } finally { Pop-Location }
 "Suonatore $version"
