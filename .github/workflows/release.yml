@@ -1,11 +1,11 @@
-name: Release
+name: CI and release
 
 # A tag v* (the extension's version, v0.1.0 for 0.1.0) releases Suonatore: builds and tests it, signs the host and the
 # plugin's DLL with yotsuda's certificate in Azure Key Vault (tools/sign.ps1), packs the .vsix, puts it in a GitHub release
 # with the CHANGELOG's top section as its notes, and publishes it to the VS Code Marketplace.
 #
-# Run by hand (workflow_dispatch) it only builds and tests: no signing, no release, no Marketplace. Do that before the first
-# tag — THE MARKETPLACE NEVER ACCEPTS A VERSION TWICE.
+# A push to a branch, and a run by hand (workflow_dispatch), only build and test: no signing, no release, no Marketplace (the
+# CI of every push; owner's request 2026-12-13). Let it go green before the tag — THE MARKETPLACE NEVER ACCEPTS A VERSION TWICE.
 #
 # Two jobs: the build runs npm's packages and the SDK's tools, so it gets no Azure and no token; the release job, in the
 # environment `release` (its federated credential's subject, its tag rule `v*`), signs what the build staged and signs out
@@ -19,13 +19,16 @@ name: Release
 # when a release fails at verify-pat, renew it and update the secret in every repository that has it.
 on:
   push:
+    branches:
+      - '**'
     tags:
       - 'v*'
   workflow_dispatch:
 
+# (a branch's run given up for its next push; a release never cut off)
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -65,7 +68,7 @@ jobs:
               ForEach-Object { [version]$_ } | Sort-Object -Descending | Select-Object -First 1
           if ($listed -lt [version]$needs.Groups[1].Value) {
               $message = "the Marketplace has Lily# $listed; this release needs $($needs.Groups[1].Value) — publish Lily# first"
-              if ($env:GITHUB_EVENT_NAME -eq 'push') { throw $message } else { "::warning::$message"; return }   # (by hand: only told)
+              if ($env:GITHUB_REF -like 'refs/tags/*') { throw $message } else { "::warning::$message"; return }   # (a branch, by hand: only told)
           }
           "Lily# $listed on the Marketplace (needs $($needs.Groups[1].Value))"
 

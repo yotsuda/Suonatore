@@ -74,8 +74,8 @@
   `.github/workflows/release.yml` がビルド・テスト → ホストとプラグインの DLL に署名（`tools/sign.ps1`＝Azure Key Vault の自己署名の
   証明書・AzureSignTool）→ `.vsix` を GitHub リリース（ノートは CHANGELOG の一番上の節）と Marketplace に出す。承認は待たない。
   タグの前に: `package.json` の版と CHANGELOG の一番上の節をそろえる・その節の「Needs Lily# X.Y.Z」が Marketplace にあること
-  （無ければビルドの job が止める）。**Marketplace は同じ版を二度受けない**＝不安なら先に手で走らせる（workflow_dispatch はビルドと
-  テストだけ）。署名と公開の job だけが environment `release`（タグ `v*` だけ）・Azure・`VSCE_PAT` を使う。手元で署名して詰めるなら
+  （無ければビルドの job が止める）。**Marketplace は同じ版を二度受けない**＝タグの前にブランチの CI が緑か見る（ブランチへの push と
+  workflow_dispatch はビルドとテストだけ＝CI。Lily# が Marketplace に無くても警告だけ）。署名と公開の job だけが environment `release`（タグ `v*` だけ）・Azure・`VSCE_PAT` を使う。手元で署名して詰めるなら
   `az login` のあと `tools/pack-extension.ps1 -Sign`。
 - Lily# の拡張もデプロイが要る（オーナーの仕事・Deploy-Lsp）。入った版は `~/.vscode/extensions/yotsuda.lilysharp-*/out` を **その変更に
   固有の文字列**で grep して確かめる（似た文字列で「入っている」と誤った）。
