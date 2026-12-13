@@ -394,7 +394,35 @@ otInFront を返し、拡張は「窓（タイトルバー）をクリックす�
   （オーナー「ホストが起きていないときに midiInstrument の音が鳴るのは不自然」→「鳴らさない」）。
 - まだ: オーナーの耳（遅れ・HALion の最初の音）。プレビューを開いていないときは今までどおり鳴らない（Lily# の試聴はプレビューが要る）。
 
+## 4.9 パートの stem をオフラインで描く（2026-12-13）
+
+オーナーの依頼（Hanamichi が中継）「Lily# の renderStems が `sound` のあるパートを VST の音で返せるように」。Lily# との口
+（`setStemRenderer`）はまだ決まっていない（Lily# 0.20.0 の後）。ここはホストと、それを動かす拡張の関数まで。
+
+- **ホスト** `suonatore-host <Suonatore.vst3> --offline`: サウンドカードを開かない（48 kHz、`ready` に `offline: true`）。読み込む
+  プラグインには `kOffline` と言う（`Plug::processMode`、`ProcessSetup` と `ProcessData`）。命令は今までと同じ（open・assign・shift…）。
+- **`render {dir, parts, tailS = 2, realtime}`**（`main.cpp` `render`）: 主スレッドでエンジンを回す（デバイスのスレッドは無い）。
+  1. 各パートの Suonatore が VS Code のハブから音符をもらうまで待つ（Suonatore の状態の `snapshot` が入るまで、最大 20 秒）。
+     もらえなければそのパートは `failed`（先に描くと無音の stem になる）。
+  2. 各音源が答えるまで、試し弾きの探り（`Track::audition` の聞こえない打鍵）を実時間で鳴らす。Windows のメッセージも回す
+     （HALion は読み込みを主スレッドのメッセージで終える）。キット（チャンネル 10）は 36・38・42、ほかは 48。最大 12 秒。
+     そのあと全部離し、0.5 秒鳴らして余韻を消す。
+  3. 拍 0 から曲の終わり＋`tailS` 秒（終わりのテンポで）まで、できるだけ速く回す。各パートのトラックが**自分の音だけ**を
+     `dir/PART.wav`（32 bit float・ステレオ）に書く（`Track::stem`）。フェーダー・パン・ミュート・score の行・リミッターは
+     かけない（Lily# の答え: パートの stem はシンセのまま、混ぜるのは使い手）。標本 0 が q 0。
+  - 進み具合: `rendering` の `stage` が `waiting`・`warming`（パートごと）・`warmed`・`playing`（`q`／`of`、0.25 秒ごと）。
+    終わり: `rendered {state: done|cancelled, files: {part: path}, failed: {part: 理由}, ms}`。`renderCancel`（読むスレッドで
+    すぐ）でやめ、書きかけは消す。描いている間に来た命令は、描き終えてから処理する。
+- **拡張**（`instruments.ts` `renderStemsWithHost`、試すための `suonatore._renderStems(lys, dir, score?, realtime?)`）:
+  オフラインのホストを別に起こし、`sound` のあるパートだけのトラックで open（歌のトラックは作らない＝声を歌わせない）。
+  音色は Play と同じに読む（オクターブの補正も）。rig は譜面の横のものを `dir/.rig` に写して使う（鳴っているホストの rig に書かない）。
+- 確かめた（スクラッチの E2E。開発中の Lily# と Suonatore の VS Code、`Zunda-to-Metan-no-Jikoshokai.lys` の keys・gtr・bass・kit、
+  HALion Sonic）: 4 本とも 110.752 秒（曲＋2 秒）。ホストの仕事は 5.6 秒（待ち・暖め込み、曲 108.8 秒＝約 20 倍速）、音色の読み込み
+  込みで 13〜14 秒。同じものを実時間（`realtime`）で描いたものと 50 ms ごとの包絡を比べると、bass・gtr・kit は相関 1.000（0.9998）、
+  keys は 0.983（6 dB 以上ずれる窓が 2,215 のうち 9、どちら向きもある。音色の揺れで、抜けた音は無い）。bass の高さは楽譜どおり
+  （B♭1・F2・E♭2・G1＝Precision Flatwound に +1 オクターブがかかっている）。kit のピークは +1.3 dBFS（正規化しないので 0 dBFS を超えうる・float）。
+
 ## 5. まだ決めないこと
 
-- `.lys` での書き方・音源の窓を VS Code から開く UI（試作はコマンド）・MP4／WAV をオフラインで速く描く（今は実時間で録る・§4.8）・内蔵のリバーブと `mix` の
+- `.lys` での書き方・音源の窓を VS Code から開く UI（試作はコマンド）・MP4 をオフラインで速く描く（stem は §4.9。MP4 は今は実時間で録る・§4.8）・内蔵のリバーブと `mix` の
   音量・パン（試作は 0 dB・中央）・macOS／Linux・音源を複数パートで共有する（マルチティンバー）。

@@ -341,6 +341,53 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         return r;
     };
 
+    /** The parts' stems in their VST3 sounds (owner's request 2026-12-13, through Hanamichi: Lily#'s renderStems to give a part
+     *  with a `sound` in that sound — host-design.md §4.9): a host of its own, `--offline` (no sound card; its plugins told they
+     *  are processed offline), the score's song, each part's sound loaded as Play loads it (its octave too, the rig as Play left
+     *  it — copied, not shared), then rendered as fast as it goes, each part into dir/PART.wav. Dry: no mixer, `mix` or score
+     *  line on them (Lily#'s answer). `onEvent`: the host's events as they come (`rendering`: its stages and place). Lily#'s
+     *  hook (setStemRenderer) is still to be settled; `suonatore._renderStems` drives it meanwhile. */
+    const renderStemsWithHost = async (uri: vscode.Uri, dir: string, score: string | null, onEvent?: (e: HostEvent) => void, realtime = false): Promise<HostEvent> => {
+        const program = hostProgram(context.extensionPath);
+        const bundle = path.join(vst3Folder(), 'Suonatore.vst3');
+        if (!program) { throw new Error('Suonatore: no suonatore-host.exe in this build.'); }
+        if (!fs.existsSync(bundle)) { throw new Error(`Suonatore: the plugin is not installed (${bundle}).`); }
+        const song = await api.song(uri, scoreOption(score));
+        if (song.Error) { throw new Error(`Suonatore: the score has errors — ${song.Error}`); }
+        const rig = path.join(dir, '.rig');
+        await fs.promises.rm(rig, { recursive: true, force: true });
+        if (fs.existsSync(rigFolder(uri.fsPath))) { await fs.promises.cp(rigFolder(uri.fsPath), rig, { recursive: true }); }
+        const h = new Host(shadowCopy(program, path.join(context.globalStorageUri.fsPath, 'host')), bundle, log, ['--offline']);
+        h.onEvent = e => {
+            if (e.event === 'log') { log(`stems: ${String(e.text)}`); }
+            onEvent?.(e);
+        };
+        try {
+            await h.ready;
+            // (the parts with a sound alone: no track, no hello, for the others — a sung part's voice not sung for this)
+            const parts = song.Parts.filter(p => p.Sound).map(p => p.Name);
+            const message = songMessage(song);
+            await h.ask({ cmd: 'open', lys: uri.fsPath, score, rig, ...message, parts: message.parts.filter(t => parts.includes(t.name)) }, 'opened');
+            for (const p of song.Parts) {
+                if (!p.Sound) { continue; }
+                const { plugin, preset } = parseSound(p.Sound);
+                const inst = await instrumentNamed(h, plugin);
+                if (!inst) { continue; }   // (the host says so: no instrument)
+                const file = preset ? (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase())?.file : undefined;
+                const { semitones } = await shiftFor(inst, plugin, preset, file, p.Name);
+                const loaded = await h.ask({ cmd: 'assign', part: p.Name, plugin: inst.path, uid: inst.uid, sound: p.Sound,
+                    ...(file ? { preset: file } : { presetName: preset }), show: false, shift: semitones }, 'loaded');
+                log(`stems: ${p.Name} — ${p.Sound} (${String(loaded.ms)} ms${semitones ? `, its keys moved ${semitones} semitones` : ''})${loaded.problem ? ` — ${String(loaded.problem)}` : ''}`);
+            }
+            return await h.ask({ cmd: 'render', dir, parts, realtime }, 'rendered', 60 * 60000);
+        } finally {
+            h.dispose();
+        }
+    };
+    // (`realtime`: paced as a sound card would, to hear what offline changes)
+    context.subscriptions.push(vscode.commands.registerCommand('suonatore._renderStems', (lys: string, dir: string, score?: string, realtime?: boolean) =>
+        renderStemsWithHost(vscode.Uri.file(lys), dir, score ?? null, undefined, realtime === true)));
+
     /** The part's `sound` written into the document (or taken away: null). */
     const writeSound = async (uri: vscode.Uri, part: string, value: string | null) => {
         const doc = await vscode.workspace.openTextDocument(uri);

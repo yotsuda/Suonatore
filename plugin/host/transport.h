@@ -37,6 +37,24 @@ public:
 		songEnd = end;
 	}
 
+	/** The song's end (quarters), and the tempo there (a stem's ring-out after it is timed by it). */
+	double end () const
+	{
+		std::lock_guard<std::mutex> g (lock);
+		return songEnd;
+	}
+	double tempoAt (double q) const
+	{
+		std::lock_guard<std::mutex> g (lock);
+		return bpmAt (q);
+	}
+	/** Where it is now (quarters). */
+	double at () const
+	{
+		std::lock_guard<std::mutex> g (lock);
+		return pos;
+	}
+
 	/** From q; to `to` (<= q: on to the end) — `repeat`, round and round from q to `to`; else stopped there. */
 	void play (double q, double to, bool repeat)
 	{

@@ -136,6 +136,11 @@ struct Track
 	// the instrument's loudest sample in the block, and in the block before.
 	struct TraceStep { size_t block; int what; float peak, before; };
 	std::vector<TraceStep> traceSteps;
+	// Its stem, as it is rendered (`render`, an `--offline` host: Lily#'s renderStems with the parts' VST3 sounds — owner's
+	// request 2026-12-13): its own sound, block by block — the strip's gains, its mute, the score's line and the limiter not on
+	// it (Lily#'s answer: a part's stem is as its synth plays it; the user's mixer mixes them).
+	suonatore::WavWriter* stem = nullptr;
+	std::vector<float> stemChunk;
 };
 
 class Engine

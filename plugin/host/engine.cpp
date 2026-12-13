@@ -374,6 +374,22 @@ void Engine::renderBlock (float* out, int n)
 		}
 		const bool ringing = track->auditionRing > 0 && !t.playing;
 		track->auditionRing = std::max (0.0, track->auditionRing - n);
+		if (track->stem)
+		{
+			auto& c = track->stemChunk;
+			c.assign (2 * static_cast<size_t> (n), 0.f);
+			const float* l = sound->left ();
+			const float* r = sound->right ();
+			const float* al = also ? also->left () : nullptr;
+			const float* ar = also ? also->right () : nullptr;
+			if (l && r && !probing)
+				for (int i = 0; i < n; ++i)
+				{
+					c[2 * static_cast<size_t> (i)] = l[i] + (al && ar ? al[i] : 0.f);
+					c[2 * static_cast<size_t> (i) + 1] = r[i] + (al && ar ? ar[i] : 0.f);
+				}
+			track->stem->write (c, static_cast<size_t> (n));
+		}
 		// (shut while the unheard notes are struck: they are not to be heard)
 		if ((track->muted && !ringing) || probing)
 			continue;

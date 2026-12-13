@@ -167,7 +167,7 @@ std::unique_ptr<Plug> Plug::load (const std::string& path, const std::string& ui
 					p->ccParam[static_cast<size_t> (ch * kCountCtrlNumber + cc)] = id;
 			}
 
-	ProcessSetup setup {kRealtime, kSample32, maxBlock, rate};
+	ProcessSetup setup {processMode, kSample32, maxBlock, rate};
 	if (p->processor->setupProcessing (setup) != kResultOk)
 	{
 		error = p->className + " refused the set-up (" + std::to_string (static_cast<int> (rate)) + " Hz, 32-bit)";
@@ -178,6 +178,7 @@ std::unique_ptr<Plug> Plug::load (const std::string& path, const std::string& ui
 	p->data.outputEvents = &p->outEvents;
 	p->data.inputParameterChanges = &p->inParams;
 	p->data.processContext = &p->context;
+	p->data.processMode = processMode;
 	if (c.setActive (true) != kResultOk)
 	{
 		error = p->className + " could not be made active";

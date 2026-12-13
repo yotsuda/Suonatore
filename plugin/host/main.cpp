@@ -278,11 +278,20 @@ LRESULT CALLBACK editorProc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 class Host
 {
 public:
-	Host (std::string suonatorePath) : suonatorePath (std::move (suonatorePath)) {}
+	Host (std::string suonatorePath, bool offline) : suonatorePath (std::move (suonatorePath)), offline (offline) {}
 
 	bool start ()
 	{
 		std::string why;
+		// (`--offline`: no sound card — the engine rendered by `render`, on this thread, as fast as it goes)
+		if (offline)
+		{
+			engine.setRate (OfflineRate);
+			char line[160];
+			std::snprintf (line, sizeof line, "{\"event\":\"ready\",\"sampleRate\":%.0f,\"block\":%d,\"latencyMs\":0,\"offline\":true}", OfflineRate, Engine::Block);
+			say (line);
+			return true;
+		}
 		if (!device.start (Engine::Block, [this] (float* out, int frames) { engine.render (out, frames); }, why))
 		{
 			error ("no sound: " + why);
@@ -305,7 +314,8 @@ public:
 				DestroyWindow (e->hwnd);
 			}
 		editors.clear ();
-		device.stop ();
+		if (!offline)
+			device.stop ();
 		engine.swap ({});
 	}
 
@@ -314,6 +324,11 @@ public:
 	 *  took 7 s to load, and Play waited behind it). The transport has a lock of its own and calls no plugin. False: not one. */
 	bool handleNow (const std::string& line)
 	{
+		if (line.find ("\"cmd\":\"renderCancel\"") != std::string::npos)
+		{
+			renderCancelled.store (true);
+			return true;
+		}
 		if (line.find ("\"cmd\":\"play\"") == std::string::npos && line.find ("\"cmd\":\"loop\"") == std::string::npos &&
 		    line.find ("\"cmd\":\"pause\"") == std::string::npos && line.find ("\"cmd\":\"stop\"") == std::string::npos)
 			return false;
@@ -404,6 +419,8 @@ public:
 			record (m["file"].str (), m["to"].num ());
 		else if (cmd == "recordState")
 			recordState ();
+		else if (cmd == "render")
+			render (m);
 		else if (cmd == "recordCancel")
 		{
 			engine.recorder.cancel ();
@@ -1200,6 +1217,222 @@ private:
 	};
 	std::map<std::string, RigPart> rig;
 
+	// The parts' stems (an `--offline` host: Lily#'s renderStems with the parts' VST3 sounds — owner's request 2026-12-13,
+	// host-design.md §4.9): each part named, played from quarter 0 to the song's end and `tailS` on, its own sound into
+	// dir/PART.wav (Track::stem — no strip, mute, score line or limiter). First each part's Suonatore told its notes by VS Code
+	// (its state's `snapshot`: a stem rendered before would be silent), and each instrument heard to answer, paced as a sound
+	// card would (a sampler reads its sound's samples as it is played at first; HALion finishes on this thread's messages). Then
+	// as fast as it goes. `realtime`: paced all the way (to compare).
+	void pumpWhileRendering ()
+	{
+		MSG msg;
+		while (PeekMessageW (&msg, nullptr, 0, 0, PM_REMOVE))
+		{
+			if (msg.message == WM_COMMANDS)
+				continue;   // (the commands come after: commandsProc's loop takes them when this one returns)
+			if (msg.message == WM_QUIT)
+			{
+				renderCancelled.store (true);
+				PostQuitMessage (static_cast<int> (msg.wParam));
+				return;
+			}
+			TranslateMessage (&msg);
+			DispatchMessageW (&msg);
+		}
+	}
+	void waitRendering (std::chrono::steady_clock::time_point until)
+	{
+		for (;;)
+		{
+			pumpWhileRendering ();
+			const auto now = std::chrono::steady_clock::now ();
+			if (now >= until || renderCancelled.load ())
+				return;
+			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds> (until - now).count ();
+			MsgWaitForMultipleObjects (0, nullptr, FALSE, static_cast<DWORD> (std::max<long long> (1, ms)), QS_ALLINPUT);
+		}
+	}
+
+	static constexpr double PartToldS = 20;     // how long each part's Suonatore is waited for, to be told its notes
+	static constexpr double WarmUpS = 12;       // how long the instruments are listened to, to answer
+	static constexpr double SettleS = 0.5;      // the warm-up's notes rung out and all sounds off
+
+	void render (const Value& m)
+	{
+		const auto t0 = std::chrono::steady_clock::now ();
+		renderCancelled.store (false);
+		const fs::path dir = fs::u8path (m["dir"].str ());
+		const double tailS = m["tailS"].isNumber () ? std::max (0.0, m["tailS"].number) : 2.0;
+		const bool realtime = m["realtime"].isBool () && m["realtime"].boolean;
+		std::map<std::string, std::string> failed;
+		struct Stem
+		{
+			Track* track;
+			std::string part, file;
+			std::unique_ptr<suonatore::WavWriter> wav;
+		};
+		std::vector<Stem> stems;
+		std::error_code ec;
+		fs::create_directories (dir, ec);
+		for (auto& p : m["parts"].array)
+		{
+			const std::string name = p.str ();
+			Track* t = nullptr;
+			engine.with ([&] (auto& tracks) { for (auto& x : tracks) if (x->part == name) t = x.get (); });
+			if (!t)
+				failed[name] = "the score has no part " + name + " in Suonatore Host";
+			else if (!t->instrument)
+				failed[name] = name + " has no VST3 instrument in Suonatore Host";
+			else
+				stems.push_back ({t, name, utf8 (dir / fs::u8path (fileName (name) + ".wav")), nullptr});
+		}
+		std::vector<float> out (2 * static_cast<size_t> (Engine::Block));
+		auto finish = [&] (const std::string& state) {
+			std::string files, why;
+			for (auto& s : stems)
+				if (s.wav)
+					files += std::string (files.empty () ? "" : ",") + quote (s.part) + ":" + quote (s.file);
+			for (auto& [part, w] : failed)
+				why += std::string (why.empty () ? "" : ",") + quote (part) + ":" + quote (w);
+			const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - t0).count ();
+			char tail[64];
+			std::snprintf (tail, sizeof tail, ",\"ms\":%.0f}", ms);
+			say ("{\"event\":\"rendered\",\"state\":\"" + state + "\",\"files\":{" + files + "},\"failed\":{" + why + "}" + tail);
+		};
+
+		// Each part's Suonatore told its notes (VS Code's hub sends them as it says hello: a moment, longer as Lily# compiles).
+		say ("{\"event\":\"rendering\",\"stage\":\"waiting\"}");
+		const auto toldBy = t0 + std::chrono::duration_cast<std::chrono::steady_clock::duration> (std::chrono::duration<double> (PartToldS));
+		for (auto it = stems.begin (); it != stems.end ();)
+		{
+			bool told = false;
+			while (!told && !renderCancelled.load ())
+			{
+				std::string a, b;
+				Value v;
+				told = it->track->suonatore->getState (a, b) && json::parse (a, v) && v["snapshot"].isObject ();
+				if (told || std::chrono::steady_clock::now () >= toldBy)
+					break;
+				waitRendering (std::chrono::steady_clock::now () + std::chrono::milliseconds (50));
+			}
+			if (!told && !renderCancelled.load ())
+			{
+				failed[it->part] = "Suonatore was not told " + it->part + "'s notes by VS Code";
+				it = stems.erase (it);
+			}
+			else
+				++it;
+		}
+		if (renderCancelled.load ())
+			return finish ("cancelled");
+
+		// Each instrument heard to answer: a note struck unheard (the audition's own probe — Track::auditionReady), paced as a
+		// sound card plays (a kit on its drums).
+		for (auto& s : stems)
+		{
+			say ("{\"event\":\"rendering\",\"stage\":\"warming\",\"part\":" + quote (s.part) + "}");
+			engine.with ([&] (auto&) {
+				Track* t = s.track;
+				if (t->channel == 9)
+					t->audition = {{36, 0, 300}, {38, 0, 300}, {42, 0, 300}};
+				else
+					t->audition = {{48, 0, 300}};
+				t->auditionNew = true;
+				t->probeVelocity = 0.75f;
+				t->steady = false;
+			});
+		}
+		{
+			const auto from = std::chrono::steady_clock::now ();
+			double played = 0;
+			std::map<std::string, bool> ready;
+			for (;;)
+			{
+				engine.render (out.data (), Engine::Block);
+				played += Engine::Block;
+				bool all = true;
+				for (auto& s : stems)
+				{
+					bool r = false;
+					engine.with ([&] (auto&) { r = s.track->audition.empty (); });
+					if (r && !ready[s.part])
+					{
+						ready[s.part] = true;
+						say ("{\"event\":\"rendering\",\"stage\":\"warmed\",\"part\":" + quote (s.part) + "}");
+					}
+					all = all && r;
+				}
+				if (all || renderCancelled.load () || played / OfflineRate >= WarmUpS)
+					break;
+				waitRendering (from + std::chrono::duration_cast<std::chrono::steady_clock::duration> (std::chrono::duration<double> (played / OfflineRate)));
+			}
+			engine.letGoAll ();
+			for (double settled = 0; settled < SettleS * OfflineRate && !renderCancelled.load (); settled += Engine::Block)
+			{
+				engine.render (out.data (), Engine::Block);
+				played += Engine::Block;
+				waitRendering (from + std::chrono::duration_cast<std::chrono::steady_clock::duration> (std::chrono::duration<double> (played / OfflineRate)));
+			}
+		}
+		if (renderCancelled.load ())
+			return finish ("cancelled");
+
+		// The score from quarter 0 to its end and tailS on (at the end's tempo), each stem written as it plays.
+		for (auto& s : stems)
+		{
+			s.wav = std::make_unique<suonatore::WavWriter> ();
+			if (!s.wav->open (s.file, OfflineRate))
+			{
+				failed[s.part] = "the stem " + s.file + " could not be written";
+				s.wav.reset ();
+			}
+		}
+		const double end = engine.transport.end ();
+		const double total = end + engine.transport.tempoAt (end) * tailS / 60.0;
+		engine.with ([&] (auto&) { for (auto& s : stems) if (s.wav) s.track->stem = s.wav.get (); });
+		engine.transport.play (0, total + 1, false);
+		engine.letGoAll ();
+		const auto from = std::chrono::steady_clock::now ();
+		auto told = from;
+		double played = 0;
+		while (!renderCancelled.load () && engine.transport.isPlaying () && engine.transport.at () < total)
+		{
+			engine.render (out.data (), Engine::Block);
+			played += Engine::Block;
+			if (realtime)
+				waitRendering (from + std::chrono::duration_cast<std::chrono::steady_clock::duration> (std::chrono::duration<double> (played / OfflineRate)));
+			else if (static_cast<long long> (played / Engine::Block) % 32 == 0)
+				pumpWhileRendering ();
+			if (const auto now = std::chrono::steady_clock::now (); now - told >= std::chrono::milliseconds (250))
+			{
+				told = now;
+				char line[128];
+				std::snprintf (line, sizeof line, "{\"event\":\"rendering\",\"stage\":\"playing\",\"q\":%.3f,\"of\":%.3f}", engine.transport.at (), total);
+				say (line);
+			}
+		}
+		engine.with ([&] (auto&) { for (auto& s : stems) s.track->stem = nullptr; });
+		engine.transport.stop ();
+		engine.letGoAll ();
+		engine.render (out.data (), Engine::Block);   // (the notes let go)
+		const bool cancelled = renderCancelled.load ();
+		for (auto& s : stems)
+			if (s.wav)
+			{
+				if (cancelled)
+				{
+					s.wav->discard ();
+					s.wav.reset ();
+				}
+				else if (!s.wav->close ())
+				{
+					failed[s.part] = "the stem " + s.file + " could not be written whole";
+					s.wav.reset ();
+				}
+			}
+		finish (cancelled ? "cancelled" : "done");
+	}
+
 	void readRig ()
 	{
 		rig.clear ();
@@ -1254,6 +1487,9 @@ private:
 	}
 
 	std::string suonatorePath;
+	bool offline = false;
+	static constexpr double OfflineRate = 48000;
+	std::atomic<bool> renderCancelled {false};
 	std::string lys, score;
 	fs::path rigFolder;
 	Device device;
@@ -1307,12 +1543,14 @@ int main (int argc, char** argv)
 	(void) argv;
 	if (wargc < 2)
 	{
-		std::fprintf (stderr, "usage: suonatore-host <path to Suonatore.vst3>\n       suonatore-host --measure <instrument.vst3> <its class's uid, or \"\">  (the .vstpresets on stdin)\n");
+		std::fprintf (stderr, "usage: suonatore-host <path to Suonatore.vst3> [--offline]\n       suonatore-host --measure <instrument.vst3> <its class's uid, or \"\">  (the .vstpresets on stdin)\n");
 		return 2;
 	}
 	const std::string suonatorePath = arg (1);
 	const bool measuring = suonatorePath == "--measure" && wargc >= 4;
 	const std::string measurePlugin = measuring ? arg (2) : std::string (), measureUid = measuring ? arg (3) : std::string ();
+	// (`--offline`: no sound card; the parts' stems rendered as fast as they go — `render`)
+	const bool offline = !measuring && wargc >= 3 && arg (2) == "--offline";
 	LocalFree (wargv);
 
 	SetProcessDpiAwarenessContext (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1341,7 +1579,9 @@ int main (int argc, char** argv)
 	RegisterClassW (&cc);
 	HWND commands = CreateWindowExW (0, L"SuonatoreCommands", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW (nullptr), nullptr);
 
-	Host host (suonatorePath);
+	if (offline)
+		Plug::processMode = kOffline;
+	Host host (suonatorePath, offline);
 	theHost = &host;
 	if (!host.start ())
 		return 1;

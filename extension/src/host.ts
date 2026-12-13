@@ -175,8 +175,9 @@ export class Host {
     onEvent: (e: HostEvent) => void = () => { };
     onExit: (code: number | null) => void = () => { };
 
-    constructor(program: string, suonatore: string, log: (s: string) => void) {
-        this.child = spawn(program, [suonatore], { stdio: 'pipe', windowsHide: true });
+    /** `args` after Suonatore's path: `--offline`, a host that renders stems (main.cpp `render`). */
+    constructor(program: string, suonatore: string, log: (s: string) => void, args: readonly string[] = []) {
+        this.child = spawn(program, [suonatore, ...args], { stdio: 'pipe', windowsHide: true });
         const lines = new Lines();
         this.child.stdout.setEncoding('utf8');
         this.child.stdout.on('data', (chunk: string) => {

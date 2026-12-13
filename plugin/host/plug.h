@@ -54,6 +54,9 @@ public:
 	/** The class `uid` in `path` (empty uid: the first instrument there); null (and `error`) when it cannot be made. */
 	static std::unique_ptr<Plug> load (const std::string& path, const std::string& uid, double rate, int maxBlock, std::string& error);
 	~Plug ();
+	/** How every plugin loaded from now on is told it is processed: kRealtime (a sound card's), or kOffline (a host that renders
+	 *  stems as fast as it can, `--offline`: a sampler then reads what it plays before it plays it). */
+	static inline Steinberg::int32 processMode = Steinberg::Vst::kRealtime;
 
 	const std::string& name () const { return className; }
 	const std::string& path () const { return modulePath; }
