@@ -25,6 +25,11 @@
   いたが、オルガンの 16'・シンセのサブオシレーター・シンセベースの +2 は作り手の意図）。初めて使うときに測るのもベースだけ。手で
   決めた値は系統によらず効く。ずらした音色はパートの上の CodeLens に「+1 octave (measured)」、ずれているがずらさない音色は
   「Sounds an octave low (not moved)」、押すと手で直す／測り直す。ドラムの音源・キットは測らない。
+- **VST の stems**（2026-12-13・オーナーの依頼を Hanamichi が中継）: Lily# の `renderStems` が `sound` のあるパートを Suonatore に頼む
+  （Lily# の `setStemRenderer`、`instruments.ts`）。専用の `suonatore-host --offline` の `render`（host-design.md §4.9）が、頼まれた
+  パートだけを約 20 倍速で描き、1 パート 1 本の素の WAV にする（48 kHz float・標本 0 が q 0・ミキサーも mix もかけない）。
+  globalStorage/stems に置いて、song・パート・rig・ホストが同じあいだは使い回す。手で `suonatore._renderStems` でも描ける。
+  E2E（Zunda-to-Metan）: 4 パートで 9.3 秒、2 回目は 0.4 秒。
 
 - **REAPER**: プラグのボタン 1 つで準備（トラック・Suonatore・テンポの地図・マーカー・既定のミュート・歌声のトラック）。楽譜のテンポが
   変われば自動で書き直す（§3.9）。**プレビューの ▶ で REAPER が鳴る**（Lily# の `setDawPlayer`）: A のしるしの小節から・A-B と繰り返しボタンは
