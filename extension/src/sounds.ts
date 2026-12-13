@@ -40,7 +40,7 @@ export interface PartHeader {
     code: string;
 }
 
-/** The part headers of a .lys: `part NAME ["Display"] { … }` (strokes too), their braces matched past strings; what a comment
+/** The part headers of a .lys: `part NAME ["Display" ["Short"]] { … }` (strokes too), their braces matched past strings; what a comment
  *  holds is not read (owner's report 2026-12-02: `//  sound "HALion Sonic"` was taken as the part's sound, and its lens lost).
  *  A chord row's block, `chords NAME { … }`, is its declaration too (Lily#'s request 12, 2026-12-03: its head may write
  *  `sound` as a part header does), named as its track is, `NAME (chords)`: one per row — of its blocks, the first that writes
@@ -48,7 +48,8 @@ export interface PartHeader {
 export function partHeaders(text: string): PartHeader[] {
     const out: PartHeader[] = [];
     const code = blankComments(text);
-    const head = /(^|[\s;}])(part|strokes|chords)\s+([^\s{"]+)(\s+"(?:[^"\\]|\\.)*")?\s*\{/g;
+    // (a part's two names: the first system's and the short one of the later systems — `part gtr "Guitar" "Gtr." {`)
+    const head = /(^|[\s;}])(part|strokes|chords)\s+([^\s{"]+)(?:\s+"(?:[^"\\]|\\.)*"){0,2}\s*\{/g;
     for (let m = head.exec(code); m; m = head.exec(code)) {
         const start = m.index + m[1].length;
         const open = m.index + m[0].length - 1;

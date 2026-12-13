@@ -23,6 +23,16 @@ test('the headers and their sounds, past strings and comments', () => {
     assert.equal(text[h[1].close], '}');
 });
 
+test('a part with its short name too is read (2026-12-13: `part gtr "Guitar" "Gtr." { … sound … }` was not, and Play stayed on the sound font)', () => {
+    const text = 'part gtr "Guitar" "Gtr." { instrument guitar sound "HALion Sonic/Clean Strat Guitar" }\npart kit "Drums" "Dr." { clef percussion sound "Groove Agent SE/Pop Kit" }\n';
+    const h = partHeaders(text);
+    assert.deepEqual(h.map(x => x.part), ['gtr', 'kit']);
+    assert.equal(h[0].sound?.value, 'HALion Sonic/Clean Strat Guitar');
+    assert.equal(h[1].sound?.value, 'Groove Agent SE/Pop Kit');
+    assert.equal(apply(text, soundEdit(text, 'gtr', 'HALion Sonic/Chorus Electric Guitar')).split('\n')[0],
+        'part gtr "Guitar" "Gtr." { instrument guitar sound "HALion Sonic/Chorus Electric Guitar" }');
+});
+
 test('a sound in a comment is none (owner\'s report 2026-12-02: the lens lost), nor a commented clef; written below it', () => {
     const text = 'part kit {\n  clef percussion\n//  sound "HALion Sonic"\n}\npart b { /* sound "X" } */ clef bass // clef percussion\n}\n';
     const h = partHeaders(text);
