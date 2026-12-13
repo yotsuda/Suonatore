@@ -5,7 +5,21 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { OctaveBook, octavesOf, soundKey, type MeasuredKey } from '../src/octaves.ts';
+import { OctaveBook, octaveOff, octavesMoved, octavesOf, soundKey, type MeasuredKey } from '../src/octaves.ts';
+
+test('of what is measured, a bass an octave low alone is moved; what is set by hand, as it is set', () => {
+    assert.equal(octavesMoved({ octaves: 1, how: 'table' }, 'bass'), 1);
+    assert.equal(octavesMoved({ octaves: 1, how: 'measured' }, 'bass'), 1);
+    assert.equal(octavesMoved({ octaves: 2, how: 'table' }, 'bass'), 0);       // (a synth bass's sub-oscillator)
+    assert.equal(octavesMoved({ octaves: 1, how: 'table' }, 'organ'), 0);      // (a 16' drawbar)
+    assert.equal(octavesMoved({ octaves: 1, how: 'table' }, null), 0);
+    assert.equal(octavesMoved({ octaves: null, how: 'table' }, 'bass'), 0);
+    assert.equal(octavesMoved(undefined, 'bass'), 0);
+    assert.equal(octavesMoved({ octaves: 1, how: 'set' }, 'organ'), 1);
+    assert.equal(octavesMoved({ octaves: 0, how: 'set' }, 'bass'), 0);
+    assert.equal(octaveOff(1), 'an octave low');
+    assert.equal(octaveOff(-2), '2 octaves high');
+});
 
 test('a sound mapped an octave low is moved an octave up; one where it ought to be, not at all', () => {
     const fingeredMusicMan: MeasuredKey[] = [[36, 24.04, 0.28], [48, 36.06, 0.30], [60, 48.05, 0.35], [72, 60.04, 0.30], [84, 72.04, 0.11]];

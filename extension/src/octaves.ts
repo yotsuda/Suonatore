@@ -13,6 +13,7 @@
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { SoundFamily } from './soundFamilies.ts';
 import { presetComponent, soundOfState } from './stateName.ts';
 import table from '../octaves.json' with { type: 'json' };
 
@@ -49,6 +50,12 @@ export function octaveWords(n: number): string {
     return n === 0 ? 'not moved' : `${n > 0 ? 'up' : 'down'} ${a === 1 ? 'an octave' : `${a} octaves`}`;
 }
 
+/** How a sound whose keys would be moved `n` octaves sounds: "an octave low", "2 octaves high". */
+export function octaveOff(n: number): string {
+    const a = Math.abs(n);
+    return `${a === 1 ? 'an octave' : `${a} octaves`} ${n > 0 ? 'low' : 'high'}`;
+}
+
 /** …as a lens says it: "+1 octave", "-2 octaves", "0 octaves". */
 export function octaveLabel(n: number): string {
     return `${n > 0 ? '+' : n < 0 ? '-' : ''}${Math.abs(n)} octave${Math.abs(n) === 1 ? '' : 's'}`;
@@ -68,6 +75,16 @@ export async function soundKeyOfFile(plugin: string, name: string, file: string)
 
 export type OctaveHow = 'table' | 'measured' | 'set';
 export interface Octave { octaves: number | null; how: OctaveHow }
+
+/** The octaves a sound's keys are moved by, from what is known of it and its family. Set by hand: as it is set. Measured: a
+ *  bass's octave up alone (owner's decision 2026-12-13) — a bass guitar's sound is mapped at its written pitch, an octave above
+ *  what sounds, and Lily# writes what sounds; an organ's 16', a synth's sub-oscillator, a sound low by design, are as their
+ *  makers made them, and left so (the lens says what was measured; a click there moves them). */
+export function octavesMoved(o: Octave | undefined, family: SoundFamily | null | undefined): number {
+    if (!o || o.octaves === null) { return 0; }
+    if (o.how === 'set') { return o.octaves; }
+    return family === 'bass' && o.octaves === 1 ? 1 : 0;
+}
 
 const TABLE = table as Record<string, number | null>;
 
