@@ -85,7 +85,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!api || api.linkVersion !== LINK_VERSION) {
         const found = api ? `linkVersion ${String(api.linkVersion)}` : 'no Lily# extension';
         log(`Suonatore needs Lily# with linkVersion ${LINK_VERSION} (found ${found})`);
-        void vscode.window.showWarningMessage(`Suonatore needs a Lily# that gives the song to a DAW (linkVersion ${LINK_VERSION}); found ${found}.`);
+        void vscode.window.showWarningMessage(`Suonatore needs Lily# 0.20.0 or later (linkVersion ${LINK_VERSION}); found ${found}.`);
         return;
     }
 
