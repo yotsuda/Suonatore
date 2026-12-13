@@ -13,7 +13,7 @@ import { Leader, TransportLog } from './follow.ts';
 import { isVoice, pathKey, type Transport } from './hub.ts';
 import { LINK_VERSION, type LinkHeard, type LinkAudio, type LinkSong } from './lily.ts';
 import { showGuide } from './guidePanel.ts';
-import { setUpInstruments, type Auditioner, type Progress } from './instruments.ts';
+import { setUpInstruments, type Auditioner, type Progress, type StemRenderer } from './instruments.ts';
 import { installPlugin } from './plugin.ts';
 import { Session } from './server.ts';
 import { TempoWarning, barAt, tempoDifference } from './tempoCheck.ts';
@@ -49,6 +49,8 @@ interface LilySharpLink {
     setAuditioner?(auditioner: Auditioner | undefined): void;
     /** What the preview's Play wakes (2026-12-02; absent in a Lily# before it). */
     setPlayerStarter?(starter: { name: string; wants(lys: vscode.Uri): boolean; start(lys: vscode.Uri, progress?: Progress): Promise<void> } | undefined): void;
+    /** What renders the parts' stems in their VST3 sounds (2026-12-13; absent in a Lily# before it). */
+    setStemRenderer?(renderer: StemRenderer | undefined): void;
 }
 
 let session: Session | undefined;

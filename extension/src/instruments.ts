@@ -4,6 +4,7 @@
 // Ctrl+Shift+Up / Down on it (Lily#'s step keys ask this: setSoundStepper), the instrument's window opened from the
 // lens above the part.
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -39,6 +40,18 @@ export interface InstrumentsApi {
     setAuditioner?(auditioner: Auditioner | undefined): void;
     /** What the preview's Play wakes when no player plays the file (Lily#'s request 3, 2026-12-02; absent in a Lily# before it). */
     setPlayerStarter?(starter: { name: string; wants(lys: vscode.Uri): boolean; start(lys: vscode.Uri, progress?: Progress): Promise<void> } | undefined): void;
+    /** What renders the parts' stems in their VST3 sounds (Lily#'s stems.ts StemRenderer, 2026-12-13); absent in a Lily# before it. */
+    setStemRenderer?(renderer: StemRenderer | undefined): void;
+}
+
+/** Lily#'s StemRenderer (its stems.ts): the parts a .lys wants rendered here (the text alone, at once), and each rendered —
+ *  a 48 kHz float stereo WAV, sample 0 at quarter 0 — or why not (Lily# renders that part in its sound font). */
+export interface StemRenderer {
+    name: string;
+    wants(lys: vscode.Uri, score: string | undefined): string[];
+    render(lys: vscode.Uri, options: { score: string | undefined; parts: string[]; signal?: AbortSignal;
+        onProgress?(p: { done: number; total: number; part?: string; text: string }): void }): Promise<{ part: string; file?: string; at: number; why?: string }[]>;
+    onDidChange?: vscode.Event<vscode.Uri>;
 }
 
 /** How far the sounds of a waking host are (Lily#'s requests 4 and 7, 2026-12-02): how many of how many are loaded, and a part's
@@ -345,14 +358,16 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
      *  with a `sound` in that sound — host-design.md §4.9): a host of its own, `--offline` (no sound card; its plugins told they
      *  are processed offline), the score's song, each part's sound loaded as Play loads it (its octave too, the rig as Play left
      *  it — copied, not shared), then rendered as fast as it goes, each part into dir/PART.wav. Dry: no mixer, `mix` or score
-     *  line on them (Lily#'s answer). `onEvent`: the host's events as they come (`rendering`: its stages and place). Lily#'s
-     *  hook (setStemRenderer) is still to be settled; `suonatore._renderStems` drives it meanwhile. */
-    const renderStemsWithHost = async (uri: vscode.Uri, dir: string, score: string | null, onEvent?: (e: HostEvent) => void, realtime = false): Promise<HostEvent> => {
+     *  line on them (Lily#'s answer). `only`: those parts alone (else every part with a sound). `onEvent`: the host's events
+     *  as they come (`rendering`: its stages and place; `loaded`: a sound loaded). Lily#'s renderStems asks through
+     *  setStemRenderer (below); `suonatore._renderStems` drives it by hand. */
+    const renderStemsWithHost = async (uri: vscode.Uri, dir: string, score: string | null, onEvent?: (e: HostEvent) => void, realtime = false,
+        only?: readonly string[], signal?: AbortSignal, given?: LinkSong): Promise<HostEvent> => {
         const program = hostProgram(context.extensionPath);
         const bundle = path.join(vst3Folder(), 'Suonatore.vst3');
         if (!program) { throw new Error('Suonatore: no suonatore-host.exe in this build.'); }
         if (!fs.existsSync(bundle)) { throw new Error(`Suonatore: the plugin is not installed (${bundle}).`); }
-        const song = await api.song(uri, scoreOption(score));
+        const song = given ?? await api.song(uri, scoreOption(score));
         if (song.Error) { throw new Error(`Suonatore: the score has errors — ${song.Error}`); }
         const rig = path.join(dir, '.rig');
         await fs.promises.rm(rig, { recursive: true, force: true });
@@ -362,14 +377,17 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             if (e.event === 'log') { log(`stems: ${String(e.text)}`); }
             onEvent?.(e);
         };
+        const cancel = () => { h.send({ cmd: 'renderCancel' }); };
+        signal?.addEventListener('abort', cancel);
         try {
             await h.ready;
             // (the parts with a sound alone: no track, no hello, for the others — a sung part's voice not sung for this)
-            const parts = song.Parts.filter(p => p.Sound).map(p => p.Name);
+            const parts = song.Parts.filter(p => p.Sound && (!only || only.includes(p.Name))).map(p => p.Name);
             const message = songMessage(song);
             await h.ask({ cmd: 'open', lys: uri.fsPath, score, rig, ...message, parts: message.parts.filter(t => parts.includes(t.name)) }, 'opened');
             for (const p of song.Parts) {
-                if (!p.Sound) { continue; }
+                if (!p.Sound || !parts.includes(p.Name)) { continue; }
+                if (signal?.aborted) { throw new Error('cancelled'); }
                 const { plugin, preset } = parseSound(p.Sound);
                 const inst = await instrumentNamed(h, plugin);
                 if (!inst) { continue; }   // (the host says so: no instrument)
@@ -379,11 +397,84 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     ...(file ? { preset: file } : { presetName: preset }), show: false, shift: semitones }, 'loaded');
                 log(`stems: ${p.Name} — ${p.Sound} (${String(loaded.ms)} ms${semitones ? `, its keys moved ${semitones} semitones` : ''})${loaded.problem ? ` — ${String(loaded.problem)}` : ''}`);
             }
+            if (signal?.aborted) { throw new Error('cancelled'); }
             return await h.ask({ cmd: 'render', dir, parts, realtime }, 'rendered', 60 * 60000);
         } finally {
+            signal?.removeEventListener('abort', cancel);
             h.dispose();
         }
     };
+
+    // Lily#'s renderStems asks here for the parts with a `sound` (owner's request 2026-12-13, through Hanamichi: the stage's
+    // music in the parts' VST3 sounds). Rendered once for what it is: the song, the parts asked, their sounds, the rig's state
+    // and the octaves (`stemsChanged` counts what else can change them — an octave set, a sound's state saved), and kept
+    // under globalStorage/stems till it changes.
+    const stemsChanged = new vscode.EventEmitter<vscode.Uri>();
+    context.subscriptions.push(stemsChanged);
+    let stemsGeneration = 0;
+    const stemsChangedFor = (uri: vscode.Uri | undefined) => { stemsGeneration++; if (uri) { stemsChanged.fire(uri); } };
+    const rigDigest = async (uri: vscode.Uri): Promise<string> => {
+        const folder = rigFolder(uri.fsPath);
+        const hash = createHash('sha1');
+        try {
+            for (const name of (await fs.promises.readdir(folder)).sort()) {
+                hash.update(name);
+                hash.update(await fs.promises.readFile(path.join(folder, name)));
+            }
+        } catch { /* no rig */ }
+        return hash.digest('hex');
+    };
+    api.setStemRenderer?.({
+        name: 'Suonatore',
+        wants: lys => {
+            if (lys.scheme !== 'file') { return []; }
+            const open = vscode.workspace.textDocuments.find(d => d.uri.toString() === lys.toString());
+            let text: string;
+            try { text = open ? open.getText() : fs.readFileSync(lys.fsPath, 'utf8'); } catch { return []; }
+            return partHeaders(text).filter(h => h.sound !== null).map(h => h.part);
+        },
+        render: async (lys, { score, parts, signal, onProgress }) => {
+            const s = score ?? null;
+            const song = await api.song(lys, scoreOption(s));
+            if (song.Error) { throw new Error(`the score has errors — ${song.Error}`); }
+            const digest = createHash('sha1').update(JSON.stringify({ song, parts, octaves: stemsGeneration, rig: await rigDigest(lys), host: hostProgram(context.extensionPath) }))
+                .digest('hex').slice(0, 16);
+            const dir = path.join(context.globalStorageUri.fsPath, 'stems', createHash('sha1').update(`${pathKey(lys.fsPath)}|${s ?? ''}`).digest('hex').slice(0, 16));
+            const keptFile = path.join(dir, 'kept.json');
+            try {
+                const kept = JSON.parse(await fs.promises.readFile(keptFile, 'utf8')) as { digest: string; results: { part: string; file?: string; at: number; why?: string }[] };
+                if (kept.digest === digest && kept.results.every(r => !r.file || fs.existsSync(r.file))) {
+                    log(`stems: ${path.basename(lys.fsPath)} — as rendered before`);
+                    return kept.results;
+                }
+            } catch { /* not rendered yet */ }
+            await fs.promises.rm(dir, { recursive: true, force: true });
+            await fs.promises.mkdir(dir, { recursive: true });
+            const withSound = new Set(song.Parts.filter(p => p.Sound).map(p => p.Name));
+            const asked = parts.filter(p => withSound.has(p));
+            const total = asked.length + 1;   // (each sound loaded, then the rendering)
+            let loaded = 0;
+            onProgress?.({ done: 0, total, text: 'Suonatore: starting its host' });
+            const t0 = Date.now();
+            const done = await renderStemsWithHost(lys, dir, s, e => {
+                if (e.event === 'loaded') { loaded++; onProgress?.({ done: Math.min(loaded, asked.length), total, part: String(e.part), text: `Suonatore: ${String(e.part)} — ${String(e.sound)} loaded` }); }
+                if (e.event === 'rendering' && e.stage === 'playing' && typeof e.q === 'number' && typeof e.of === 'number' && e.of > 0) {
+                    onProgress?.({ done: asked.length + Math.min(1, e.q / e.of), total, text: `Suonatore: rendering ${Math.round(100 * Math.min(1, e.q / e.of))}%` });
+                }
+            }, false, asked, signal, song);
+            if (done.state === 'cancelled' || signal?.aborted) { throw new Error('cancelled'); }
+            const files = (done.files ?? {}) as Record<string, string>;
+            const failed = (done.failed ?? {}) as Record<string, string>;
+            const results = parts.map(part => files[part] ? { part, file: files[part], at: 0 }
+                : { part, at: 0, why: failed[part] ?? (withSound.has(part) ? `Suonatore did not render ${part}` : `${part} has no sound "…" in this score`) });
+            log(`stems: ${path.basename(lys.fsPath)} — ${results.filter(r => r.file).length} of ${parts.length} parts rendered in ${Date.now() - t0} ms`
+                + results.filter(r => r.why).map(r => `; ${r.part}: ${r.why}`).join(''));
+            await fs.promises.writeFile(keptFile, JSON.stringify({ digest, results }));
+            return results;
+        },
+        onDidChange: stemsChanged.event,
+    });
+    context.subscriptions.push({ dispose: () => api.setStemRenderer?.(undefined) });
     // (`realtime`: paced as a sound card would, to hear what offline changes)
     context.subscriptions.push(vscode.commands.registerCommand('suonatore._renderStems', (lys: string, dir: string, score?: string, realtime?: boolean) =>
         renderStemsWithHost(vscode.Uri.file(lys), dir, score ?? null, undefined, realtime === true)));
@@ -404,6 +495,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     // the header names it. A plugin whose state says none: kept for this song (the rig), and, while the header names no
     // sound of it, a name asked for.
     const reflectWindow = (r: Running, part: string, stateFile: string) => inTurn(r, async () => {
+        stemsChangedFor(r.uri);   // (the sound as its window left it: the stems rendered before are not it)
         const doc = await vscode.workspace.openTextDocument(r.uri);
         const current = partHeaders(doc.getText()).find(x => x.part === part)?.sound?.value ?? r.applied.get(part) ?? '';
         const { plugin, preset } = parseSound(current);
@@ -545,6 +637,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 log(`host: ${part} — its keys moved ${semitones} semitones`);
             }
         }
+        stemsChangedFor(running?.uri);   // (the stems rendered before moved the old way)
         lensChanged.fire();
     };
     /** A `sound "PLUGIN/SOUND"`: its saved sound's file, its key, what is known of its octave, the octaves its keys are moved
