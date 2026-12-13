@@ -32,6 +32,14 @@ test('what a sound says it is: its category, sub-category, character and General
     assert.equal(soundOfState(state('programs', 'name', 'P', 'attributes', 'Category', 'Piano', 'MusicalGmSound', '1', 'SubCategory', 'A. Piano')).attributes.gmProgram, 0);
 });
 
+test('the library\'s sound it was made from: the same under any name; none when its path is not a library\'s', () => {
+    // (Fingered Music Man kept under another name: still the library's Fingered Music Man — 2026-12-13, owner's PC)
+    const path = 'vstsound:\\\\341B82ED1CE64987B83112EB80A5DC69\\VST3 Presets\\Steinberg Media Technologies\\HALion Sonic\\Program\\Fingered Music Man.vstpreset';
+    assert.equal(soundOfState(state('programs', 'name', 'My Bass', 'attributes', 'Category', 'Bass', 'path', path)).library,
+        '341B82ED1CE64987B83112EB80A5DC69/VST3 Presets/Steinberg Media Technologies/HALion Sonic/Program/Fingered Music Man.vstpreset');
+    assert.equal(soundOfState(state('programs', 'name', 'P', 'path', 'x.vstpreset')).library, null);
+});
+
 test('a state of that shape names its sounds, even with none loaded; another does not', () => {
     assert.equal(stateNamesSounds(state('name', 'Init', 'busses', 'name', 'Main', 'programs')), true);
     assert.equal(stateNamesSounds(Buffer.from('{"suonatore":1}')), false);

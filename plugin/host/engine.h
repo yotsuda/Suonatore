@@ -29,6 +29,9 @@ struct Track
 	// The part's own channel (0–15): its notes go to the instrument's first channel; a note an expression map moved to another
 	// channel keeps that one (docs/expression-design.md §5.6).
 	int channel = 0;
+	// Semitones each key is moved by on its way to the instrument (octaves: owner's request 2026-12-13 — a sound mapped at a
+	// bass's written pitch sounds an octave low, pitch.h). Its notes and the audition's; a key moved past 0–127 not struck.
+	int shift = 0;
 	// Its strip, as the score's mix has its line (owner's request 2026-12-01): the fader and the place as the two
 	// channels' gains — the place a balance, as Lily#'s mixCore has it (a line is stereo).
 	float gainL = 1, gainR = 1;

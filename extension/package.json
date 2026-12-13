@@ -76,6 +76,10 @@
         "title": "Suonatore: Keep Every Sound of an Instrument… (Prototype)"
       },
       {
+        "command": "suonatore.setOctave",
+        "title": "Suonatore: Set the Octave of a Part's Sound…"
+      },
+      {
         "command": "suonatore.getFreeInstrument",
         "title": "Suonatore: Get a Free Instrument…"
       }
@@ -99,6 +103,10 @@
         },
         {
           "command": "suonatore.keepAllSounds",
+          "when": "editorLangId == lilysharp"
+        },
+        {
+          "command": "suonatore.setOctave",
           "when": "editorLangId == lilysharp"
         }
       ]

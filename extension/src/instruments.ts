@@ -17,6 +17,7 @@ import { presetPlugins, presetRoots, savedSounds, type SavedSound } from './soun
 import { isDrumHeader, soundChoices, soundValueAt, type KnownInstrument } from './soundCompletion.ts';
 import { FAMILY_WORDS, programFamily, SoundFamilies, type SoundFamily } from './soundFamilies.ts';
 import { recordHost } from './capture.ts';
+import { measureSounds, OctaveBook, octaveLabel, octavesOf, octaveWords, soundKey, soundKeyOfFile } from './octaves.ts';
 
 export interface InstrumentsApi {
     song(lys: vscode.Uri, options?: { score?: string }): Promise<LinkSong>;
@@ -68,6 +69,8 @@ interface Running {
     score: string | null;
     /** Its sounds being loaded as it started (it plays meanwhile: each part on the sound font till its own is there). */
     loads: Promise<void>;
+    /** Each part's sound as the octaves know it (octaves.ts): its keys moved anew when that sound's octave is known. */
+    octaveKeys: Map<string, string>;
 }
 
 /** The page of free VST3 instruments (owner's decision 2026-12-01: on Lily#'s site, mended there without a new release of the
@@ -204,6 +207,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             if ((r.applied.get(p.Name) ?? null) === want) { continue; }
             r.applied.set(p.Name, want);
             if (!want) {
+                r.octaveKeys.delete(p.Name);
                 await r.host.ask({ cmd: 'assign', part: p.Name, plugin: null, sound: '' }, 'loaded');
                 continue;
             }
@@ -232,8 +236,11 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
         // through every preset folder, opening each file, and took 7 s on the owner's OneDrive (2026-12-01's log).
         const file = preset ? (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase())?.file : undefined;
         log(`host: ${p.Name} — loading ${want}`);
+        const { key, semitones } = await shiftFor(inst, plugin, preset, file, p.Name);
+        r.octaveKeys.set(p.Name, key);
         const loaded = await r.host.ask({ cmd: 'assign', part: p.Name, plugin: inst.path, uid: inst.uid, sound: want,
-            ...(file ? { preset: file } : { presetName: preset }), show: false }, 'loaded');
+            ...(file ? { preset: file } : { presetName: preset }), show: false, shift: semitones }, 'loaded');
+        if (semitones) { log(`host: ${p.Name} — its keys moved ${semitones} semitones (${want})`); }
         // (the part on Suonatore's sound font till then; while the score plays, handed to the sound once it answers — Lily#'s request 10)
         log(`host: ${p.Name} — ${want} (${String(loaded.ms)} ms${loaded.restored ? ', as it was left' : ''}: ${loadParts(loaded)})${loaded.handing ? ' — the score playing: heard from the sound font till it answers' : ''}`);
         if (loaded.problem) { void vscode.window.showWarningMessage(`Suonatore: ${p.Name} — ${String(loaded.problem)}.`); }
@@ -296,7 +303,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             h.dispose();
             throw new Error(`Suonatore Host could not start — ${e instanceof Error ? e.message : String(e)}`);
         }
-        const r: Running = { host: h, uri, key, applied: new Map(coming), chain: Promise.resolve(), heard: new Map(), song, score, loads: Promise.resolve() };
+        const r: Running = { host: h, uri, key, applied: new Map(coming), chain: Promise.resolve(), heard: new Map(), song, score, loads: Promise.resolve(), octaveKeys: new Map() };
         running = r;
         lensChanged.fire();
         // The preview's player at once, the sounds loaded behind it (Lily#'s question 7, owner's choice 2026-12-02): a part plays
@@ -366,6 +373,13 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const saved = await r.host.ask({ cmd: 'savePreset', part, name }, 'presetSaved');
             forgetSounds(plugin);
             r.applied.set(part, String(saved.sound));
+            // (a sound chosen in the window: its octave as for any)
+            const inst = await instrumentNamed(r.host, plugin);
+            if (inst) {
+                const { key, semitones } = await shiftFor(inst, plugin, name, String(saved.file), part);
+                r.octaveKeys.set(part, key);
+                r.host.send({ cmd: 'shift', part, semitones });
+            }
             await writeSound(r.uri, part, String(saved.sound));
             vscode.window.setStatusBarMessage(`$(check) Suonatore: ${part} — sound "${String(saved.sound)}"`, 5000);
             return;
@@ -414,6 +428,115 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     // (soundFamilies.ts): read once, kept on the disk; looked over a little after the start, so the first step does not wait.
     const soundFamilies = new SoundFamilies(path.join(context.globalStorageUri.fsPath, 'sound-families.json'));
     forgetSounds = plugin => { sounds.delete(plugin.toLowerCase()); soundFamilies.forget(); };
+
+    // A sound's octave (octaves.ts): the keys moved by it on their way to that sound. What is known — the carried table, what
+    // was measured here, what was set by hand — at once; a sound not known yet is measured in a host of its own (one sound at a
+    // time, unheard: some seconds), and its parts moved once it is.
+    const octaves = new OctaveBook(path.join(context.globalStorageUri.fsPath, 'octaves.json'));
+    const keyOfFile = new Map<string, Promise<string>>();   // (a saved sound's key, by its file: read once)
+    const soundKeyOf = (plugin: string, name: string, file: string | undefined): Promise<string> => {
+        if (!file) { return Promise.resolve(soundKey(plugin, name, null)); }
+        let k = keyOfFile.get(file);
+        if (!k) { k = soundKeyOfFile(plugin, name, file); keyOfFile.set(file, k); }
+        return k;
+    };
+    const toMeasure: { key: string; inst: Instrument; file: string; name: string }[] = [];
+    const measuring = new Set<string>();
+    let measurer: Promise<void> | undefined;
+    const drainMeasures = async () => {
+        const program = hostProgram(context.extensionPath);
+        for (let m = toMeasure.shift(); m; m = toMeasure.shift()) {
+            const one = m;
+            try {
+                if (!program) { break; }
+                await measureSounds(shadowCopy(program, path.join(context.globalStorageUri.fsPath, 'host')), one.inst.path, one.inst.uid, [one.file], async r => {
+                    if (r.error) { log(`octave: ${one.name} — not measured (${r.error})`); return; }
+                    const n = octavesOf(r.keys ?? []);
+                    log(`octave: ${one.name} — ${n === null ? 'no octave to tell (left as it is)' : octaveWords(n)}, measured in ${String(r.ms)} ms `
+                        + `(${(r.keys ?? []).map(([k, s]) => `${k}→${s === null ? '-' : s.toFixed(1)}`).join(' ')})`);
+                    await octaves.set(one.key, { octaves: n, how: 'measured' });
+                    if (n) { vscode.window.setStatusBarMessage(`$(arrow-both) Suonatore: ${one.name} sounds ${n > 0 ? 'low' : 'high'} — its keys moved ${octaveWords(n)}`, 8000); }
+                    octaveKnown(one.key);
+                });
+            } catch (e) {
+                log(`octave: ${one.name} — not measured (${e instanceof Error ? e.message : String(e)})`);
+            } finally {
+                measuring.delete(one.key);
+            }
+        }
+    };
+    const measureOctave = (key: string, inst: Instrument, file: string, name: string) => {
+        if (measuring.has(key)) { return; }
+        measuring.add(key);
+        toMeasure.push({ key, inst, file, name });
+        measurer ??= drainMeasures().finally(() => { measurer = undefined; if (toMeasure.length > 0) { measurer = drainMeasures(); } });
+    };
+    /** The semitones a part's sound moves its keys by, known now (0 till it is); a sound not known yet measured. Not a kit's:
+     *  its keys are its drums, not pitches. */
+    const shiftFor = async (inst: Instrument, plugin: string, name: string, file: string | undefined, part?: string): Promise<{ key: string; semitones: number }> => {
+        const key = await soundKeyOf(plugin, name, file);
+        if (isDrumInstrument(inst)) { return { key, semitones: 0 }; }
+        const known = await octaves.get(key);
+        if (known === undefined && file && !((await soundFamilies.families([{ name, file }])).get(file) === 'drums')) {
+            log(`octave: ${name} — measuring${part ? ` (${part})` : ''}`);
+            measureOctave(key, inst, file, name);
+        }
+        return { key, semitones: 12 * (known?.octaves ?? 0) };
+    };
+    /** A sound's octave known anew (measured, set): its parts in the host moved, the lenses told. */
+    const octaveKnown = (key: string) => {
+        const r = running;
+        if (r) {
+            for (const [part, k] of r.octaveKeys) {
+                if (k !== key) { continue; }
+                const semitones = 12 * (octaves.now(key)?.octaves ?? 0);
+                r.host.send({ cmd: 'shift', part, semitones });
+                log(`host: ${part} — its keys moved ${semitones} semitones`);
+            }
+        }
+        lensChanged.fire();
+    };
+    /** A `sound "PLUGIN/SOUND"`: its saved sound's file, its key, what is known of its octave, and whether it is being measured. */
+    const octaveOfSound = async (value: string) => {
+        const { plugin, preset } = parseSound(value);
+        if (!plugin || !preset) { return undefined; }
+        const file = (await soundsOf(plugin)).find(s => s.name.toLowerCase() === preset.toLowerCase())?.file;
+        const key = await soundKeyOf(plugin, preset, file);
+        return { plugin, preset, file, key, known: await octaves.get(key), measuring: measuring.has(key) };
+    };
+    // The octave of a part's sound set by hand (its lens; a measurement can be wrong), or measured again. The sound's, not the
+    // score's: every part on that sound, in every score, moves by it.
+    context.subscriptions.push(vscode.commands.registerCommand('suonatore.setOctave', async (lys?: vscode.Uri, part?: string) => {
+        const uri = lys ?? activeLys();
+        if (!uri) { void vscode.window.showWarningMessage('Suonatore: open a .lys first.'); return; }
+        const headers = partHeaders((await vscode.workspace.openTextDocument(uri)).getText()).filter(h => h.sound);
+        if (!part) {
+            part = (await vscode.window.showQuickPick(headers.map(h => ({ label: h.part, description: h.sound!.value })), { title: 'Suonatore: the octave of which part\'s sound?' }))?.label;
+            if (!part) { return; }
+        }
+        const sound = headers.find(h => h.part === part)?.sound;
+        if (!sound) { void vscode.window.showWarningMessage(`Suonatore: ${part} has no sound "…" — its keys are Lily#'s sound font's.`); return; }
+        const o = await octaveOfSound(sound.value);
+        if (!o) { return; }
+        const now = o.known?.octaves ?? null;
+        const items = [2, 1, 0, -1, -2].map(n => ({
+            label: octaveLabel(n),
+            description: [n === 0 ? 'its keys as the score writes them' : `its keys moved ${octaveWords(n)}`, n === now ? `· now (${o.known?.how === 'set' ? 'set' : 'measured'})` : ''].join(' '),
+            n,
+        }));
+        const again = { label: '$(sync) Measure Again', description: 'its keys struck unheard, what they sound measured', n: NaN };
+        const choice = await vscode.window.showQuickPick([...items, ...(o.file ? [again] : [])], { title: `Suonatore: ${o.preset} — the octave it plays in (for this sound wherever it is used)` });
+        if (!choice) { return; }
+        if (Number.isNaN(choice.n)) {
+            const inst = (instruments ?? remembered())?.find(i => i.name.toLowerCase() === o.plugin.toLowerCase());
+            if (!inst || !o.file) { void vscode.window.showWarningMessage(`Suonatore: ${o.plugin} is not on this machine — nothing to measure.`); return; }
+            measureOctave(o.key, inst, o.file, o.preset);
+            lensChanged.fire();
+            return;
+        }
+        await octaves.set(o.key, { octaves: choice.n, how: 'set' });
+        octaveKnown(o.key);
+    }));
     const warm = setTimeout(() => {
         void roots.then(presetPlugins).then(async plugins => {
             for (const plugin of plugins) { await soundFamilies.families(await soundsOf(plugin)); }
@@ -441,7 +564,9 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                 await inTurn(r, async () => {
                     const turn = since();
                     r.applied.set(p.part, p.value);
-                    const loaded = await r.host.ask({ cmd: 'assign', part: p.part, plugin: inst.path, uid: inst.uid, sound: p.value, preset: p.sound.file, show: false }, 'loaded');
+                    const { key, semitones } = await shiftFor(inst, p.plugin, p.sound.name, p.sound.file, p.part);
+                    r.octaveKeys.set(p.part, key);
+                    const loaded = await r.host.ask({ cmd: 'assign', part: p.part, plugin: inst.path, uid: inst.uid, sound: p.value, preset: p.sound.file, show: false, shift: semitones }, 'loaded');
                     const loadedAt = since();
                     if (pending.has(key)) { return; }
                     // Heard in what suits it (owner's request 2026-12-01): a bass low, a distorted guitar's power chord, a
@@ -648,7 +773,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
     // without one, a VST instrument for it.
     context.subscriptions.push(vscode.languages.registerCodeLensProvider({ language: 'lilysharp' }, {
         onDidChangeCodeLenses: lensChanged.event,
-        provideCodeLenses: doc => {
+        provideCodeLenses: async doc => {
             const lenses: vscode.CodeLens[] = [];
             // A score not saved yet (Lily#'s request 17, 2026-12-03 — the first song, New Score's Blank, Compose with AI… open
             // `untitled:`): the same lenses, each saving it first — the host and `<score>.suonatore` need its file.
@@ -679,6 +804,14 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
                     // (an instrument whose state names its sound names it as its window closes: no lens — Save the Part's
                     // Sound As… in the palette keeps a changed sound under a name of its own)
                     if (here && readable.get(plugin.toLowerCase()) !== true) { lenses.push(new vscode.CodeLens(range, { title: '$(save) Save Sound…', command: 'suonatore.saveSound', arguments: [doc.uri, h.part] })); }
+                    // Its octave, where its keys are moved or it was set by hand (owner's decision 2026-12-13: shown, and mended
+                    // from here when it was measured wrong); being measured, said so.
+                    const o = await octaveOfSound(h.sound.value);
+                    if (o?.measuring) {
+                        lenses.push(new vscode.CodeLens(range, { title: '$(sync~spin) Octave: measuring…', command: 'suonatore.setOctave', arguments: [doc.uri, h.part] }));
+                    } else if (o?.known && o.known.octaves !== null && (o.known.octaves !== 0 || o.known.how === 'set')) {
+                        lenses.push(new vscode.CodeLens(range, { title: `$(arrow-both) ${octaveLabel(o.known.octaves)} (${o.known.how === 'set' ? 'set' : 'measured'})`, command: 'suonatore.setOctave', arguments: [doc.uri, h.part] }));
+                    }
                 } else {
                     // (always: the host is started by the choice — shown only while it played, the lens was gone after a
                     // reload, and with it the way in: owner's report 2026-12-01)
@@ -798,6 +931,7 @@ export function setUpInstruments(context: vscode.ExtensionContext, api: Instrume
             const p = part;
             return inTurn(r, async () => {
                 r.applied.set(p, value);
+                r.octaveKeys.delete(p);   // (an instrument with no sound of its own yet: its keys not moved)
                 const loaded = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Suonatore: loading ${choice.label}…` },
                     () => r.host.ask({ cmd: 'assign', part: p, plugin: choice.i?.path ?? null, uid: choice.i?.uid ?? null, sound: value ?? '', show }, 'loaded'));
                 log(`host: ${p} — ${choice.label} (${String(loaded.ms)} ms)`);

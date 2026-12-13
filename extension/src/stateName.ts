@@ -46,6 +46,10 @@ export interface StateSound {
     /** The sound's name, or null. */
     name: string | null;
     attributes: SoundAttributes;
+    /** The library's sound it was made from, as its `path` says — `vstsound:\\<the library's GUID>\…\Program\NAME.vstpreset`
+     *  without its `vstsound:\\` (2026-12-13: one GUID is a whole library — Fingered Music Man and Dark Precision share it);
+     *  the same for every copy of it, under any name. Null: none said. */
+    library: string | null;
 }
 
 const NO_ATTRIBUTES: SoundAttributes = { category: null, subCategory: null, character: null, gmProgram: null };
@@ -83,17 +87,17 @@ export function presetComponent(bytes: Uint8Array): Uint8Array {
 export function soundOfState(state: Uint8Array): StateSound {
     const words = runs(stateText(state));
     const at = words.indexOf('programs');
-    if (at < 0) { return { namesSounds: false, empty: false, name: null, attributes: NO_ATTRIBUTES }; }
+    if (at < 0) { return { namesSounds: false, empty: false, name: null, attributes: NO_ATTRIBUTES, library: null }; }
     // The first program's node: from its `name` to the next program's.
     const n = words.indexOf('name', at + 1);
-    if (n < 0) { return { namesSounds: true, empty: true, name: null, attributes: NO_ATTRIBUTES }; }
+    if (n < 0) { return { namesSounds: true, empty: true, name: null, attributes: NO_ATTRIBUTES, library: null }; }
     let value = words[n + 1] ?? '';
     if (value.length === 1 && words[n + 2] !== undefined && !KEYS.has(words[n + 2])) { value = words[n + 2]; }   // (a length before it)
     const next = words.indexOf('name', n + 1);
     const node = words.slice(n, next < 0 ? Math.min(words.length, n + 80) : next);
     const category = valueOf(node, 'Category');
     if (KEYS.has(value) || value.trim() === '' || category === 'Empty') {
-        return { namesSounds: true, empty: true, name: null, attributes: NO_ATTRIBUTES };
+        return { namesSounds: true, empty: true, name: null, attributes: NO_ATTRIBUTES, library: null };
     }
     const gm = Number(valueOf(node, 'MusicalGmSound', true));
     const attributes: SoundAttributes = {
@@ -103,7 +107,8 @@ export function soundOfState(state: Uint8Array): StateSound {
     // Its preset's file, when the name read is odd: the file's name.
     const file = node.find(w => /\.vstpreset$/i.test(w));
     const fromFile = file ? /([^\\/]+)\.vstpreset$/i.exec(file)?.[1] ?? null : null;
-    return { namesSounds: true, empty: false, name: value.trim() || fromFile, attributes };
+    const library = file && /^vstsound:[\\/]+/i.test(file) ? file.replace(/^vstsound:[\\/]+/i, '').replace(/\\/g, '/') : null;
+    return { namesSounds: true, empty: false, name: value.trim() || fromFile, attributes, library };
 }
 
 /** Whether the state is of the shape that names its sound — even one with none loaded yet. */

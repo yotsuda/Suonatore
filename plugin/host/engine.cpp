@@ -116,6 +116,13 @@ void Engine::renderBlock (float* out, int n)
 				Event e {};
 				if (from.getEvent (i, e) != kResultOk)
 					continue;
+				if ((e.type == Event::kNoteOnEvent || e.type == Event::kNoteOffEvent) && track->shift != 0)
+				{
+					int16& pitch = e.type == Event::kNoteOnEvent ? e.noteOn.pitch : e.noteOff.pitch;
+					if (pitch + track->shift < 0 || pitch + track->shift > 127)
+						continue;
+					pitch = static_cast<int16> (pitch + track->shift);
+				}
 				if (e.type == Event::kNoteOnEvent)
 				{
 					e.noteOn.channel = channelOf (e.noteOn.channel);
@@ -148,13 +155,16 @@ void Engine::renderBlock (float* out, int n)
 			auto note = [&] (bool on, int key, int offset, float velocity = 0.75f) {
 				if (heardCount == heard.size ())
 					return;
+				track->auditionOn[key & 127] = on;
+				key += track->shift;
+				if (key < 0 || key > 127)
+					return;
 				Event& e = heard[heardCount++];
 				e = {};
 				e.sampleOffset = offset;
 				e.type = on ? Event::kNoteOnEvent : Event::kNoteOffEvent;
 				if (on) { e.noteOn.channel = 0; e.noteOn.pitch = static_cast<int16> (key); e.noteOn.velocity = velocity; e.noteOn.noteId = -1; }
 				else { e.noteOff.channel = 0; e.noteOff.pitch = static_cast<int16> (key); e.noteOff.noteId = -1; }
-				track->auditionOn[key & 127] = on;
 			};
 			auto letGo = [&] {
 				for (int k = 0; k < 128; ++k)

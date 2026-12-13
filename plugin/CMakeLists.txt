@@ -53,6 +53,9 @@ if(WIN32)
         host/plug.h
         host/engine.cpp
         host/engine.h
+        host/measure.cpp
+        host/measure.h
+        host/pitch.h
         host/transport.h
         host/wasapi.cpp
         host/wasapi.h

@@ -12,6 +12,16 @@
   Ctrl+Shift+Up / Down で保存した音色を回して鳴らす（`host-design.md` §4.2・Lily# 側も変えた＝Lily# のデプロイが要る）。
   窓で選んで閉じると、HALion Sonic は状態から音色の名前を読んで見出しに書き、`.vstpreset` にも保存する（§4.3）。
   **オーナーの確かめ待ち**: HALion Sonic で選んで Save Sound → 送りキーで回す流れ。製品にするかはオーナーが決める。
+- **音色のオクターブ**（2026-12-13・オーナーの依頼を Hanamichi が中継、作りはオーナーが決めた）: HALion Sonic の一部の音色
+  （Fingered Music Man・Precision Roundwound など）は鍵盤が 1 オクターブずれて割り当ててあり、ベースの G1 が鳴らなかった。ずれは
+  非公開の `.vstsound` の中＝読めない。**測る**: `suonatore-host --measure <音源> <uid>`（`measure.cpp`）が音色を読み、C2〜C6 を
+  聞こえないように鳴らし、YIN（`pitch.h`）で基本の高さを測る。HALion は読み込みを主スレッドのメッセージで終える＝測る間も
+  メッセージを回す（回さないと 10 秒無音だった）。オクターブに丸めるのは `octaves.ts` の `octavesOf`（2 音以上が一致・3 音一致なら
+  外れ 1 つは許す・オクターブの段から外れる音があれば null＝ずらさない）。**鍵は音色の束の中のパス**（`vstsound:\\<GUID>\…\Program\名前`。
+  GUID は束＝ライブラリーごとで、音色ごとではない）。**順**: 手で決めた値 → この PC で測った値（globalStorage `octaves.json`）→
+  同梱の表（`extension/octaves.json`、`tools/measure-octaves.ps1` でこの PC の HALion Sonic の音色を全部測った）。無ければ初めて
+  使うときに測る。ずらすのはホストが音源に送るときだけ（`Track::shift`、`assign` の `shift`・`shift` コマンド）＝楽譜・PDF・MIDI は
+  そのまま。ずれた音色はパートの上の CodeLens に「+1 octave (measured)」、押すと手で直す／測り直す。ドラムの音源・キットは測らない。
 
 - **REAPER**: プラグのボタン 1 つで準備（トラック・Suonatore・テンポの地図・マーカー・既定のミュート・歌声のトラック）。楽譜のテンポが
   変われば自動で書き直す（§3.9）。**プレビューの ▶ で REAPER が鳴る**（Lily# の `setDawPlayer`）: A のしるしの小節から・A-B と繰り返しボタンは
@@ -61,7 +71,7 @@
   `az login` のあと `tools/pack-extension.ps1 -Sign`。
 - Lily# の拡張もデプロイが要る（オーナーの仕事・Deploy-Lsp）。入った版は `~/.vscode/extensions/yotsuda.lilysharp-*/out` を **その変更に
   固有の文字列**で grep して確かめる（似た文字列で「入っている」と誤った）。
-- 網: `extension` で `npm test`（92）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（214、validator 94＝2 クラス）。cmake は VS 2026 の
+- 網: `extension` で `npm test`（123）・プラグインは `plugin/build/bin/Release/suonatore-tests.exe`（219、validator 94＝2 クラス）。cmake は VS 2026 の
   `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`。
 - 実機の確かめは Lily# の Lab `sessions/p1426/suonatore-*`（`go.ps1`）。**REAPER が開いていると走らない**。
   ⚠️ `go.ps1` を呼ぶ前に `plugin.log` を消すと、オーナーの REAPER のログまで消える＝REAPER が開いていないことを先に確かめてから消す。

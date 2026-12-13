@@ -21,6 +21,7 @@
 #include "capture.h"
 #include "json.h"
 #include "link.h"
+#include "pitch.h"
 #include "player.h"
 #include "sound.h"
 #include "transport.h"
@@ -762,8 +763,45 @@ static void testTransport ()
 	CHECK (!t.isPlaying ());
 }
 
+// What a sound sounds at (pitch.h): its fundamental, not its loudest partial; nothing for a noise.
+static void testPitch ()
+{
+	using suonatore::host::fundamental;
+	using suonatore::host::midiOf;
+	const double rate = 48000, pi = 3.14159265358979;
+	auto tone = [&] (double hz, std::vector<std::pair<int, double>> partials) {
+		std::vector<float> x (8192);
+		for (size_t i = 0; i < x.size (); ++i)
+			for (auto [h, a] : partials)
+				x[i] += static_cast<float> (a * std::sin (2 * pi * hz * h * static_cast<double> (i) / rate));
+		return x;
+	};
+	auto within = [] (double a, double b) { return std::abs (a - b) < 0.1; };
+	// A sine at a bass's B♭0 (MIDI 22: Fingered Music Man's B♭1 an octave low), and at A4.
+	auto low = tone (29.135, {{1, 0.5}});
+	CHECK (within (midiOf (fundamental (low.data (), low.size (), rate)), 22));
+	auto a4 = tone (440, {{1, 0.5}});
+	CHECK (within (midiOf (fundamental (a4.data (), a4.size (), rate)), 69));
+	// A bass's tone: its fundamental weak, its second partial loudest — still the fundamental (E1, MIDI 28).
+	auto bass = tone (41.203, {{1, 0.05}, {2, 0.6}, {3, 0.3}, {4, 0.2}, {5, 0.1}});
+	CHECK (within (midiOf (fundamental (bass.data (), bass.size (), rate)), 28));
+	// No fundamental at all: the period of the partials 2, 3 and 4 (C3, MIDI 48).
+	auto missing = tone (130.81, {{2, 0.4}, {3, 0.3}, {4, 0.2}});
+	CHECK (within (midiOf (fundamental (missing.data (), missing.size (), rate)), 48));
+	// A noise: no pitch.
+	std::vector<float> noise (8192);
+	uint32_t seed = 12345;
+	for (auto& s : noise)
+	{
+		seed = seed * 1664525u + 1013904223u;
+		s = static_cast<float> (seed >> 8) / static_cast<float> (1u << 24) - 0.5f;
+	}
+	CHECK (fundamental (noise.data (), noise.size (), rate) == 0);
+}
+
 int main ()
 {
+	testPitch ();
 	testTransport ();
 	testCapture ();
 	testVoice ();

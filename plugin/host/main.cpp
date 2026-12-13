@@ -30,6 +30,7 @@
 
 #include "engine.h"
 #include "json.h"
+#include "measure.h"
 #include "wasapi.h"
 
 using namespace Steinberg;
@@ -362,8 +363,13 @@ public:
 			// (one the reader's pre-check let by)
 		}
 		else if (cmd == "assign")
+		{
 			assign (m["part"].str (), m["plugin"].str (), m["uid"].str (), m["sound"].str (), m["preset"].str (), m["presetName"].str (),
 			        !m["show"].isBool () || m["show"].boolean);
+			shift (m["part"].str (), static_cast<int> (m["shift"].num (0)));
+		}
+		else if (cmd == "shift")
+			shift (m["part"].str (), static_cast<int> (m["semitones"].num (0)));
 		else if (cmd == "presets")
 			presets (m["part"].str ());
 		else if (cmd == "savePreset")
@@ -736,6 +742,21 @@ private:
 		     ",\"problem\":" + quote (problem) + "}");
 		if (show && !path.empty ())
 			edit (part);
+	}
+
+	// The part's keys moved on their way to its instrument (Track::shift — VS Code knows its sound's octave); the notes it
+	// sounds let go when it changes (their ends would go to other keys).
+	void shift (const std::string& part, int semitones)
+	{
+		semitones = std::clamp (semitones, -48, 48);
+		engine.with ([&] (auto& tracks) {
+			for (auto& t : tracks)
+				if (t->part == part && t->shift != semitones)
+				{
+					t->shift = semitones;
+					t->handedOffs = true;
+				}
+		});
 	}
 
 	// The part's saved sounds: the .vstpresets of its instrument's class.
@@ -1286,16 +1307,25 @@ int main (int argc, char** argv)
 	(void) argv;
 	if (wargc < 2)
 	{
-		std::fprintf (stderr, "usage: suonatore-host <path to Suonatore.vst3>\n");
+		std::fprintf (stderr, "usage: suonatore-host <path to Suonatore.vst3>\n       suonatore-host --measure <instrument.vst3> <its class's uid, or \"\">  (the .vstpresets on stdin)\n");
 		return 2;
 	}
 	const std::string suonatorePath = arg (1);
+	const bool measuring = suonatorePath == "--measure" && wargc >= 4;
+	const std::string measurePlugin = measuring ? arg (2) : std::string (), measureUid = measuring ? arg (3) : std::string ();
 	LocalFree (wargv);
 
 	SetProcessDpiAwarenessContext (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 	OleInitialize (nullptr);
 	static HostApp app;
 	PluginContextFactory::instance ().setPluginContext (&app);
+	if (measuring)
+	{
+		const int code = measureSounds (measurePlugin, measureUid);
+		releaseModules ();
+		OleUninitialize ();
+		ExitProcess (static_cast<UINT> (code));
+	}
 
 	WNDCLASSW wc {};
 	wc.lpfnWndProc = editorProc;
