@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — VST3 sounds in Lily#'s stems
 
 Needs Lily# 0.20.0 or later.
 
